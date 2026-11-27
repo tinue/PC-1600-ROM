@@ -183,14 +183,14 @@ python3 -c "b=open('pc1600-rom-dumper.bin','rb').read();n=len(b);open('pc1600-ro
 ### 2. Load it onto the PC-1600
 
 You need a way to get bytes onto the PC-1600's `COM1:` port. This was done
-with [SharpDataExchange](https://github.com/tinue/SharpDataExchange) (`sde`, a
+with [Sharp-Data-Exchange](https://github.com/tinue/Sharp-Data-Exchange) (`sde`, a
 command-line tool for exchanging data with Sharp pocket computers over
 serial), used only as a convenient example — any tool that can send an
 arbitrary byte stream to the PC-1600's serial port and let you type BASIC
 commands works.
 
 Download the archive for your platform from the
-[Releases page](https://github.com/tinue/SharpDataExchange/releases) and put `sde` on your `PATH`.
+[Releases page](https://github.com/tinue/Sharp-Data-Exchange/releases) and put `sde` on your `PATH`.
 
 **On the PC-1600**, reserve space for the program before loading:
 
@@ -295,7 +295,7 @@ and worth re-doing that page.
 
 - The PC-1600's `COM1:` is an RS-232C port with reduced levels (about
   +6 V / −8.5 V) on a 15-pin connector; a USB/UART adapter is needed to talk to it from a modern PC (see
-  SharpDataExchange's `docs/HardwareNotes.md` for wiring detail — this isn't specific
+  Sharp-Data-Exchange's `docs/HardwareNotes.md` for wiring detail — this isn't specific
   to the dumper).
 - A CE-1600P printer/plotter should be attached for Bank 4/5 to show real
   content instead of open bus (`FF` fill) — those banks are the CE-1600P's

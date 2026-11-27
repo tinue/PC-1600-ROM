@@ -62,7 +62,7 @@ On your computer:
 
 1. **`sde`**, the transfer tool (**version 0.3.5 or later**: older versions do
    not use RTS/CTS flow control by default): go to the
-   [SharpDataExchange releases page](https://github.com/tinue/SharpDataExchange/releases),
+   [Sharp-Data-Exchange releases page](https://github.com/tinue/Sharp-Data-Exchange/releases),
    download the archive for your system, and unpack it. Put `bin/sde`
    somewhere on your `PATH`, or simply run it from where you unpacked it.
 2. **The dumper program**: download
@@ -262,6 +262,6 @@ the missing `4` version or the older `130` one, whichever your `PEEK` showed.
 - **Stopping the dumper.** It has no quit key. To abort a send, press `BREAK`
   on the PC-1600; it shows `SEND ERROR - ABORTED` and returns to BASIC. The
   same happens if the receiver on your computer is not answering.
-- **Something not working?** See the [Troubleshooting](https://github.com/tinue/SharpDataExchange#troubleshooting)
+- **Something not working?** See the [Troubleshooting](https://github.com/tinue/Sharp-Data-Exchange#troubleshooting)
   section of the `sde` documentation. The cable wiring is described in its
-  [`docs/HardwareNotes.md`](https://github.com/tinue/SharpDataExchange/blob/main/docs/HardwareNotes.md).
+  [`docs/HardwareNotes.md`](https://github.com/tinue/Sharp-Data-Exchange/blob/main/docs/HardwareNotes.md).
