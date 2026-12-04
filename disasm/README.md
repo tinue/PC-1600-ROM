@@ -89,6 +89,14 @@ entries at its end.
     - PASS.
 - **Leftover bytes.** The OLD images contain leftover bytes, including code of older builds,
   where the NEW ones have zero fill.
+- **Found while commenting the OLD listings.** The comments were written for NEW and
+  carried over to OLD, then every comment on or near differing code was read against the
+  OLD instructions. That turned up further OLD bugs, noted in the OLD listings, among them:
+  - FILLDE with a count of 1, and CALL with an empty string result, copy or fill 64 KB;
+  - the LOC error 158 is lost (returned without the carry flag);
+  - PASS repeats a `:` in the password (`PASS "A:B"` stores `A:::::::`);
+  - the date check accepts day 0;
+  - COM2 flow control tests COM1's X-control flag.
 
 ### LH5803 ROM
 
@@ -101,15 +109,16 @@ Only 110 bytes differ, all at the same addresses.
   in S1 / S2, reads the wrong slot's descriptor and tests the flag with the opposite sense.
 - **Removed vectors:** the stub for vectors 5AH / 9AH / 9CH starts with the wrong byte in
   the OLD ROM (4AH instead of 04H), so these vectors run on out of step.
-- **Katakana flags:** the PC-1500-mode power-on clears KATAFLAGS in the OLD ROM; the NEW one
-  sets it to FFH for the built-in katakana.
+- **Katakana flags:** the PC-1500-mode power-on clears KATAFLAGS in the OLD ROM, so the
+  built-in kana glyphs and the kana key are on. The NEW one sets it to FFH: codes 80H–9FH
+  show blank, A0H–FFH show as 20H–7FH, and the kana key does nothing.
 
 ### CE-1600P
 
 - **Floppy module:** identical in both versions.
 - **Cassette:**
   - CSAVE of a program spread over several banks no longer writes an empty first block.
-  - MERGE also stops at the end of the loaded data.
+  - CSAVE ,A also stops at the end of the line range, not only at the FFH end mark.
   - A failed OPEN no longer leaves the file marked as open, which used to cause error 99H
     on the next OPEN.
 - **Plotter font:** 15 characters redrawn: the underscore, the accented letters with grave,
