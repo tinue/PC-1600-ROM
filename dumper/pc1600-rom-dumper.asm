@@ -62,35 +62,37 @@
 ; "Bank 3b reads identical to Bank 3" results.
 ; ============================================================================
 
-#target bin
+        .cpu     z80
+        .machine pc1600
+        .entry   start
 
 ; ---- IOCS entry points (TRM, all in Bank 0 / always resident) ----
-BANKSET     equ 0x0190      ; A=bank, B=page(0-3) -> set bank
-BANKREAD    equ 0x0193      ; B=page -> A=current bank
-MEMORYCHK   equ 0x018D      ; D=bank, E=addr high byte -> CF=1/A=00 none, CF=0/A=01 RAM, CF=0/A=03 ROM
-CLS         equ 0x0112
-CRSRSET     equ 0x0115      ; D=X(0-25), E=Y(0-3)
-PRTASTR     equ 0x00EB      ; DE=addr, A=terminator byte -> prints until terminator
-KEYGET      equ 0x0166      ; waits for a key; CF=0 -> A=key code
+BANKSET     =   0x0190      ; A=bank, B=page(0-3) -> set bank
+BANKREAD    =   0x0193      ; B=page -> A=current bank
+MEMORYCHK   =   0x018D      ; D=bank, E=addr high byte -> CF=1/A=00 none, CF=0/A=01 RAM, CF=0/A=03 ROM
+CLS         =   0x0112
+CRSRSET     =   0x0115      ; D=X(0-25), E=Y(0-3)
+PRTASTR     =   0x00EB      ; DE=addr, A=terminator byte -> prints until terminator
+KEYGET      =   0x0166      ; waits for a key; CF=0 -> A=key code
 
 ; ---- Serial IOCS gateway (PC-1600-Serial-Commands.md Part 2) ----
-SERIAL      equ 0x01D8      ; C=routine#, D=channel(1=COM1:) as needed -> dispatch
-S_CSNDA     equ 0x03        ; A=byte to send -> CF=1/A=error byte on failure
+SERIAL      =   0x01D8      ; C=routine#, D=channel(1=COM1:) as needed -> dispatch
+S_CSNDA     =   0x03        ; A=byte to send -> CF=1/A=error byte on failure
 
-PORT3D      equ 0x3D        ; hidden-BASIC-ROM sub-bank select (bit 2; not readable via IN)
-PORT3D_M    equ 0xF07D      ; firmware's copy of Port 3DH; interrupts/bank calls restore from it
+PORT3D      =   0x3D        ; hidden-BASIC-ROM sub-bank select (bit 2; not readable via IN)
+PORT3D_M    =   0xF07D      ; firmware's copy of Port 3DH; interrupts/bank calls restore from it
 
 ; ---- Z-80 -> LH-5803 bridge (PC-1600-CPU-LH5803-Compat.md Part 3) ----
-CALLH       equ 0x01C6      ; hands off to an LH-5803 subroutine, returns when it RTNs
-CMDZ        equ 0xF002      ; 20H = no params in, 30H = load PARA..PARUH before entry
-PARA        equ 0xF005      ; -> LH-5803 A on entry; <- LH-5803 A on return
-PARXL       equ 0xF006      ; -> LH-5803 XL (low byte of the X reg pair)
-PARXH       equ 0xF007      ; -> LH-5803 XH (high byte)
-PARPCL      equ 0xF00C      ; subroutine entry address, low byte (LH-5803-view)
-PARPCH      equ 0xF00D      ; subroutine entry address, high byte
-PARBAN      equ 0xF00E      ; subroutine bank: 00H = PV(0), 01H = PV(1)
+CALLH       =   0x01C6      ; hands off to an LH-5803 subroutine, returns when it RTNs
+CMDZ        =   0xF002      ; 20H = no params in, 30H = load PARA..PARUH before entry
+PARA        =   0xF005      ; -> LH-5803 A on entry; <- LH-5803 A on return
+PARXL       =   0xF006      ; -> LH-5803 XL (low byte of the X reg pair)
+PARXH       =   0xF007      ; -> LH-5803 XH (high byte)
+PARPCL      =   0xF00C      ; subroutine entry address, low byte (LH-5803-view)
+PARPCH      =   0xF00D      ; subroutine entry address, high byte
+PARBAN      =   0xF00E      ; subroutine bank: 00H = PV(0), 01H = PV(1)
 
-#code CODE, 0xC0C5
+        .org     0xC0C5
 
 ; ============================================================================
 ; Entry point: menu -- 1 = sweep, 2 = dump+send, 3 = LH5803 ROM,
@@ -246,9 +248,12 @@ dump_error:
         ld   hl, lbl_error
         call show_label
         ld   hl, status_buf
-        ld   (hl), 'E' \ inc hl
-        ld   (hl), 'R' \ inc hl
-        ld   (hl), '=' \ inc hl
+        ld   (hl), 'E'
+        inc hl
+        ld   (hl), 'R'
+        inc hl
+        ld   (hl), '='
+        inc hl
         ld   a, (send_err_code)
         call hex_byte
         ld   (hl), 0
@@ -326,10 +331,14 @@ rde_have_port3d:
 
         pop  de                     ; recover the checksum computed above
         ld   hl, status_buf
-        ld   (hl), 'C' \ inc hl
-        ld   (hl), 'H' \ inc hl
-        ld   (hl), 'K' \ inc hl
-        ld   (hl), '=' \ inc hl
+        ld   (hl), 'C'
+        inc hl
+        ld   (hl), 'H'
+        inc hl
+        ld   (hl), 'K'
+        inc hl
+        ld   (hl), '='
+        inc hl
         ld   a, d
         call hex_byte
         ld   a, e
@@ -588,10 +597,14 @@ lh5803_dump_start:
 
         pop  de                        ; recover the checksum computed above
         ld   hl, status_buf
-        ld   (hl), 'C' \ inc hl
-        ld   (hl), 'H' \ inc hl
-        ld   (hl), 'K' \ inc hl
-        ld   (hl), '=' \ inc hl
+        ld   (hl), 'C'
+        inc hl
+        ld   (hl), 'H'
+        inc hl
+        ld   (hl), 'K'
+        inc hl
+        ld   (hl), '='
+        inc hl
         ld   a, d
         call hex_byte
         ld   a, e
@@ -748,15 +761,23 @@ ss_bankread:
         call BANKREAD              ; A = current bank for page B
 
         ld   hl, status_buf
-        ld   (hl), 'B' \ inc hl
-        ld   (hl), 'R' \ inc hl
-        ld   (hl), '=' \ inc hl
+        ld   (hl), 'B'
+        inc hl
+        ld   (hl), 'R'
+        inc hl
+        ld   (hl), '='
+        inc hl
         call hex_byte
-        ld   (hl), ' ' \ inc hl
-        ld   (hl), 'C' \ inc hl
-        ld   (hl), 'H' \ inc hl
-        ld   (hl), 'K' \ inc hl
-        ld   (hl), '=' \ inc hl
+        ld   (hl), ' '
+        inc hl
+        ld   (hl), 'C'
+        inc hl
+        ld   (hl), 'H'
+        inc hl
+        ld   (hl), 'K'
+        inc hl
+        ld   (hl), '='
+        inc hl
 
         pop  de                    ; D=bank, E=addr-high, restored for MEMORYCHK
         push hl
@@ -775,10 +796,13 @@ ss_ram: ld   c, 'R'
 ss_rom: ld   c, 'M'
 ss_tag:
         pop  hl
-        ld   (hl), c \ inc hl
-        ld   (hl), '(' \ inc hl
+        ld   (hl), c
+        inc hl
+        ld   (hl), '('
+        inc hl
         call hex_byte
-        ld   (hl), ')' \ inc hl
+        ld   (hl), ')'
+        inc hl
         ld   (hl), 0
 
         ld   d, 0
@@ -874,29 +898,29 @@ wait_key:
 ; ============================================================================
 ; Page-1 sweep table: { bank, port3d, mode, label_lo, label_hi }, 0xFF ends it
 page1_table:
-        db 0, 0x04, 0, lo(lbl_p1_b0), hi(lbl_p1_b0)
-        db 1, 0x04, 0, lo(lbl_p1_b1), hi(lbl_p1_b1)
-        db 2, 0x04, 0, lo(lbl_p1_b2), hi(lbl_p1_b2)
-        db 3, 0x04, 0, lo(lbl_p1_b3), hi(lbl_p1_b3)
-        db 3, 0x00, 0, lo(lbl_p1_b3b), hi(lbl_p1_b3b)
-        db 4, 0x04, 0, lo(lbl_p1_b4), hi(lbl_p1_b4)
-        db 5, 0x04, 1, lo(lbl_p1_b5), hi(lbl_p1_b5)
-        db 6, 0x04, 0, lo(lbl_p1_b6), hi(lbl_p1_b6)
-        db 7, 0x04, 0, lo(lbl_p1_b7), hi(lbl_p1_b7)
-        db 0xFF
+        .db 0, 0x04, 0, lo(lbl_p1_b0), hi(lbl_p1_b0)
+        .db 1, 0x04, 0, lo(lbl_p1_b1), hi(lbl_p1_b1)
+        .db 2, 0x04, 0, lo(lbl_p1_b2), hi(lbl_p1_b2)
+        .db 3, 0x04, 0, lo(lbl_p1_b3), hi(lbl_p1_b3)
+        .db 3, 0x00, 0, lo(lbl_p1_b3b), hi(lbl_p1_b3b)
+        .db 4, 0x04, 0, lo(lbl_p1_b4), hi(lbl_p1_b4)
+        .db 5, 0x04, 1, lo(lbl_p1_b5), hi(lbl_p1_b5)
+        .db 6, 0x04, 0, lo(lbl_p1_b6), hi(lbl_p1_b6)
+        .db 7, 0x04, 0, lo(lbl_p1_b7), hi(lbl_p1_b7)
+        .db 0xFF
 
 ; Page-2 sweep table: { bank, port3d, label_lo, label_hi }, 0xFF ends it
 page2_table:
-        db 0, 0x04, lo(lbl_p2_b0), hi(lbl_p2_b0)
-        db 1, 0x04, lo(lbl_p2_b1), hi(lbl_p2_b1)
-        db 2, 0x04, lo(lbl_p2_b2), hi(lbl_p2_b2)
-        db 3, 0x04, lo(lbl_p2_b3), hi(lbl_p2_b3)
-        db 4, 0x04, lo(lbl_p2_b4), hi(lbl_p2_b4)
-        db 4, 0x02, lo(lbl_p2_b4k), hi(lbl_p2_b4k)
-        db 5, 0x04, lo(lbl_p2_b5), hi(lbl_p2_b5)
-        db 6, 0x04, lo(lbl_p2_b6), hi(lbl_p2_b6)
-        db 7, 0x04, lo(lbl_p2_b7), hi(lbl_p2_b7)
-        db 0xFF
+        .db 0, 0x04, lo(lbl_p2_b0), hi(lbl_p2_b0)
+        .db 1, 0x04, lo(lbl_p2_b1), hi(lbl_p2_b1)
+        .db 2, 0x04, lo(lbl_p2_b2), hi(lbl_p2_b2)
+        .db 3, 0x04, lo(lbl_p2_b3), hi(lbl_p2_b3)
+        .db 4, 0x04, lo(lbl_p2_b4), hi(lbl_p2_b4)
+        .db 4, 0x02, lo(lbl_p2_b4k), hi(lbl_p2_b4k)
+        .db 5, 0x04, lo(lbl_p2_b5), hi(lbl_p2_b5)
+        .db 6, 0x04, lo(lbl_p2_b6), hi(lbl_p2_b6)
+        .db 7, 0x04, lo(lbl_p2_b7), hi(lbl_p2_b7)
+        .db 0xFF
 
 ; ============================================================================
 ; Dump table: { bank, port3d, page, base_hi, base_lo, lbl_lo, lbl_hi, fn_lo,
@@ -906,14 +930,14 @@ page2_table:
 ; physical chip), bank 3 + bank 3b (CS24's two halves), bank 4 + bank 5
 ; (CE-1600P peripheral ROM), and page-2 bank 6 (CS123's Z-80-visible half).
 dump_table:
-        db 0, 0xFF, 0, 0x00,0x00, lo(lbl_d_p0b0),hi(lbl_d_p0b0),   lo(fn_p0b0),hi(fn_p0b0)
-        db 0, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b0),hi(lbl_d_p1b0),   lo(fn_p1b0),hi(fn_p1b0)
-        db 3, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b3),hi(lbl_d_p1b3),   lo(fn_p1b3),hi(fn_p1b3)
-        db 3, 0x00, 1, 0x40,0x00, lo(lbl_d_p1b3b),hi(lbl_d_p1b3b), lo(fn_p1b3b),hi(fn_p1b3b)
-        db 4, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b4),hi(lbl_d_p1b4),   lo(fn_p1b4),hi(fn_p1b4)
-        db 5, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b5),hi(lbl_d_p1b5),   lo(fn_p1b5),hi(fn_p1b5)
-        db 6, 0xFF, 2, 0x80,0x00, lo(lbl_d_p2b6),hi(lbl_d_p2b6),   lo(fn_p2b6),hi(fn_p2b6)
-        db 0xFF
+        .db 0, 0xFF, 0, 0x00,0x00, lo(lbl_d_p0b0),hi(lbl_d_p0b0),   lo(fn_p0b0),hi(fn_p0b0)
+        .db 0, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b0),hi(lbl_d_p1b0),   lo(fn_p1b0),hi(fn_p1b0)
+        .db 3, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b3),hi(lbl_d_p1b3),   lo(fn_p1b3),hi(fn_p1b3)
+        .db 3, 0x00, 1, 0x40,0x00, lo(lbl_d_p1b3b),hi(lbl_d_p1b3b), lo(fn_p1b3b),hi(fn_p1b3b)
+        .db 4, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b4),hi(lbl_d_p1b4),   lo(fn_p1b4),hi(fn_p1b4)
+        .db 5, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b5),hi(lbl_d_p1b5),   lo(fn_p1b5),hi(fn_p1b5)
+        .db 6, 0xFF, 2, 0x80,0x00, lo(lbl_d_p2b6),hi(lbl_d_p2b6),   lo(fn_p2b6),hi(fn_p2b6)
+        .db 0xFF
 
 ; Other-banks table (menu option 4), same record layout as dump_table: every
 ; remaining bank that could hold a peripheral ROM. Page 1: the 60-pin bus
@@ -923,99 +947,99 @@ dump_table:
 ; firmware), bank 4 without and with the kanji-ROM select (Port 3DH = 02H,
 ; as SELJROM, P0-B0 077EH), and the unassigned banks 5 and 7.
 other_table:
-        db 1, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b1),hi(lbl_d_p1b1),   lo(fn_p1b1),hi(fn_p1b1)
-        db 2, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b2),hi(lbl_d_p1b2),   lo(fn_p1b2),hi(fn_p1b2)
-        db 6, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b6),hi(lbl_d_p1b6),   lo(fn_p1b6),hi(fn_p1b6)
-        db 7, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b7),hi(lbl_d_p1b7),   lo(fn_p1b7),hi(fn_p1b7)
-        db 0, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b0),hi(lbl_d_p2b0),   lo(fn_p2b0),hi(fn_p2b0)
-        db 1, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b1),hi(lbl_d_p2b1),   lo(fn_p2b1),hi(fn_p2b1)
-        db 2, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b2),hi(lbl_d_p2b2),   lo(fn_p2b2),hi(fn_p2b2)
-        db 3, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b3),hi(lbl_d_p2b3),   lo(fn_p2b3),hi(fn_p2b3)
-        db 4, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b4),hi(lbl_d_p2b4),   lo(fn_p2b4),hi(fn_p2b4)
-        db 4, 0x02, 2, 0x80,0x00, lo(lbl_d_p2b4k),hi(lbl_d_p2b4k), lo(fn_p2b4k),hi(fn_p2b4k)
-        db 5, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b5),hi(lbl_d_p2b5),   lo(fn_p2b5),hi(fn_p2b5)
-        db 7, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b7),hi(lbl_d_p2b7),   lo(fn_p2b7),hi(fn_p2b7)
-        db 0xFF
+        .db 1, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b1),hi(lbl_d_p1b1),   lo(fn_p1b1),hi(fn_p1b1)
+        .db 2, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b2),hi(lbl_d_p1b2),   lo(fn_p1b2),hi(fn_p1b2)
+        .db 6, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b6),hi(lbl_d_p1b6),   lo(fn_p1b6),hi(fn_p1b6)
+        .db 7, 0x04, 1, 0x40,0x00, lo(lbl_d_p1b7),hi(lbl_d_p1b7),   lo(fn_p1b7),hi(fn_p1b7)
+        .db 0, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b0),hi(lbl_d_p2b0),   lo(fn_p2b0),hi(fn_p2b0)
+        .db 1, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b1),hi(lbl_d_p2b1),   lo(fn_p2b1),hi(fn_p2b1)
+        .db 2, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b2),hi(lbl_d_p2b2),   lo(fn_p2b2),hi(fn_p2b2)
+        .db 3, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b3),hi(lbl_d_p2b3),   lo(fn_p2b3),hi(fn_p2b3)
+        .db 4, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b4),hi(lbl_d_p2b4),   lo(fn_p2b4),hi(fn_p2b4)
+        .db 4, 0x02, 2, 0x80,0x00, lo(lbl_d_p2b4k),hi(lbl_d_p2b4k), lo(fn_p2b4k),hi(fn_p2b4k)
+        .db 5, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b5),hi(lbl_d_p2b5),   lo(fn_p2b5),hi(fn_p2b5)
+        .db 7, 0x04, 2, 0x80,0x00, lo(lbl_d_p2b7),hi(lbl_d_p2b7),   lo(fn_p2b7),hi(fn_p2b7)
+        .db 0xFF
 
 ; ============================================================================
-lbl_menu1:      db "PC1600 ROM DUMPER", 0
-lbl_menu2:      db "1=SWEEP  2=DUMP+SEND", 0
-lbl_menu3:      db "3=LH5803 ROM", 0
-lbl_menu4:      db "4=OTHER BANKS", 0
-lbl_error:      db "SEND ERROR - ABORTED", 0
-lbl_press_key:  db "PRESS KEY TO SEND", 0
-lbl_empty_key:  db "ALL FF - S TO SKIP", 0
+lbl_menu1:      .db "PC1600 ROM DUMPER", 0
+lbl_menu2:      .db "1=SWEEP  2=DUMP+SEND", 0
+lbl_menu3:      .db "3=LH5803 ROM", 0
+lbl_menu4:      .db "4=OTHER BANKS", 0
+lbl_error:      .db "SEND ERROR - ABORTED", 0
+lbl_press_key:  .db "PRESS KEY TO SEND", 0
+lbl_empty_key:  .db "ALL FF - S TO SKIP", 0
 
-lbl_lh5803:            db "LH5803 ROM C000-FFFF", 0
-lbl_computing:          db "COMPUTING...", 0
-lbl_lh5803_unstable:    db "LH5803 FETCH UNSTABLE", 0
-fn_lh5803:              db "PC1600-LH5803-C000-FFFF.BIN", 0
+lbl_lh5803:            .db "LH5803 ROM C000-FFFF", 0
+lbl_computing:          .db "COMPUTING...", 0
+lbl_lh5803_unstable:    .db "LH5803 FETCH UNSTABLE", 0
+fn_lh5803:              .db "PC1600-LH5803-C000-FFFF.BIN", 0
 
-lbl_d_p0b0:  db "DUMP P0 0000H BANK0", 0
-lbl_d_p1b0:  db "DUMP P1 4000H BANK0", 0
-lbl_d_p1b3:  db "DUMP P1 4000H BANK3", 0
-lbl_d_p1b3b: db "DUMP P1 4000H BANK3B", 0
-lbl_d_p1b4:  db "DUMP P1 4000H BANK4", 0
-lbl_d_p1b5:  db "DUMP P1 4000H BANK5", 0
-lbl_d_p2b6:  db "DUMP P2 8000H BANK6", 0
+lbl_d_p0b0:  .db "DUMP P0 0000H BANK0", 0
+lbl_d_p1b0:  .db "DUMP P1 4000H BANK0", 0
+lbl_d_p1b3:  .db "DUMP P1 4000H BANK3", 0
+lbl_d_p1b3b: .db "DUMP P1 4000H BANK3B", 0
+lbl_d_p1b4:  .db "DUMP P1 4000H BANK4", 0
+lbl_d_p1b5:  .db "DUMP P1 4000H BANK5", 0
+lbl_d_p2b6:  .db "DUMP P2 8000H BANK6", 0
 
-fn_p0b0:     db "PC1600-P0-B0.BIN", 0
-fn_p1b0:     db "PC1600-P1-B0.BIN", 0
-fn_p1b3:     db "PC1600-P1-B3.BIN", 0
-fn_p1b3b:    db "PC1600-P1-B3B.BIN", 0
-fn_p1b4:     db "PC1600-P1-B4-CE1600P.BIN", 0
-fn_p1b5:     db "PC1600-P1-B5-CE1600P-OR-F.BIN", 0
-fn_p2b6:     db "PC1600-P2-B6.BIN", 0
+fn_p0b0:     .db "PC1600-P0-B0.BIN", 0
+fn_p1b0:     .db "PC1600-P1-B0.BIN", 0
+fn_p1b3:     .db "PC1600-P1-B3.BIN", 0
+fn_p1b3b:    .db "PC1600-P1-B3B.BIN", 0
+fn_p1b4:     .db "PC1600-P1-B4-CE1600P.BIN", 0
+fn_p1b5:     .db "PC1600-P1-B5-CE1600P-OR-F.BIN", 0
+fn_p2b6:     .db "PC1600-P2-B6.BIN", 0
 
-lbl_d_p1b1:  db "DUMP P1 4000H BANK1", 0
-lbl_d_p1b2:  db "DUMP P1 4000H BANK2", 0
-lbl_d_p1b6:  db "DUMP P1 4000H BANK6", 0
-lbl_d_p1b7:  db "DUMP P1 4000H BANK7", 0
-lbl_d_p2b0:  db "DUMP P2 8000H BANK0", 0
-lbl_d_p2b1:  db "DUMP P2 8000H BANK1", 0
-lbl_d_p2b2:  db "DUMP P2 8000H BANK2", 0
-lbl_d_p2b3:  db "DUMP P2 8000H BANK3", 0
-lbl_d_p2b4:  db "DUMP P2 8000H BANK4", 0
-lbl_d_p2b4k: db "DUMP P2 8000H BANK4 KANJI", 0
-lbl_d_p2b5:  db "DUMP P2 8000H BANK5", 0
-lbl_d_p2b7:  db "DUMP P2 8000H BANK7", 0
+lbl_d_p1b1:  .db "DUMP P1 4000H BANK1", 0
+lbl_d_p1b2:  .db "DUMP P1 4000H BANK2", 0
+lbl_d_p1b6:  .db "DUMP P1 4000H BANK6", 0
+lbl_d_p1b7:  .db "DUMP P1 4000H BANK7", 0
+lbl_d_p2b0:  .db "DUMP P2 8000H BANK0", 0
+lbl_d_p2b1:  .db "DUMP P2 8000H BANK1", 0
+lbl_d_p2b2:  .db "DUMP P2 8000H BANK2", 0
+lbl_d_p2b3:  .db "DUMP P2 8000H BANK3", 0
+lbl_d_p2b4:  .db "DUMP P2 8000H BANK4", 0
+lbl_d_p2b4k: .db "DUMP P2 8000H BANK4 KANJI", 0
+lbl_d_p2b5:  .db "DUMP P2 8000H BANK5", 0
+lbl_d_p2b7:  .db "DUMP P2 8000H BANK7", 0
 
-fn_p1b1:     db "PC1600-P1-B1.BIN", 0
-fn_p1b2:     db "PC1600-P1-B2.BIN", 0
-fn_p1b6:     db "PC1600-P1-B6.BIN", 0
-fn_p1b7:     db "PC1600-P1-B7.BIN", 0
-fn_p2b0:     db "PC1600-P2-B0.BIN", 0
-fn_p2b1:     db "PC1600-P2-B1.BIN", 0
-fn_p2b2:     db "PC1600-P2-B2.BIN", 0
-fn_p2b3:     db "PC1600-P2-B3.BIN", 0
-fn_p2b4:     db "PC1600-P2-B4.BIN", 0
-fn_p2b4k:    db "PC1600-P2-B4-KANJI.BIN", 0
-fn_p2b5:     db "PC1600-P2-B5.BIN", 0
-fn_p2b7:     db "PC1600-P2-B7.BIN", 0
+fn_p1b1:     .db "PC1600-P1-B1.BIN", 0
+fn_p1b2:     .db "PC1600-P1-B2.BIN", 0
+fn_p1b6:     .db "PC1600-P1-B6.BIN", 0
+fn_p1b7:     .db "PC1600-P1-B7.BIN", 0
+fn_p2b0:     .db "PC1600-P2-B0.BIN", 0
+fn_p2b1:     .db "PC1600-P2-B1.BIN", 0
+fn_p2b2:     .db "PC1600-P2-B2.BIN", 0
+fn_p2b3:     .db "PC1600-P2-B3.BIN", 0
+fn_p2b4:     .db "PC1600-P2-B4.BIN", 0
+fn_p2b4k:    .db "PC1600-P2-B4-KANJI.BIN", 0
+fn_p2b5:     .db "PC1600-P2-B5.BIN", 0
+fn_p2b7:     .db "PC1600-P2-B7.BIN", 0
 
 ; ============================================================================
-lbl_page0:   db "PAGE0 (0000H) BANK0", 0
-lbl_done:    db "DONE - BASIC RESTORED", 0
+lbl_page0:   .db "PAGE0 (0000H) BANK0", 0
+lbl_done:    .db "DONE - BASIC RESTORED", 0
 
-lbl_p1_b0:   db "P1 4000H BANK0", 0
-lbl_p1_b1:   db "P1 4000H BANK1", 0
-lbl_p1_b2:   db "P1 4000H BANK2", 0
-lbl_p1_b3:   db "P1 4000H BANK3", 0
-lbl_p1_b3b:  db "P1 4000H BANK3B", 0
-lbl_p1_b4:   db "P1 4000H BANK4 CE1600P", 0
-lbl_p1_b5:   db "P1 BANK5 CE1600P FD/CAS", 0
-lbl_p1_b6:   db "P1 4000H BANK6", 0
-lbl_p1_b7:   db "P1 4000H BANK7", 0
+lbl_p1_b0:   .db "P1 4000H BANK0", 0
+lbl_p1_b1:   .db "P1 4000H BANK1", 0
+lbl_p1_b2:   .db "P1 4000H BANK2", 0
+lbl_p1_b3:   .db "P1 4000H BANK3", 0
+lbl_p1_b3b:  .db "P1 4000H BANK3B", 0
+lbl_p1_b4:   .db "P1 4000H BANK4 CE1600P", 0
+lbl_p1_b5:   .db "P1 BANK5 CE1600P FD/CAS", 0
+lbl_p1_b6:   .db "P1 4000H BANK6", 0
+lbl_p1_b7:   .db "P1 4000H BANK7", 0
 
-lbl_p2_b0:   db "P2 8000H BANK0", 0
-lbl_p2_b1:   db "P2 8000H BANK1", 0
-lbl_p2_b2:   db "P2 8000H BANK2", 0
-lbl_p2_b3:   db "P2 8000H BANK3", 0
-lbl_p2_b4:   db "P2 8000H BANK4", 0
-lbl_p2_b4k:  db "P2 8000H BANK4 KANJI", 0
-lbl_p2_b5:   db "P2 8000H BANK5", 0
-lbl_p2_b6:   db "P2 8000H BANK6 CS123", 0
-lbl_p2_b7:   db "P2 8000H BANK7", 0
+lbl_p2_b0:   .db "P2 8000H BANK0", 0
+lbl_p2_b1:   .db "P2 8000H BANK1", 0
+lbl_p2_b2:   .db "P2 8000H BANK2", 0
+lbl_p2_b3:   .db "P2 8000H BANK3", 0
+lbl_p2_b4:   .db "P2 8000H BANK4", 0
+lbl_p2_b4k:  .db "P2 8000H BANK4 KANJI", 0
+lbl_p2_b5:   .db "P2 8000H BANK5", 0
+lbl_p2_b6:   .db "P2 8000H BANK6 CS123", 0
+lbl_p2_b7:   .db "P2 8000H BANK7", 0
 
 ; ============================================================================
 ; lh5803_stub: the LH-5801 machine code run on the LH-5803 via CALLH.
@@ -1025,17 +1049,17 @@ lbl_p2_b7:   db "P2 8000H BANK7", 0
 ; the whole program. Lives here, inside the same C000-FFFF RAM this program
 ; already owns while running -- its LH-5803-view address is computed at
 ; assemble time in LH5803_FETCH_BYTE as (lh5803_stub - 0x8000).
-lh5803_stub: db 0x05, 0x9A
+lh5803_stub: .db 0x05, 0x9A
 
 ; ---- scratch buffers ----
-status_buf:             ds 24
-line_buf:               ds 24
-line_buf2:              ds 24
-send_err_code:          ds 1
-page_and:               ds 1
-lh5803_addr:            ds 2
-lh5803_count:           ds 2
-lh5803_chk:             ds 2
-lh5803_selftest_tmp:    ds 1
+status_buf:             .ds 24, 0x00
+line_buf:               .ds 24, 0x00
+line_buf2:              .ds 24, 0x00
+send_err_code:          .ds 1, 0x00
+page_and:               .ds 1, 0x00
+lh5803_addr:            .ds 2, 0x00
+lh5803_count:           .ds 2, 0x00
+lh5803_chk:             .ds 2, 0x00
+lh5803_selftest_tmp:    .ds 1, 0x00
 
-#end
+

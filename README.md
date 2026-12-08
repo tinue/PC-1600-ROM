@@ -48,7 +48,7 @@ Want to dump the ROM of your own PC-1600? Follow the step-by-step guide in
 
 | File | What it is |
 |---|---|
-| `dumper/pc1600-rom-dumper.asm` | Z-80 assembly source for the dumper program (zasm dialect) |
+| `dumper/pc1600-rom-dumper.asm` | Z-80 assembly source for the dumper program (cuasm) |
 | `dumper/pc1600-rom-dumper.bin` | Assembled machine-language binary, ready to load at `C0C5H` |
 | `dumper/pc1600-rom-dumper-with-header.bin` | The same binary with a PC-1600 transfer header (load and run address `C0C5H`), for loading without extra options |
 | `disasm/` | Annotated, reassemblable disassemblies of every dump (same paths as `dumps/`, `.asm`); see [`disasm/README.md`](disasm/README.md) for contents, OLD→NEW fixes and how to reassemble |
@@ -152,33 +152,22 @@ ded92d8280f8f83ce3498fb9cbfb9b3d  dumps/old/PC1600-P1-B3.BIN
 
 ### 1. Assemble `dumper/pc1600-rom-dumper.asm`
 
-Requires [zasm](https://k1.spdns.de/Projects/zasm/) (an 8080/Z80/Z180
-assembler; version 4.5.0 or later recommended — the syntax used here is
-plain Z80, nothing exotic). Prebuilt binaries for Linux/macOS/Windows are
-on the project page; it's also easy to build from source.
+The assembler is [cuasm](https://github.com/tinue/Calc-U-Asm). The source names its machine
+(`.machine pc1600`) and its run address (`.entry start`), so cuasm writes both files:
 
 ```
 cd dumper
-zasm -uwy pc1600-rom-dumper.asm pc1600-rom-dumper.lst pc1600-rom-dumper.bin
+cuasm -f bin,load pc1600-rom-dumper.asm
+mv pc1600-rom-dumper.pc1600.bin pc1600-rom-dumper-with-header.bin
 ```
 
-`-u` embeds object code in the listing, `-w` appends a label listing, `-y`
-adds cycle counts — all optional, just useful for inspection. The only
-required output is `pc1600-rom-dumper.bin`, a flat binary with no header,
-assembled to run at `C0C5H` (the standard load address for a small PC-1600
-machine-language program living in internal RAM, right after the 197-byte
-reserved header area).
+`pc1600-rom-dumper.bin` is the flat binary with no header, assembled to run at `C0C5H` (the
+standard load address for a small PC-1600 machine-language program living in internal RAM,
+right after the 197-byte reserved header area). `pc1600-rom-dumper-with-header.bin` is the same
+binary behind the 16-byte PC-1600 transfer header (machine code, length, load address `C0C5H`,
+run address `C0C5H`). `--list` adds a listing.
 
-If you already have `dumper/pc1600-rom-dumper.bin` from this directory, this
-step can be skipped.
-
-`pc1600-rom-dumper-with-header.bin` is the same binary behind a 16-byte
-PC-1600 transfer header (machine code, length, load address `C0C5H`, run
-address `C0C5H`). After reassembling, rebuild it with:
-
-```
-python3 -c "b=open('pc1600-rom-dumper.bin','rb').read();n=len(b);open('pc1600-rom-dumper-with-header.bin','wb').write(bytes([0xFF,0x10,0,0,0x10,n&255,n>>8,0,0xC5,0xC0,0,0xC5,0xC0,0,0,0x0F])+b)"
-```
+If you already have both files from this directory, this step can be skipped.
 
 ### 2. Load it onto the PC-1600
 
