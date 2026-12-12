@@ -1032,203 +1032,203 @@ PIOCSDISP:
 XSTEP:
 	ld hl, (0xF9EA)                 ; 50B1  2aeaf9       HL = graphics X (F9EAH)
 	bit 0, c                        ; 50B4  cb41         X step requested?
-	jp z, L513A                     ; 50B6  ca3a51       no: Y part
+	jp z, .y_axis                   ; 50B6  ca3a51       no: Y part
 	bit 1, c                        ; 50B9  cb49         +X?
-	jr z, L5109                     ; 50BB  284c         no: -X
+	jr z, .minus_x                  ; 50BB  284c         no: -X
 	ld a, (0xF9EF)                  ; 50BD  3aeff9
 	bit 0, a                        ; 50C0  cb47         graphics mode?
-	jr z, L50C5                     ; 50C2  2801
+	jr z, .store_gx_plus            ; 50C2  2801
 	inc hl                          ; 50C4  23           graphics X + 1
-L50C5:
+.store_gx_plus:
 	ld (0xF9EA), hl                 ; 50C5  22eaf9
 	inc hl                          ; 50C8  23
 	bit 7, h                        ; 50C9  cb7c
-	jr nz, L50D2                    ; 50CB  2005
+	jr nz, .plus_x_window           ; 50CB  2005
 	bit 4, h                        ; 50CD  cb64
-	jp nz, L521B                    ; 50CF  c21b52       new X >= 4095: error 70, X kept ***
-L50D2:
+	jp nz, .plus_x_error            ; 50CF  c21b52       new X >= 4095: error 70, X kept ***
+.plus_x_window:
 	ld hl, (0xF9E2)                 ; 50D2  2ae2f9       X overrun count (F9E2H)
 	ld a, h                         ; 50D5  7c
 	or l                            ; 50D6  b5
-	jr nz, L50FD                    ; 50D7  2024         nonzero: outside, count on
+	jr nz, .x_over_plus             ; 50D7  2024         nonzero: outside, count on
 	ld hl, (0xF18F)                 ; 50D9  2a8ff1
 	ld d, h                         ; 50DC  54
 	ld e, l                         ; 50DD  5d
 	ld hl, (0xF9E0)                 ; 50DE  2ae0f9
 	and a                           ; 50E1  a7
 	sbc hl, de                      ; 50E2  ed52         pen X (F9E0H) - max X (F18FH)
-	jr nc, L50ED                    ; 50E4  3007         X >= max: start the overrun
+	jr nc, .x_over_start            ; 50E4  3007         X >= max: start the overrun
 
 ; X inside the window: clear the X overrun flag and make the step.
-L50E6:
+.x_inside:
 	ld hl, 0xF9EE                   ; 50E6  21eef9
 	res 1, (hl)                     ; 50E9  cb8e         F9EEH b1 := 0: X inside
-	jr L513A                        ; 50EB  184d
-L50ED:
+	jr .y_axis                      ; 50EB  184d
+.x_over_start:
 	ld hl, (0xF9E2)                 ; 50ED  2ae2f9       overrun count + 1
 	inc hl                          ; 50F0  23
-L50F1:
+.store_x_over:
 	ld (0xF9E2), hl                 ; 50F1  22e2f9
-L50F4:
+.x_outside:
 	ld hl, 0xF9EE                   ; 50F4  21eef9
 	set 1, (hl)                     ; 50F7  cbce         F9EEH b1 := 1: X outside
 	res 0, c                        ; 50F9  cb81         no X step
-	jr L513A                        ; 50FB  183d
-L50FD:
+	jr .y_axis                      ; 50FB  183d
+.x_over_plus:
 	inc hl                          ; 50FD  23           count + 1
-L50FE:
+.x_over_test:
 	ld (0xF9E2), hl                 ; 50FE  22e2f9
 	res 0, c                        ; 5101  cb81         no X step
 	ld a, h                         ; 5103  7c           count back to 0?
 	or l                            ; 5104  b5
-	jr nz, L50F4                    ; 5105  20ed         no: still outside
-	jr L50E6                        ; 5107  18dd         yes: inside again (this step absorbed)
+	jr nz, .x_outside               ; 5105  20ed         no: still outside
+	jr .x_inside                    ; 5107  18dd         yes: inside again (this step absorbed)
 
 ; -X: the same against the left limit (min X, F191H).
-L5109:
+.minus_x:
 	ld a, (0xF9EF)                  ; 5109  3aeff9
 	bit 0, a                        ; 510C  cb47         graphics mode?
-	jr z, L5111                     ; 510E  2801
+	jr z, .store_gx_minus           ; 510E  2801
 	dec hl                          ; 5110  2b           graphics X - 1
-L5111:
+.store_gx_minus:
 	ld (0xF9EA), hl                 ; 5111  22eaf9
 	bit 7, h                        ; 5114  cb7c
-	jr z, L511D                     ; 5116  2805
+	jr z, .minus_x_window           ; 5116  2805
 	bit 4, h                        ; 5118  cb64
-	jp z, L521E                     ; 511A  ca1e52       below -4096: undo, error 70
-L511D:
+	jp z, .minus_x_error            ; 511A  ca1e52       below -4096: undo, error 70
+.minus_x_window:
 	ld hl, (0xF9E2)                 ; 511D  2ae2f9       X overrun count
 	ld a, h                         ; 5120  7c
 	or l                            ; 5121  b5
-	jr nz, L5137                    ; 5122  2013         nonzero: count on
+	jr nz, .x_over_minus            ; 5122  2013         nonzero: count on
 	ld hl, (0xF9E0)                 ; 5124  2ae0f9
 	ld d, h                         ; 5127  54
 	ld e, l                         ; 5128  5d
 	ld hl, (0xF191)                 ; 5129  2a91f1
 	and a                           ; 512C  a7
 	sbc hl, de                      ; 512D  ed52         min X (F191H) - pen X
-	jr c, L50E6                     ; 512F  38b5         min < X: inside, step
+	jr c, .x_inside                 ; 512F  38b5         min < X: inside, step
 	ld hl, (0xF9E2)                 ; 5131  2ae2f9
 	dec hl                          ; 5134  2b           count - 1: overrun at the left
-	jr L50F1                        ; 5135  18ba
-L5137:
+	jr .store_x_over                ; 5135  18ba
+.x_over_minus:
 	dec hl                          ; 5137  2b           count - 1
-	jr L50FE                        ; 5138  18c4
+	jr .x_over_test                 ; 5138  18c4
 
 ; Y axis: the same with the graphics Y (F9ECH), the overrun counter F9E4H
 ; and the paper position F188H.
-L513A:
+.y_axis:
 	bit 4, c                        ; 513A  cb61         Y step requested?
 	jp z, YSTEP                     ; 513C  ca2652       no: step what is left (YSTEP)
 	ld hl, (0xF9EC)                 ; 513F  2aecf9       HL = graphics Y (F9ECH)
 	bit 5, c                        ; 5142  cb69         +Y?
-	jr z, L519E                     ; 5144  2858
+	jr z, .minus_y                  ; 5144  2858
 	ld a, (0xF9EF)                  ; 5146  3aeff9
 	bit 0, a                        ; 5149  cb47
-	jr z, L514E                     ; 514B  2801
+	jr z, .store_gy_plus            ; 514B  2801
 	inc hl                          ; 514D  23           graphics Y + 1
-L514E:
+.store_gy_plus:
 	ld (0xF9EC), hl                 ; 514E  22ecf9
 	inc hl                          ; 5151  23
 	bit 7, h                        ; 5152  cb7c
-	jr nz, L515B                    ; 5154  2005
+	jr nz, .plus_y_window           ; 5154  2005
 	bit 4, h                        ; 5156  cb64
-	jp nz, L5212                    ; 5158  c21252       new Y >= 4095: error 70, Y kept ***
-L515B:
+	jp nz, .plus_y_error            ; 5158  c21252       new Y >= 4095: error 70, Y kept ***
+.plus_y_window:
 	ld hl, (0xF9E4)                 ; 515B  2ae4f9       Y overrun count (F9E4H)
 	ld a, h                         ; 515E  7c
 	or l                            ; 515F  b5
-	jr nz, L5192                    ; 5160  2030         nonzero: count on
+	jr nz, .y_over_plus             ; 5160  2030         nonzero: count on
 	ld de, (0xF9E8)                 ; 5162  ed5be8f9     DE = paper limit 1 (F9E8H)
 	ld hl, (0xF188)                 ; 5166  2a88f1
 	bit 7, h                        ; 5169  cb7c         paper position F188H negative?
-	jr nz, L5172                    ; 516B  2005         yes: inside
+	jr nz, .paper_plus              ; 516B  2005         yes: inside
 	and a                           ; 516D  a7
 	sbc hl, de                      ; 516E  ed52
-	jr nc, L5181                    ; 5170  300f         F188H >= limit: start the overrun
-L5172:
+	jr nc, .y_over_start            ; 5170  300f         F188H >= limit: start the overrun
+.paper_plus:
 	ld hl, (0xF188)                 ; 5172  2a88f1
 	inc hl                          ; 5175  23           paper position + 1
 	ld (0xF188), hl                 ; 5176  2288f1
 
 ; Y inside: clear the Y overrun flag and make the step.
-L5179:
+.y_inside:
 	ld hl, 0xF9EE                   ; 5179  21eef9
 	res 2, (hl)                     ; 517C  cb96         F9EEH b2 := 0: Y inside
 	jp YSTEP                        ; 517E  c32652
-L5181:
+.y_over_start:
 	ld hl, (0xF9E4)                 ; 5181  2ae4f9
 	inc hl                          ; 5184  23           overrun count + 1
-L5185:
+.store_y_over:
 	ld (0xF9E4), hl                 ; 5185  22e4f9
-L5188:
+.y_outside:
 	ld hl, 0xF9EE                   ; 5188  21eef9
 	set 2, (hl)                     ; 518B  cbd6         F9EEH b2 := 1: Y outside
 	res 4, c                        ; 518D  cba1         no Y step
 	jp YSTEP                        ; 518F  c32652
-L5192:
+.y_over_plus:
 	inc hl                          ; 5192  23           count + 1
-L5193:
+.y_over_test:
 	ld (0xF9E4), hl                 ; 5193  22e4f9
 	res 4, c                        ; 5196  cba1
 	ld a, h                         ; 5198  7c           back to 0?
 	or l                            ; 5199  b5
-	jr nz, L5188                    ; 519A  20ec         no: still outside
-	jr L5179                        ; 519C  18db
+	jr nz, .y_outside               ; 519A  20ec         no: still outside
+	jr .y_inside                    ; 519C  18db
 
 ; -Y: on roll paper in text mode, or in graphics mode with F9F8H b6, the
 ; paper may run back without the lower limit.
-L519E:
+.minus_y:
 	ld a, (0xF9EF)                  ; 519E  3aeff9
 	bit 1, a                        ; 51A1  cb4f         roll paper?
-	jr z, L51D0                     ; 51A3  282b         no: clipped
+	jr z, .minus_y_clipped          ; 51A3  282b         no: clipped
 	bit 0, a                        ; 51A5  cb47         graphics mode?
-	jr z, L51B2                     ; 51A7  2809         no: not clipped
+	jr z, .minus_y_free             ; 51A7  2809         no: not clipped
 	push hl                         ; 51A9  e5
 	ld hl, 0xF9F8                   ; 51AA  21f8f9
 	bit 6, (hl)                     ; 51AD  cb76         F9F8H b6: -Y unrestricted?
 	pop hl                          ; 51AF  e1
-	jr z, L51D0                     ; 51B0  281e         no: clipped
+	jr z, .minus_y_clipped          ; 51B0  281e         no: clipped
 
 ; Unclipped -Y: F188H counts down to FE00H (-512) at most; the step is made
 ; anyway.  *** The graphics Y (F9ECH) is not counted on this path.
-L51B2:
+.minus_y_free:
 	ld hl, (0xF188)                 ; 51B2  2a88f1
 	push bc                         ; 51B5  c5
 	ld bc, PROCPTR                  ; 51B6  0100fe       BC = FE00H (constant, not PROCPTR)
 	and a                           ; 51B9  a7
 	sbc hl, bc                      ; 51BA  ed42         F188H = FE00H?
 	pop bc                          ; 51BC  c1
-	jr z, L5179                     ; 51BD  28ba         yes: step without counting
+	jr z, .y_inside                 ; 51BD  28ba         yes: step without counting
 	ld hl, (0xF9E4)                 ; 51BF  2ae4f9
 	ld a, h                         ; 51C2  7c
 	or l                            ; 51C3  b5
-	jr nz, L51E0                    ; 51C4  201a         overrun pending: count it as usual
+	jr nz, .minus_y_window          ; 51C4  201a         overrun pending: count it as usual
 	ld hl, (0xF188)                 ; 51C6  2a88f1
 	dec hl                          ; 51C9  2b           paper position - 1
 	ld (0xF188), hl                 ; 51CA  2288f1
-	jp L5179                        ; 51CD  c37951
+	jp .y_inside                    ; 51CD  c37951
 
 ; Clipped -Y against paper limit 2 (F9E6H).
-L51D0:
+.minus_y_clipped:
 	bit 0, a                        ; 51D0  cb47
-	jr z, L51D5                     ; 51D2  2801
+	jr z, .store_gy_minus           ; 51D2  2801
 	dec hl                          ; 51D4  2b           graphics Y - 1
-L51D5:
+.store_gy_minus:
 	ld (0xF9EC), hl                 ; 51D5  22ecf9
 	bit 7, h                        ; 51D8  cb7c
-	jr z, L51E0                     ; 51DA  2804
+	jr z, .minus_y_window           ; 51DA  2804
 	bit 4, h                        ; 51DC  cb64
-	jr z, L5215                     ; 51DE  2835         below -4096: undo, error 70
-L51E0:
+	jr z, .minus_y_error            ; 51DE  2835         below -4096: undo, error 70
+.minus_y_window:
 	ld hl, (0xF9E4)                 ; 51E0  2ae4f9
 	ld a, h                         ; 51E3  7c
 	or l                            ; 51E4  b5
-	jr nz, L5208                    ; 51E5  2021         overrun pending: count on
+	jr nz, .y_over_minus            ; 51E5  2021         overrun pending: count on
 	ld de, (0xF9E6)                 ; 51E7  ed5be6f9     DE = paper limit 2 (F9E6H)
 	ld hl, (0xF188)                 ; 51EB  2a88f1
 	bit 7, h                        ; 51EE  cb7c         F188H negative?
-	jr z, L51FE                     ; 51F0  280c         no: inside
+	jr z, .paper_minus              ; 51F0  280c         no: inside
 	ld a, h                         ; 51F2  7c           HL = -F188H
 	cpl                             ; 51F3  2f
 	ld h, a                         ; 51F4  67
@@ -1238,38 +1238,38 @@ L51E0:
 	inc hl                          ; 51F8  23
 	and a                           ; 51F9  a7
 	sbc hl, de                      ; 51FA  ed52
-	jr nc, L520B                    ; 51FC  300d         -F188H >= limit: start the overrun
-L51FE:
+	jr nc, .y_over_start_low        ; 51FC  300d         -F188H >= limit: start the overrun
+.paper_minus:
 	ld hl, (0xF188)                 ; 51FE  2a88f1
 	dec hl                          ; 5201  2b           paper position - 1
 	ld (0xF188), hl                 ; 5202  2288f1
-	jp L5179                        ; 5205  c37951
-L5208:
+	jp .y_inside                    ; 5205  c37951
+.y_over_minus:
 	dec hl                          ; 5208  2b           count - 1
-	jr L5193                        ; 5209  1888
-L520B:
+	jr .y_over_test                 ; 5209  1888
+.y_over_start_low:
 	ld hl, (0xF9E4)                 ; 520B  2ae4f9
 	dec hl                          ; 520E  2b           count - 1: overrun below
-	jp L5185                        ; 520F  c38551
+	jp .store_y_over                ; 520F  c38551
 
 ; Error exits beyond the graphics range: F9ECH / F9EAH stored again; the minus
 ; side undoes its step, the plus side keeps it (***).  A = 46H (error 70), CY.
-L5212:
+.plus_y_error:
 	dec hl                          ; 5212  2b           +Y: F9ECH keeps the new Y, not undone ***
-	jr L5216                        ; 5213  1801
-L5215:
+	jr .restore_gy                  ; 5213  1801
+.minus_y_error:
 	inc hl                          ; 5215  23           -Y: undo the decrement
-L5216:
+.restore_gy:
 	ld (0xF9EC), hl                 ; 5216  22ecf9
-	jr L5222                        ; 5219  1807
-L521B:
+	jr .error_70                    ; 5219  1807
+.plus_x_error:
 	dec hl                          ; 521B  2b           +X: F9EAH keeps the new X, not undone ***
-	jr L521F                        ; 521C  1801
-L521E:
+	jr .restore_gx                  ; 521C  1801
+.minus_x_error:
 	inc hl                          ; 521E  23           -X: undo the decrement
-L521F:
+.restore_gx:
 	ld (0xF9EA), hl                 ; 521F  22eaf9
-L5222:
+.error_70:
 	ld a, 0x46                      ; 5222  3e46         error 70
 	scf                             ; 5224  37
 	ret                             ; 5225  c9
@@ -1299,15 +1299,15 @@ YSTEP:
 	push de                         ; 522A  d5
 	push bc                         ; 522B  c5
 	bit 0, c                        ; 522C  cb41         X step?
-	jp z, L52B2                     ; 522E  cab252       no: X idle
+	jp z, XPHASEBACK.x_idle         ; 522E  cab252       no: X idle
 	ld hl, (0xF9E0)                 ; 5231  2ae0f9
 	bit 1, c                        ; 5234  cb49         +X?
-	jr z, L523B                     ; 5236  2803
+	jr z, .pen_x_minus              ; 5236  2803
 	inc hl                          ; 5238  23           pen X + 1
-	jr L523C                        ; 5239  1801
-L523B:
+	jr .store_pen_x                 ; 5239  1801
+.pen_x_minus:
 	dec hl                          ; 523B  2b           pen X - 1
-L523C:
+.store_pen_x:
 	ld (0xF9E0), hl                 ; 523C  22e0f9
 	ld hl, 0xF9F0                   ; 523F  21f0f9
 	xor a                           ; 5242  af
@@ -1323,50 +1323,50 @@ L523C:
 	ld d, a                         ; 5251  57
 	xor a                           ; 5252  af
 	cp d                            ; 5253  ba
-	jr c, L525A                     ; 5254  3804         not phase 0: next
+	jr c, .x_phase_1                ; 5254  3804         not phase 0: next
 	ld a, 0x90                      ; 5256  3e90
-	jr L528C                        ; 5258  1832
-L525A:
+	jr .store_x_pattern             ; 5258  1832
+.x_phase_1:
 	dec d                           ; 525A  15
 	cp d                            ; 525B  ba
-	jr c, L5262                     ; 525C  3804
+	jr c, .x_phase_2                ; 525C  3804
 	ld a, 0x80                      ; 525E  3e80
-	jr L528C                        ; 5260  182a
-L5262:
+	jr .store_x_pattern             ; 5260  182a
+.x_phase_2:
 	dec d                           ; 5262  15
 	cp d                            ; 5263  ba
-	jr c, L526A                     ; 5264  3804
+	jr c, .x_phase_3                ; 5264  3804
 	ld a, 0xC0                      ; 5266  3ec0
-	jr L528C                        ; 5268  1822
-L526A:
+	jr .store_x_pattern             ; 5268  1822
+.x_phase_3:
 	dec d                           ; 526A  15
 	cp d                            ; 526B  ba
-	jr c, L5272                     ; 526C  3804
+	jr c, .x_phase_4                ; 526C  3804
 	ld a, 0x40                      ; 526E  3e40
-	jr L528C                        ; 5270  181a
-L5272:
+	jr .store_x_pattern             ; 5270  181a
+.x_phase_4:
 	dec d                           ; 5272  15
 	cp d                            ; 5273  ba
-	jr c, L527A                     ; 5274  3804
+	jr c, .x_phase_5                ; 5274  3804
 	ld a, 0x60                      ; 5276  3e60
-	jr L528C                        ; 5278  1812
-L527A:
+	jr .store_x_pattern             ; 5278  1812
+.x_phase_5:
 	dec d                           ; 527A  15
 	cp d                            ; 527B  ba
-	jr c, L5282                     ; 527C  3804
+	jr c, .x_phase_6                ; 527C  3804
 	ld a, 0x20                      ; 527E  3e20
-	jr L528C                        ; 5280  180a
-L5282:
+	jr .store_x_pattern             ; 5280  180a
+.x_phase_6:
 	dec d                           ; 5282  15
 	cp d                            ; 5283  ba
-	jr c, L528A                     ; 5284  3804
+	jr c, .x_phase_7                ; 5284  3804
 	ld a, 0x30                      ; 5286  3e30
-	jr L528C                        ; 5288  1802
-L528A:
+	jr .store_x_pattern             ; 5288  1802
+.x_phase_7:
 	ld a, 0x10                      ; 528A  3e10
-L528C:
+.store_x_pattern:
 	ld (0xF9F2), a                  ; 528C  32f2f9       F9F2H := X pattern high, low nibble 0
-	jp L52D8                        ; 528F  c3d852
+	jp XPHASEBACK.y_axis            ; 528F  c3d852
 
 
 
@@ -1380,57 +1380,57 @@ L528C:
 XPHASEBACK:
 	xor a                           ; 5292  af
 	bit 1, c                        ; 5293  cb49         +X?
-	jr z, L52A5                     ; 5295  280e
+	jr z, .phase_back               ; 5295  280e
 	ld hl, 0xF9F1                   ; 5297  21f1f9
 	rrd                             ; 529A  ed67         A = X phase
 	cp 0x07                         ; 529C  fe07         phase 7?
-	jr c, L52A2                     ; 529E  3802
+	jr c, .phase_plus               ; 529E  3802
 	ld a, 0xFF                      ; 52A0  3eff         yes: wraps to 0
-L52A2:
+.phase_plus:
 	inc a                           ; 52A2  3c
-	jr L52AF                        ; 52A3  180a
-L52A5:
+	jr .store_phase                 ; 52A3  180a
+.phase_back:
 	ld hl, 0xF9F1                   ; 52A5  21f1f9
 	rrd                             ; 52A8  ed67
-	jr nz, L52AE                    ; 52AA  2002         0?
+	jr nz, .phase_minus             ; 52AA  2002         0?
 	ld a, 0x08                      ; 52AC  3e08         yes: wraps to 7
-L52AE:
+.phase_minus:
 	dec a                           ; 52AE  3d
-L52AF:
+.store_phase:
 	rld                             ; 52AF  ed6f         F9F1H low := new phase
 	ret                             ; 52B1  c9
 
 ; X idle: count the X hold counter down; at 0 the X coils go off,
 ; otherwise the last X pattern is kept.
-L52B2:
+.x_idle:
 	xor a                           ; 52B2  af
 	ld hl, 0xF9F0                   ; 52B3  21f0f9
 	rrd                             ; 52B6  ed67
 	ld d, a                         ; 52B8  57           D = X hold counter
 	rld                             ; 52B9  ed6f
 	cp d                            ; 52BB  ba           already 0?
-	jr z, L52D4                     ; 52BC  2816         yes: X coils off
+	jr z, .x_coils_off              ; 52BC  2816         yes: X coils off
 	rrd                             ; 52BE  ed67
 	dec a                           ; 52C0  3d           counter - 1
 	ld d, a                         ; 52C1  57
 	rld                             ; 52C2  ed6f
 	cp d                            ; 52C4  ba
-	jr z, L52D4                     ; 52C5  280d         now 0: X coils off
+	jr z, .x_coils_off              ; 52C5  280d         now 0: X coils off
 	ld a, (0xF9F2)                  ; 52C7  3af2f9
 	sla a                           ; 52CA  cb27         last X pattern -> high nibble
 	sla a                           ; 52CC  cb27
 	sla a                           ; 52CE  cb27
 	sla a                           ; 52D0  cb27
-	jr L528C                        ; 52D2  18b8
-L52D4:
+	jr YSTEP.store_x_pattern        ; 52D2  18b8
+.x_coils_off:
 	xor a                           ; 52D4  af
 	ld (0xF9F2), a                  ; 52D5  32f2f9       X coils off
 
 ; Y axis: the same with the high nibbles (hold counter F9F0H, phase F9F1H)
 ; and the table 9, 8, C, 4, 6, 2, 3, 1 for phases 0..7.
-L52D8:
+.y_axis:
 	bit 4, c                        ; 52D8  cb61         Y step?
-	jp z, L5355                     ; 52DA  ca5553       no: Y idle
+	jp z, XPHASEFWD.y_idle          ; 52DA  ca5553       no: Y idle
 	ld hl, 0xF9F0                   ; 52DD  21f0f9
 	xor a                           ; 52E0  af
 	rld                             ; 52E1  ed6f
@@ -1444,51 +1444,51 @@ L52D8:
 	rrd                             ; 52F1  ed67
 	xor a                           ; 52F3  af
 	cp d                            ; 52F4  ba
-	jr c, L52FB                     ; 52F5  3804         not phase 0: next
+	jr c, .y_phase_1                ; 52F5  3804         not phase 0: next
 	ld a, 0x09                      ; 52F7  3e09
-	jr L532D                        ; 52F9  1832
-L52FB:
+	jr .store_y_pattern             ; 52F9  1832
+.y_phase_1:
 	dec d                           ; 52FB  15
 	cp d                            ; 52FC  ba
-	jr c, L5303                     ; 52FD  3804
+	jr c, .y_phase_2                ; 52FD  3804
 	ld a, 0x08                      ; 52FF  3e08
-	jr L532D                        ; 5301  182a
-L5303:
+	jr .store_y_pattern             ; 5301  182a
+.y_phase_2:
 	dec d                           ; 5303  15
 	cp d                            ; 5304  ba
-	jr c, L530B                     ; 5305  3804
+	jr c, .y_phase_3                ; 5305  3804
 	ld a, 0x0C                      ; 5307  3e0c
-	jr L532D                        ; 5309  1822
-L530B:
+	jr .store_y_pattern             ; 5309  1822
+.y_phase_3:
 	dec d                           ; 530B  15
 	cp d                            ; 530C  ba
-	jr c, L5313                     ; 530D  3804
+	jr c, .y_phase_4                ; 530D  3804
 	ld a, 0x04                      ; 530F  3e04
-	jr L532D                        ; 5311  181a
-L5313:
+	jr .store_y_pattern             ; 5311  181a
+.y_phase_4:
 	dec d                           ; 5313  15
 	cp d                            ; 5314  ba
-	jr c, L531B                     ; 5315  3804
+	jr c, .y_phase_5                ; 5315  3804
 	ld a, 0x06                      ; 5317  3e06
-	jr L532D                        ; 5319  1812
-L531B:
+	jr .store_y_pattern             ; 5319  1812
+.y_phase_5:
 	dec d                           ; 531B  15
 	cp d                            ; 531C  ba
-	jr c, L5323                     ; 531D  3804
+	jr c, .y_phase_6                ; 531D  3804
 	ld a, 0x02                      ; 531F  3e02
-	jr L532D                        ; 5321  180a
-L5323:
+	jr .store_y_pattern             ; 5321  180a
+.y_phase_6:
 	dec d                           ; 5323  15
 	cp d                            ; 5324  ba
-	jr c, L532B                     ; 5325  3804
+	jr c, .y_phase_7                ; 5325  3804
 	ld a, 0x03                      ; 5327  3e03
-	jr L532D                        ; 5329  1802
-L532B:
+	jr .store_y_pattern             ; 5329  1802
+.y_phase_7:
 	ld a, 0x01                      ; 532B  3e01
-L532D:
+.store_y_pattern:
 	ld hl, 0xF9F2                   ; 532D  21f2f9
 	rrd                             ; 5330  ed67         F9F2H := Y pattern high, X pattern low
-	jp L5376                        ; 5332  c37653
+	jp XPHASEFWD.output             ; 5332  c37653
 
 
 
@@ -1503,80 +1503,80 @@ L532D:
 XPHASEFWD:
 	xor a                           ; 5335  af
 	bit 5, c                        ; 5336  cb69         +Y?
-	jr z, L5348                     ; 5338  280e
+	jr z, .phase_back               ; 5338  280e
 	ld hl, 0xF9F1                   ; 533A  21f1f9
 	rld                             ; 533D  ed6f         A = Y phase
 	cp 0x07                         ; 533F  fe07         phase 7?
-	jr c, L5345                     ; 5341  3802
+	jr c, .phase_plus               ; 5341  3802
 	ld a, 0xFF                      ; 5343  3eff         yes: wraps to 0
-L5345:
+.phase_plus:
 	inc a                           ; 5345  3c
-	jr L5352                        ; 5346  180a
-L5348:
+	jr .store_phase                 ; 5346  180a
+.phase_back:
 	ld hl, 0xF9F1                   ; 5348  21f1f9
 	rld                             ; 534B  ed6f
-	jr nz, L5351                    ; 534D  2002         0?
+	jr nz, .phase_minus             ; 534D  2002         0?
 	ld a, 0x08                      ; 534F  3e08         yes: wraps to 7
-L5351:
+.phase_minus:
 	dec a                           ; 5351  3d
-L5352:
+.store_phase:
 	rrd                             ; 5352  ed67         F9F1H high := new phase
 	ret                             ; 5354  c9
 
 ; Y idle: count the Y hold counter (F9F0H high) down; at 0 the Y coils go
 ; off, otherwise the Y pattern is read back from port 83H.
-L5355:
+.y_idle:
 	ld hl, 0xF9F0                   ; 5355  21f0f9
 	xor a                           ; 5358  af
 	rld                             ; 5359  ed6f         A = Y hold counter (F9F0H high)
 	cp 0x00                         ; 535B  fe00         already 0?
-	jr z, L5362                     ; 535D  2803
+	jr z, .y_coils_off              ; 535D  2803
 	dec a                           ; 535F  3d
-	jr nz, L536A                    ; 5360  2008         not 0 yet: keep the Y pattern
-L5362:
+	jr nz, .keep_y_pattern          ; 5360  2008         not 0 yet: keep the Y pattern
+.y_coils_off:
 	rrd                             ; 5362  ed67
 	ld hl, 0xF9F2                   ; 5364  21f2f9
 	xor a                           ; 5367  af           Y coils off
-	jr L5374                        ; 5368  180a
-L536A:
+	jr .merge_y_pattern             ; 5368  180a
+.keep_y_pattern:
 	rrd                             ; 536A  ed67
 	ld hl, 0xF9F2                   ; 536C  21f2f9
 	in a, (0x83)                    ; 536F  db83         current Y pattern (port 83H high)
 	call HINIBBLE                   ; 5371  cd6b64
-L5374:
+.merge_y_pattern:
 	rrd                             ; 5374  ed67         F9F2H := Y pattern high, X pattern low
 
 ; Output: when an axis steps, set the pen first, count the pen motor's
 ; hold down, then write both coil patterns.
-L5376:
+.output:
 	bit 0, c                        ; 5376  cb41         X step?
-	jr nz, L537E                    ; 5378  2004
+	jr nz, .set_pen                 ; 5378  2004
 	bit 4, c                        ; 537A  cb61         Y step?
-	jr z, L53A3                     ; 537C  2825         neither: A = 0, done
-L537E:
+	jr z, .ret_ok                   ; 537C  2825         neither: A = 0, done
+.set_pen:
 	call PENDOWN                    ; 537E  cd2c54       pen to the requested state
-	jr c, L53A9                     ; 5381  3826         CY: dead, PENDOWN always returns NC
+	jr c, PERR46.step_exit          ; 5381  3826         CY: dead, PENDOWN always returns NC
 	push hl                         ; 5383  e5
 	ld hl, 0xF9F3                   ; 5384  21f3f9
 	xor a                           ; 5387  af
 	rld                             ; 5388  ed6f         pen motor hold counter (F9F3H high)
 	cp 0x00                         ; 538A  fe00
-	jr z, L5393                     ; 538C  2805         0: pen motor off
+	jr z, .pen_motor_off            ; 538C  2805         0: pen motor off
 	dec a                           ; 538E  3d           counter - 1
 	rrd                             ; 538F  ed67
-	jr L5398                        ; 5391  1805
-L5393:
+	jr .write_coils                 ; 5391  1805
+.pen_motor_off:
 	rrd                             ; 5393  ed67
 	call MOTORSOFF2                 ; 5395  cd9454       pen motor coils off
-L5398:
+.write_coils:
 	pop hl                          ; 5398  e1
 	ld a, (0xF9F2)                  ; 5399  3af2f9
 	out (0x83), a                   ; 539C  d383         coil patterns to port 83H
 	ld hl, 0xF9EE                   ; 539E  21eef9
 	res 4, (hl)                     ; 53A1  cba6         F9EEH b4 := 0 (meaning ?)
-L53A3:
+.ret_ok:
 	xor a                           ; 53A3  af           A = 0, NC
-	jr L53A9                        ; 53A4  1803
+	jr PERR46.step_exit             ; 53A4  1803
 
 
 
@@ -1589,7 +1589,7 @@ PERR46:
 	scf                             ; 53A8  37
 
 ; Common exit of YSTEP: F9EEH b6 := 0, restore HL, DE, BC; A / flags kept.
-L53A9:
+.step_exit:
 	push af                         ; 53A9  f5
 	call PENFLAGUP                  ; 53AA  cdc753       F9EEH b6 := 0
 	pop af                          ; 53AD  f1
@@ -1620,13 +1620,13 @@ MOTORDLY0:
 MOTORDLY:
 	ld a, c                         ; 53B7  79           A = outer count
 	push bc                         ; 53B8  c5
-L53B9:
+.outer:
 	ld b, 0x03                      ; 53B9  0603         inner loop: 3 NOPs
-L53BB:
+.inner:
 	nop                             ; 53BB  00
-	djnz L53BB                      ; 53BC  10fd
+	djnz .inner                     ; 53BC  10fd
 	dec a                           ; 53BE  3d
-	jr nz, L53B9                    ; 53BF  20f8
+	jr nz, .outer                   ; 53BF  20f8
 	pop bc                          ; 53C1  c1
 	ret                             ; 53C2  c9
 
@@ -1652,7 +1652,7 @@ MOTORDLYC:
 PENFLAGUP:
 	ld a, (0xF9EE)                  ; 53C7  3aeef9
 	res 6, a                        ; 53CA  cbb7         b6 := 0
-	jr L53D3                        ; 53CC  1805
+	jr PENFLAGDN.store_flags        ; 53CC  1805
 
 
 
@@ -1662,7 +1662,7 @@ PENFLAGUP:
 PENFLAGDN:
 	ld a, (0xF9EE)                  ; 53CE  3aeef9
 	set 6, a                        ; 53D1  cbf7         b6 := 1
-L53D3:
+.store_flags:
 	ld (0xF9EE), a                  ; 53D3  32eef9
 	ret                             ; 53D6  c9
 
@@ -1682,13 +1682,13 @@ COLORFWD:
 	rrd                             ; 53DB  ed67         C = phase
 	ld c, a                         ; 53DD  4f
 	cp 0x03                         ; 53DE  fe03         phase 3 or above?
-	jr nc, L53E5                    ; 53E0  3003
+	jr nc, .wrap_to_0               ; 53E0  3003
 	inc c                           ; 53E2  0c           phase + 1
-	jr L53E7                        ; 53E3  1802
-L53E5:
+	jr .to_output                   ; 53E3  1802
+.wrap_to_0:
 	ld c, 0x00                      ; 53E5  0e00         wraps to 0
-L53E7:
-	jr L53F9                        ; 53E7  1810
+.to_output:
+	jr COLORBACK.output_phase       ; 53E7  1810
 
 
 
@@ -1704,34 +1704,34 @@ COLORBACK:
 	rrd                             ; 53ED  ed67         C = phase
 	ld c, a                         ; 53EF  4f
 	cp 0x00                         ; 53F0  fe00         phase 0?
-	jr z, L53F7                     ; 53F2  2803
+	jr z, .wrap_to_3                ; 53F2  2803
 	dec c                           ; 53F4  0d           phase - 1
-	jr L53F9                        ; 53F5  1802
-L53F7:
+	jr .output_phase                ; 53F5  1802
+.wrap_to_3:
 	ld c, 0x03                      ; 53F7  0e03         wraps to 3
 
 ; Common part: store the phase, output its coil pattern.
-L53F9:
+.output_phase:
 	ld a, c                         ; 53F9  79
 	rld                             ; 53FA  ed6f         F9F3H low := new phase
 	xor a                           ; 53FC  af
 	cp c                            ; 53FD  b9           phase 0?
-	jr nz, L5404                    ; 53FE  2004
+	jr nz, .phase_1                 ; 53FE  2004
 	ld a, 0x09                      ; 5400  3e09         pattern 9 / C / 6 / 3 for phase 0..3
-	jr L5414                        ; 5402  1810
-L5404:
+	jr .write_pattern               ; 5402  1810
+.phase_1:
 	dec c                           ; 5404  0d
-	jr nz, L540B                    ; 5405  2004
+	jr nz, .phase_2                 ; 5405  2004
 	ld a, 0x0C                      ; 5407  3e0c
-	jr L5414                        ; 5409  1809
-L540B:
+	jr .write_pattern               ; 5409  1809
+.phase_2:
 	dec c                           ; 540B  0d
-	jr nz, L5412                    ; 540C  2004
+	jr nz, .phase_3                 ; 540C  2004
 	ld a, 0x06                      ; 540E  3e06
-	jr L5414                        ; 5410  1802
-L5412:
+	jr .write_pattern               ; 5410  1802
+.phase_3:
 	ld a, 0x03                      ; 5412  3e03
-L5414:
+.write_pattern:
 	ld c, a                         ; 5414  4f
 	in a, (0x82)                    ; 5415  db82
 	and 0xF0                        ; 5417  e6f0
@@ -1762,44 +1762,50 @@ PENDOWN:
 	ld a, (0xF9EE)                  ; 542D  3aeef9
 	ld b, a                         ; 5430  47
 	bit 0, a                        ; 5431  cb47         pen down wanted?
-	jr z, L5453                     ; 5433  281e         no: raise it
+	jr z, .raise                    ; 5433  281e         no: raise it
 	and 0x0E                        ; 5435  e60e         outside the window or dash gap (b1-b3)?
-	jr nz, L5453                    ; 5437  201a         yes: raise it
+	jr nz, .raise                   ; 5437  201a         yes: raise it
 	bit 7, b                        ; 5439  cb78
-	jr nz, L546D                    ; 543B  2030         already down: done
+	jr nz, .ret_nc                  ; 543B  2030         already down: done
 	ld a, b                         ; 543D  78
 	set 7, a                        ; 543E  cbff         b7 := 1: pen down
 	ld (0xF9EE), a                  ; 5440  32eef9
 	ld b, 0x03                      ; 5443  0603         3 phases forward
-L5445:
+.lower_phase:
 	call COLORFWD                   ; 5445  cdd753
 	ld c, 0xB0                      ; 5448  0eb0         delay B0H
 	call MOTORDLYC                  ; 544A  cdc353
-	jr c, L546E                     ; 544D  381f         dead: NC after COLORFWD
-	djnz L5445                      ; 544F  10f4
-	jr L546D                        ; 5451  181a
-L5453:
+	jr c, .ret                      ; 544D  381f         dead: NC after COLORFWD
+	djnz .lower_phase               ; 544F  10f4
+	jr .ret_nc                      ; 5451  181a
+.raise:
 	bit 7, b                        ; 5453  cb78         pen down?
-	jr z, L546D                     ; 5455  2816         no: done
+	jr z, .ret_nc                   ; 5455  2816         no: done
 	ld b, 0x03                      ; 5457  0603         3 phases back
-L5459:
+.raise_phase:
 	call COLORBACK                  ; 5459  cde953
 	ld c, 0x70                      ; 545C  0e70         delay 70H
 	call MOTORDLYC                  ; 545E  cdc353
-	jr c, L546E                     ; 5461  380b         dead: NC after COLORBACK
-	djnz L5459                      ; 5463  10f4
+	jr c, .ret                      ; 5461  380b         dead: NC after COLORBACK
+	djnz .raise_phase               ; 5463  10f4
 
 ; The pen is up: F9EEH b7 := 0 (also the end of PENUP).
-L5465:
+.pen_is_up:
 	ld a, (0xF9EE)                  ; 5465  3aeef9
 	res 7, a                        ; 5468  cbbf         b7 := 0: pen up
 	ld (0xF9EE), a                  ; 546A  32eef9
-L546D:
+.ret_nc:
 	and a                           ; 546D  a7           NC
-L546E:
+.ret:
 	pop bc                          ; 546E  c1
 	ret                             ; 546F  c9
-L5470:
+
+
+
+;------------------------------------------------------------------------------
+; 5470H - CY exit of COLORSTEP: pen motor off
+;------------------------------------------------------------------------------
+COLORSTEP_CY:
 	jr MOTORSOFF                    ; 5470  1818         CY exit of COLORSTEP: pen motor off
 
 
@@ -1816,14 +1822,14 @@ PENUP:
 	ld hl, 0xF9EE                   ; 5473  21eef9
 	res 0, (hl)                     ; 5476  cb86         pen no longer wanted down
 	bit 7, (hl)                     ; 5478  cb7e         pen down?
-	jr z, L546D                     ; 547A  28f1         no: done, NC
+	jr z, PENDOWN.ret_nc            ; 547A  28f1         no: done, NC
 	ld b, 0x03                      ; 547C  0603         3 phases back
-L547E:
+.raise_phase:
 	call COLORBACK                  ; 547E  cde953
 	ld c, 0x70                      ; 5481  0e70
 	call MOTORDLY                   ; 5483  cdb753       delay 70H
-	djnz L547E                      ; 5486  10f6
-	jr L5465                        ; 5488  18db
+	djnz .raise_phase               ; 5486  10f6
+	jr PENDOWN.pen_is_up            ; 5488  18db
 
 
 
@@ -1867,19 +1873,19 @@ MOTORSOFF2:
 ;------------------------------------------------------------------------------
 COLORSTEP:
 	ld b, 0x0F                      ; 54A4  060f         15 phases back
-L54A6:
+.back_phase:
 	call COLORBACK                  ; 54A6  cde953
 	ld c, 0xF0                      ; 54A9  0ef0         delay F0H
 	call MOTORDLYC                  ; 54AB  cdc353
-	jr c, L5470                     ; 54AE  38c0         dead: NC after COLORBACK
-	djnz L54A6                      ; 54B0  10f4
+	jr c, COLORSTEP_CY              ; 54AE  38c0         dead: NC after COLORBACK
+	djnz .back_phase                ; 54B0  10f4
 	ld b, 0x0F                      ; 54B2  060f         15 phases forward
-L54B4:
+.forward_phase:
 	call COLORFWD                   ; 54B4  cdd753
 	ld c, 0x70                      ; 54B7  0e70         delay 70H
 	call MOTORDLYC                  ; 54B9  cdc353
-	jr c, L5470                     ; 54BC  38b2         dead: NC after COLORFWD
-	djnz L54B4                      ; 54BE  10f4
+	jr c, COLORSTEP_CY              ; 54BC  38b2         dead: NC after COLORFWD
+	djnz .forward_phase             ; 54BE  10f4
 	and a                           ; 54C0  a7           NC
 	ret                             ; 54C1  c9
 
@@ -1896,31 +1902,36 @@ L54B4:
 ;------------------------------------------------------------------------------
 COLORSEL:
 	ld b, 0x08                      ; 54C2  0608         8 cycles
-L54C4:
+.next_cycle:
 	push bc                         ; 54C4  c5
 	call COLORSTEP                  ; 54C5  cda454
 	pop bc                          ; 54C8  c1
-	jr c, L54DF                     ; 54C9  3814         CY: return (dead)
-	djnz L54C4                      ; 54CB  10f7
+	jr c, .ret                      ; 54C9  3814         CY: return (dead)
+	djnz .next_cycle                ; 54CB  10f7
 	push af                         ; 54CD  f5
 	xor a                           ; 54CE  af
 	ld hl, 0xF184                   ; 54CF  2184f1
 	rrd                             ; 54D2  ed67         A = colour (F184H b0-3)
 	cp 0x03                         ; 54D4  fe03         3 or above?
-	jr c, L54DA                     ; 54D6  3802
+	jr c, .store_color              ; 54D6  3802
 	ld a, 0xFF                      ; 54D8  3eff         yes: wraps to 0
-L54DA:
+.store_color:
 	inc a                           ; 54DA  3c
 	rld                             ; 54DB  ed6f         F184H b0-3 := new colour
 	pop af                          ; 54DD  f1
 	and a                           ; 54DE  a7           NC
-L54DF:
+.ret:
 	ret                             ; 54DF  c9
 
-; Select pen colour A (0..3), entered from PCOLOR: 7 pen motor phases back,
+
+
+;------------------------------------------------------------------------------
+; 54E0H - Select pen colour A (0..3)
+; Entered from PCOLOR: 7 pen motor phases back,
 ; then COLORSEL (A - current) mod 4 times, then COLORHOME.  Same colour:
 ; nothing.  Keeps HL; always NC (the CY exits are dead).
-L54E0:
+;------------------------------------------------------------------------------
+COLORSET:
 	push hl                         ; 54E0  e5
 	ld e, a                         ; 54E1  5f           E = wanted colour
 	ld a, (0xF184)                  ; 54E2  3a84f1
@@ -1928,30 +1939,30 @@ L54E0:
 	ld d, a                         ; 54E7  57           D = current colour (F184H b0-3)
 	ld a, e                         ; 54E8  7b
 	sub d                           ; 54E9  92
-	jr z, L5508                     ; 54EA  281c         same: done
-	jr nc, L54F2                    ; 54EC  3004         wanted above current: A = difference
+	jr z, .ret_nc                   ; 54EA  281c         same: done
+	jr nc, .advance                 ; 54EC  3004         wanted above current: A = difference
 	ld a, e                         ; 54EE  7b
 	add a, 0x04                     ; 54EF  c604         below: + 4
 	sub d                           ; 54F1  92
-L54F2:
+.advance:
 	ld b, a                         ; 54F2  47           B = colours to advance
 	push bc                         ; 54F3  c5
 	call COLORBACK7                 ; 54F4  cd2055       7 phases back first
 	pop bc                          ; 54F7  c1
-	jr c, L550B                     ; 54F8  3811
-L54FA:
+	jr c, .ret_cy                   ; 54F8  3811
+.next_color:
 	push bc                         ; 54FA  c5
 	call COLORSEL                   ; 54FB  cdc254       next colour
 	pop bc                          ; 54FE  c1
-	jr c, L550B                     ; 54FF  380a
-	djnz L54FA                      ; 5501  10f7
+	jr c, .ret_cy                   ; 54FF  380a
+	djnz .next_color                ; 5501  10f7
 	call COLORHOME                  ; 5503  cd0d55       7 phases forward, pen motor off
-	jr c, L550B                     ; 5506  3803
-L5508:
+	jr c, .ret_cy                   ; 5506  3803
+.ret_nc:
 	pop hl                          ; 5508  e1
 	and a                           ; 5509  a7           NC
 	ret                             ; 550A  c9
-L550B:
+.ret_cy:
 	pop hl                          ; 550B  e1           CY exit
 	ret                             ; 550C  c9
 
@@ -1962,15 +1973,15 @@ L550B:
 ;------------------------------------------------------------------------------
 COLORHOME:
 	ld b, 0x07                      ; 550D  0607         7 phases
-L550F:
+.next_phase:
 	push bc                         ; 550F  c5
 	call COLORFWD                   ; 5510  cdd753
 	ld c, 0x70                      ; 5513  0e70
 	call MOTORDLYC                  ; 5515  cdc353
-	jr c, L551A                     ; 5518  3800         branches to the next line: no test ***
-L551A:
+	jr c, .next                     ; 5518  3800         branches to the next line: no test ***
+.next:
 	pop bc                          ; 551A  c1
-	djnz L550F                      ; 551B  10f2
+	djnz .next_phase                ; 551B  10f2
 	jp MOTORSOFF                    ; 551D  c38a54       pen motor off after the delay
 
 
@@ -1982,15 +1993,15 @@ L551A:
 ;------------------------------------------------------------------------------
 COLORBACK7:
 	ld b, 0x07                      ; 5520  0607         7 phases
-L5522:
+.next_phase:
 	push bc                         ; 5522  c5
 	call COLORBACK                  ; 5523  cde953
 	ld c, 0xF0                      ; 5526  0ef0
 	call MOTORDLYC                  ; 5528  cdc353
-	jr c, L552E                     ; 552B  3801         CY: skips POP BC ***
+	jr c, .next                     ; 552B  3801         CY: skips POP BC ***
 	pop bc                          ; 552D  c1
-L552E:
-	djnz L5522                      ; 552E  10f2
+.next:
+	djnz .next_phase                ; 552E  10f2
 	ret                             ; 5530  c9
 
 
@@ -2008,9 +2019,9 @@ PINIT:
 	ld (0xF184), a                  ; 5539  3284f1
 	ld a, (0xF9EF)                  ; 553C  3aeff9
 	bit 1, a                        ; 553F  cb4f         roll paper?
-	jr nz, L5587                    ; 5541  2044         yes: F9EFH := 02H
+	jr nz, PRESET.roll_text_mode    ; 5541  2044         yes: F9EFH := 02H
 	xor a                           ; 5543  af           no: F9EFH := 0 (cut sheet)
-	jr L5589                        ; 5544  1843
+	jr PRESET.store_mode            ; 5544  1843
 
 
 
@@ -2067,9 +2078,9 @@ PRESET:
 	ld (0xF9F9), a                  ; 5584  32f9f9       F9F9H (port 35H copy) := 0
 
 ; Common tail of PINIT and PRESET: mode, colour, zone, TAB / EOL, X window.
-L5587:
+.roll_text_mode:
 	ld a, 0x02                      ; 5587  3e02         roll paper, text mode
-L5589:
+.store_mode:
 	ld (0xF9EF), a                  ; 5589  32eff9       F9EFH := mode
 	ld a, 0x10                      ; 558C  3e10
 	ld (0xF184), a                  ; 558E  3284f1       colour 0, b4 := 1 (App. 7: LLINE type 20)
@@ -2084,11 +2095,11 @@ L5589:
 	ld b, a                         ; 55A0  47
 	in a, (P_OPB)                   ; 55A1  db1f
 	bit 3, a                        ; 55A3  cb5f         port 1FH b3: PC-1600 character set?
-	jr z, L55AD                     ; 55A5  2806
+	jr z, .x_window                 ; 55A5  2806
 	set 0, b                        ; 55A7  cbc0         F187H b0 := 1 (PLOTFONT80)
 	ld a, b                         ; 55A9  78
 	ld (0xF187), a                  ; 55AA  3287f1
-L55AD:
+.x_window:
 	ld hl, 0x0000                   ; 55AD  210000
 	ld (0xF191), hl                 ; 55B0  2291f1       min X := 0
 	ld hl, 0x0780                   ; 55B3  218007
@@ -2113,36 +2124,36 @@ L55AD:
 ;------------------------------------------------------------------------------
 HARESET:
 	call PBATTCHK                   ; 55BC  cd3d57       battery low: error 80
-	jp c, L56C5                     ; 55BF  dac556       error: motors off, return
+	jp c, PRET3.error_exit          ; 55BF  dac556       error: motors off, return
 	ld hl, 0xF9EF                   ; 55C2  21eff9
 	res 7, (hl)                     ; 55C5  cbbe         F9EFH b7 := 0: not initialised
 	ld b, 0x1D                      ; 55C7  061d         29 phases back (delay B0H)
-L55C9:
+.back_phase:
 	push bc                         ; 55C9  c5
 	call COLORBACK                  ; 55CA  cde953
 	ld c, 0xB0                      ; 55CD  0eb0
 	call MOTORDLYC                  ; 55CF  cdc353
 	pop bc                          ; 55D2  c1
-	djnz L55C9                      ; 55D3  10f4
+	djnz .back_phase                ; 55D3  10f4
 	ld b, 0x10                      ; 55D5  0610         16 phases forward (70H)
-L55D7:
+.forward_phase:
 	push bc                         ; 55D7  c5
 	call COLORFWD                   ; 55D8  cdd753
 	ld c, 0x70                      ; 55DB  0e70
 	call MOTORDLYC                  ; 55DD  cdc353
 	pop bc                          ; 55E0  c1
-	djnz L55D7                      ; 55E1  10f4
+	djnz .forward_phase             ; 55E1  10f4
 	call MOTORSOFF                  ; 55E3  cd8a54       pen motor off
 	call PBATTCHK                   ; 55E6  cd3d57
-	jr c, L5636                     ; 55E9  384b
+	jr c, PRET2.error               ; 55E9  384b
 	call XHOME                      ; 55EB  cdf955       carriage to the left stop
-	jr c, L5636                     ; 55EE  3846         dead: XHOME always returns NC
+	jr c, PRET2.error               ; 55EE  3846         dead: XHOME always returns NC
 	xor a                           ; 55F0  af
 	cp c                            ; 55F1  b9           steps left over (stop found)?
-	jr nz, L5639                    ; 55F2  2045         yes: go on
+	jr nz, PRET2.stop_found         ; 55F2  2045         yes: go on
 	cp b                            ; 55F4  b8
-	jr nz, L5639                    ; 55F5  2042
-	jr L5614                        ; 55F7  181b         BC = 0: not found, retry
+	jr nz, PRET2.stop_found         ; 55F5  2042
+	jr PRET2.retry                  ; 55F7  181b         BC = 0: not found, retry
 
 
 
@@ -2155,20 +2166,20 @@ L55D7:
 ;------------------------------------------------------------------------------
 XHOME:
 	ld bc, 0x03CC                   ; 55F9  01cc03
-L55FC:
+.next_step:
 	push bc                         ; 55FC  c5
 	ld c, 0x01                      ; 55FD  0e01         C = X step, -X
 	call FEEDSTEP                   ; 55FF  cdc756       two half steps
 	ld d, 0x20                      ; 5602  1620         port 81H b5: left stop
 	call LIMITSW                    ; 5604  cd2957
 	pop bc                          ; 5607  c1
-	jr c, L5610                     ; 5608  3806         pressed: done
+	jr c, .found                    ; 5608  3806         pressed: done
 	dec bc                          ; 560A  0b
 	ld a, b                         ; 560B  78
 	or c                            ; 560C  b1
-	jr nz, L55FC                    ; 560D  20ed         not yet: next step
+	jr nz, .next_step               ; 560D  20ed         not yet: next step
 	ret                             ; 560F  c9           not found: BC = 0, NC
-L5610:
+.found:
 	ccf                             ; 5610  3f           found: NC
 	ret                             ; 5611  c9
 
@@ -2182,31 +2193,31 @@ PRET2:
 	ret                             ; 5613  c9
 
 ; HARESET retry: 16 double steps to the right, COLORSTEP, then XHOME again.
-L5614:
+.retry:
 	call PBATTCHK                   ; 5614  cd3d57
-	jr c, L5636                     ; 5617  381d         battery low: error 80
+	jr c, .error                    ; 5617  381d         battery low: error 80
 	ld b, 0x10                      ; 5619  0610
-L561B:
+.step_right:
 	push bc                         ; 561B  c5
 	ld c, 0x03                      ; 561C  0e03         C = X step, +X
 	call FEEDSTEP                   ; 561E  cdc756
 	pop bc                          ; 5621  c1
-	djnz L561B                      ; 5622  10f7
+	djnz .step_right                ; 5622  10f7
 	call COLORSTEP                  ; 5624  cda454       pen / colour motor cycle
 	call XHOME                      ; 5627  cdf955
 	ld a, c                         ; 562A  79
 	or b                            ; 562B  b0
-	jr nz, L5639                    ; 562C  200b         stop found: go on
+	jr nz, .stop_found              ; 562C  200b         stop found: go on
 	ld hl, 0xF9EF                   ; 562E  21eff9
 	set 5, (hl)                     ; 5631  cbee         F9EFH b5 := 1: not ready
 	ld a, 0x4E                      ; 5633  3e4e         error 78: carriage stop not found
 	scf                             ; 5635  37
-L5636:
-	jp L56C5                        ; 5636  c3c556       error exit via ALLOFF
+.error:
+	jp PRET3.error_exit             ; 5636  c3c556       error exit via ALLOFF
 
 ; Stop found: 32 COLORSTEPs (a full colour-drum turn ?), pen motor 15 forward
 ; and 4 back, X origin ten double steps right of the stop.
-L5639:
+.stop_found:
 	nop                             ; 5639  00           6 NOPs: OLD ROM had MOTORSOFF, port 83H := 0
 	nop                             ; 563A  00
 	nop                             ; 563B  00
@@ -2214,36 +2225,36 @@ L5639:
 	nop                             ; 563D  00
 	nop                             ; 563E  00
 	call PBATTCHK                   ; 563F  cd3d57
-	jr c, L5636                     ; 5642  38f2         battery low: error 80
+	jr c, .error                    ; 5642  38f2         battery low: error 80
 	ld b, 0x20                      ; 5644  0620         32 COLORSTEP cycles
-L5646:
+.drum_turn:
 	push bc                         ; 5646  c5
 	call COLORSTEP                  ; 5647  cda454
 	pop bc                          ; 564A  c1
-	djnz L5646                      ; 564B  10f9
+	djnz .drum_turn                 ; 564B  10f9
 	ld b, 0x0F                      ; 564D  060f         15 phases forward (B0H)
-L564F:
+.forward_phase:
 	push bc                         ; 564F  c5
 	call COLORFWD                   ; 5650  cdd753
 	ld c, 0xB0                      ; 5653  0eb0
 	call MOTORDLYC                  ; 5655  cdc353
 	pop bc                          ; 5658  c1
-	djnz L564F                      ; 5659  10f4
+	djnz .forward_phase             ; 5659  10f4
 	ld b, 0x04                      ; 565B  0604         4 phases back (70H)
-L565D:
+.back_phase:
 	push bc                         ; 565D  c5
 	call COLORBACK                  ; 565E  cde953
 	ld c, 0x70                      ; 5661  0e70
 	call MOTORDLYC                  ; 5663  cdc353
 	pop bc                          ; 5666  c1
-	djnz L565D                      ; 5667  10f4
+	djnz .back_phase                ; 5667  10f4
 	ld b, 0x0A                      ; 5669  060a         10 double steps right
-L566B:
+.to_origin:
 	push bc                         ; 566B  c5
 	ld c, 0x03                      ; 566C  0e03
 	call FEEDSTEP                   ; 566E  cdc756
 	pop bc                          ; 5671  c1
-	djnz L566B                      ; 5672  10f7
+	djnz .to_origin                 ; 5672  10f7
 	ld hl, 0xF9E0                   ; 5674  21e0f9
 	xor a                           ; 5677  af
 	ld (hl), a                      ; 5678  77           pen X := 0 here
@@ -2253,29 +2264,29 @@ L566B:
 	xor a                           ; 567E  af
 	out (0x83), a                   ; 567F  d383         X / Y coils off
 	call PBATTCHK                   ; 5681  cd3d57
-	jr c, L56C5                     ; 5684  383f         battery low: error 80
+	jr c, PRET3.error_exit          ; 5684  383f         battery low: error 80
 	ld b, 0x07                      ; 5686  0607         7 phases back (F0H)
-L5688:
+.back_phase_2:
 	push bc                         ; 5688  c5
 	call COLORBACK                  ; 5689  cde953
 	ld c, 0xF0                      ; 568C  0ef0
 	call MOTORDLYC                  ; 568E  cdc353
 	pop bc                          ; 5691  c1
-	djnz L5688                      ; 5692  10f4
+	djnz .back_phase_2              ; 5692  10f4
 	ld b, 0x04                      ; 5694  0604         4 COLORSTEP cycles
-L5696:
+.color_cycle:
 	push bc                         ; 5696  c5
 	call COLORSTEP                  ; 5697  cda454
 	pop bc                          ; 569A  c1
-	djnz L5696                      ; 569B  10f9
+	djnz .color_cycle               ; 569B  10f9
 	ld b, 0x07                      ; 569D  0607         7 phases forward (70H)
-L569F:
+.forward_phase_2:
 	push bc                         ; 569F  c5
 	call COLORFWD                   ; 56A0  cdd753
 	ld c, 0x70                      ; 56A3  0e70
 	call MOTORDLYC                  ; 56A5  cdc353
 	pop bc                          ; 56A8  c1
-	djnz L569F                      ; 56A9  10f4
+	djnz .forward_phase_2           ; 56A9  10f4
 	ld hl, 0xF9EF                   ; 56AB  21eff9
 	set 7, (hl)                     ; 56AE  cbfe         F9EFH b7 := 1: initialised
 	res 6, (hl)                     ; 56B0  cbb6         b6 := 0: no pen change
@@ -2298,7 +2309,7 @@ PRET3:
 	pop bc                          ; 56C4  c1
 
 ; Error exit of HARESET: ALLOFF keeps A and the flags.
-L56C5:
+.error_exit:
 	jr ALLOFF                       ; 56C5  1819
 
 
@@ -2389,12 +2400,12 @@ PWKINIT:
 	and 0xC0                        ; 570F  e6c0
 	ld (hl), a                      ; 5711  77           F9F5H: keep b6-7 only
 	bit 7, (hl)                     ; 5712  cb7e         b7?
-	jr z, L571A                     ; 5714  2804
+	jr z, .csize_2                  ; 5714  2804
 	ld a, 0x01                      ; 5716  3e01         yes: CSIZE 1
-	jr L571C                        ; 5718  1802
-L571A:
+	jr .set_csize                   ; 5718  1802
+.csize_2:
 	ld a, 0x02                      ; 571A  3e02         no: CSIZE 2
-L571C:
+.set_csize:
 	call PCSIZESET                  ; 571C  cdfb66       set the size and the mode
 	xor a                           ; 571F  af
 	ld (0xF9F6), a                  ; 5720  32f6f9       line type 0
@@ -2416,13 +2427,13 @@ LIMITSW:
 	push bc                         ; 572A  c5
 	ld b, 0x03                      ; 572B  0603
 	ld c, 0x00                      ; 572D  0e00
-L572F:
+.read_switch:
 	in a, (0x81)                    ; 572F  db81         limit / paper switches
 	and d                           ; 5731  a2
-	jr z, L5735                     ; 5732  2801
+	jr z, .next_reading             ; 5732  2801
 	inc c                           ; 5734  0c           count the set readings
-L5735:
-	djnz L572F                      ; 5735  10f8
+.next_reading:
+	djnz .read_switch               ; 5735  10f8
 	ld a, 0x01                      ; 5737  3e01
 	cp c                            ; 5739  b9           CY: set in 2 or 3 of the 3
 	pop bc                          ; 573A  c1
@@ -2446,20 +2457,20 @@ PBATTCHK:
 	ld c, 0x1A                      ; 573F  0e1a         timer IOCS 1AH SRA2: battery voltage
 	call TIMER                      ; 5741  cdd501
 	cp 0xA8                         ; 5744  fea8         A8H or more?
-	jr nc, L5785                    ; 5746  303d         yes: battery OK
+	jr nc, .battery_ok              ; 5746  303d         yes: battery OK
 	push bc                         ; 5748  c5
 	push de                         ; 5749  d5
 	push hl                         ; 574A  e5
 	ld hl, 0x0000                   ; 574B  210000
 	ld b, 0x04                      ; 574E  0604         sum of four readings
-L5750:
+.next_reading:
 	ld c, 0x1A                      ; 5750  0e1a
 	call TIMER                      ; 5752  cdd501
 	ld e, a                         ; 5755  5f
 	ld d, 0x00                      ; 5756  1600
 	and a                           ; 5758  a7
 	adc hl, de                      ; 5759  ed5a
-	djnz L5750                      ; 575B  10f3
+	djnz .next_reading              ; 575B  10f3
 	sra h                           ; 575D  cb2c         / 4
 	rr l                            ; 575F  cb1d
 	sra h                           ; 5761  cb2c
@@ -2469,7 +2480,7 @@ L5750:
 	pop de                          ; 5767  d1
 	pop bc                          ; 5768  c1
 	cp 0xA8                         ; 5769  fea8         mean A8H or more?
-	jr nc, L5785                    ; 576B  3018         yes: OK
+	jr nc, .battery_ok              ; 576B  3018         yes: OK
 	push de                         ; 576D  d5
 	push hl                         ; 576E  e5
 	ld hl, CONTADR                  ; 576F  21b9f0
@@ -2482,8 +2493,8 @@ L5750:
 	pop de                          ; 577F  d1
 	pop bc                          ; 5780  c1
 	ld a, 0x50                      ; 5781  3e50         error 80
-	jr L5798                        ; 5783  1813         motors off, CY
-L5785:
+	jr PBREAKCHK.error_exit         ; 5783  1813         motors off, CY
+.battery_ok:
 	ld a, b                         ; 5785  78           A restored, NC
 	pop bc                          ; 5786  c1
 	ret                             ; 5787  c9
@@ -2511,7 +2522,7 @@ PBREAKCHK:
 	xor a                           ; 5797  af           A = 0: BREAK
 
 ; Error exit (also of PBATTCHK): motors off, CY with the code in A.
-L5798:
+.error_exit:
 	call ALLOFF                     ; 5798  cde056       motors off, A kept
 	scf                             ; 579B  37           CY
 	ret                             ; 579C  c9
@@ -2537,25 +2548,25 @@ PNEWLINECHK:
 	ld hl, 0xF187                   ; 57A3  2187f1
 	bit 1, (hl)                     ; 57A6  cb4e         line break pending (F187H b1)?
 	res 1, (hl)                     ; 57A8  cb8e
-	jr nz, L5802                    ; 57AA  2056         yes: new line
+	jr nz, .new_line                ; 57AA  2056         yes: new line
 	ld a, (0xF186)                  ; 57AC  3a86f1
 	ld b, a                         ; 57AF  47
 	ld a, (0xF185)                  ; 57B0  3a85f1
 	dec a                           ; 57B3  3d           width - 1
 	cp b                            ; 57B4  b8           column past it?
-	jr c, L5802                     ; 57B5  384b         yes: new line
+	jr c, .new_line                 ; 57B5  384b         yes: new line
 	call CHARGEOM                   ; 57B7  cd0858       DE = character step
 	ld a, (0xF9F5)                  ; 57BA  3af5f9
 	bit 5, a                        ; 57BD  cb6f         F9F5H b5?
-	jr z, L57D0                     ; 57BF  280f
+	jr z, .test_width               ; 57BF  280f
 	call COLORNOW                   ; 57C1  cd6864       ROTATE (F9F4H high nibble)
 	cp 0x00                         ; 57C4  fe00         0 or 2?
-	jr z, L57D0                     ; 57C6  2808
+	jr z, .test_width               ; 57C6  2808
 	cp 0x02                         ; 57C8  fe02
-	jr z, L57D0                     ; 57CA  2804
+	jr z, .test_width               ; 57CA  2804
 	sla e                           ; 57CC  cb23         no: step x 2
 	rl d                            ; 57CE  cb12
-L57D0:
+.test_width:
 	ld hl, (0xF9E0)                 ; 57D0  2ae0f9
 	add hl, de                      ; 57D3  19           pen X + step
 	push hl                         ; 57D4  e5
@@ -2566,32 +2577,32 @@ L57D0:
 	pop hl                          ; 57DB  e1
 	and a                           ; 57DC  a7
 	sbc hl, de                      ; 57DD  ed52
-	jr nc, L57F3                    ; 57DF  3012         pen X + step > max X?
+	jr nc, .past_max_x              ; 57DF  3012         pen X + step > max X?
 
 ; Count the column (twice for F9F5H b7 without b5); NC.
-L57E1:
+.count_column:
 	ld hl, 0xF186                   ; 57E1  2186f1
 	ld a, (0xF9F5)                  ; 57E4  3af5f9
 	bit 7, a                        ; 57E7  cb7f
-	jr z, L57F0                     ; 57E9  2805
+	jr z, .column_plus              ; 57E9  2805
 	bit 5, a                        ; 57EB  cb6f         b5 set?
-	jr nz, L57F0                    ; 57ED  2001
+	jr nz, .column_plus             ; 57ED  2001
 	inc (hl)                        ; 57EF  34           extra count
-L57F0:
+.column_plus:
 	inc (hl)                        ; 57F0  34           column + 1
 	and a                           ; 57F1  a7
 	ret                             ; 57F2  c9
-L57F3:
+.past_max_x:
 	call COLORNOW                   ; 57F3  cd6864       ROTATE
 	cp 0x02                         ; 57F6  fe02
-	jr c, L5802                     ; 57F8  3808         0 / 1: new line now
+	jr c, .new_line                 ; 57F8  3808         0 / 1: new line now
 	ld hl, 0xF187                   ; 57FA  2187f1
 	set 1, (hl)                     ; 57FD  cbce         2 / 3: break before the next character
-	jp L57E1                        ; 57FF  c3e157
-L5802:
+	jp .count_column                ; 57FF  c3e157
+.new_line:
 	call PCRLF                      ; 5802  cd4258       new line (CR + LF)
 	ret c                           ; 5805  d8           error: return
-	jr L57E1                        ; 5806  18d9
+	jr .count_column                ; 5806  18d9
 
 
 
@@ -2607,20 +2618,20 @@ L5802:
 CHARGEOM:
 	ld a, (0xF9F5)                  ; 5808  3af5f9       F9F5H: CSIZE and font flags
 	bit 4, a                        ; 580B  cb67         b4 set?
-	jr nz, L5817                    ; 580D  2008         yes: cell 36
+	jr nz, .cell_36                 ; 580D  2008         yes: cell 36
 	bit 7, a                        ; 580F  cb7f         b7 clear (PLOTFONT)?
-	jr z, L581F                     ; 5811  280c         yes: cell 12
+	jr z, .cell_12                  ; 5811  280c         yes: cell 12
 	bit 5, a                        ; 5813  cb6f         b7 and b5: cell 18
-	jr nz, L581B                    ; 5815  2004
-L5817:
+	jr nz, .cell_18                 ; 5815  2004
+.cell_36:
 	ld b, 0x24                      ; 5817  0624         cell 36
-	jr L5821                        ; 5819  1806
-L581B:
+	jr .times_csize                 ; 5819  1806
+.cell_18:
 	ld b, 0x12                      ; 581B  0612         cell 18
-	jr L5821                        ; 581D  1802
-L581F:
+	jr .times_csize                 ; 581D  1802
+.cell_12:
 	ld b, 0x0C                      ; 581F  060c         cell 12
-L5821:
+.times_csize:
 	and 0x0F                        ; 5821  e60f         CSIZE 1..9
 	call MULBC8                     ; 5823  cdba63       HL := CSIZE x cell
 	ld d, h                         ; 5826  54           -> DE
@@ -2632,13 +2643,13 @@ L5821:
 	rl h                            ; 5830  cb14
 	and a                           ; 5832  a7
 	sbc hl, de                      ; 5833  ed52         2 x PITCH X below the cell?
-	jr c, L5841                     ; 5835  380a         yes: keep the cell width
+	jr c, .ret                      ; 5835  380a         yes: keep the cell width
 	ld d, 0x00                      ; 5837  1600         no: DE := 2 x PITCH X
 	ld a, (0xF182)                  ; 5839  3a82f1
 	ld e, a                         ; 583C  5f
 	sla e                           ; 583D  cb23
 	rl d                            ; 583F  cb12
-L5841:
+.ret:
 	ret                             ; 5841  c9
 
 
@@ -2656,14 +2667,14 @@ PCRLF:
 	ret c                           ; 5845  d8
 	call PIOCS2E                    ; 5846  cdd86a       A := 0 text / 1 graphics (F9EFH b0)
 	cp 0x00                         ; 5849  fe00         text mode?
-	jr nz, L5855                    ; 584B  2008         no: nothing to do
+	jr nz, .ret_nc                  ; 584B  2008         no: nothing to do
 	call PFEEDLINES                 ; 584D  cdfc58       feed 2 x PITCH Y steps
 	ret c                           ; 5850  d8
 	call YLIMIT                     ; 5851  cd6258       carriage to the left margin
 	ret                             ; 5854  c9
 
 ; Graphics mode: CR / LF are ignored, NC.
-L5855:
+.ret_nc:
 	and a                           ; 5855  a7           NC
 	ret                             ; 5856  c9
 
@@ -2681,7 +2692,7 @@ PCR:
 	ret c                           ; 585A  d8
 	call PIOCS2E                    ; 585B  cdd86a       A := 0 text / 1 graphics (F9EFH b0)
 	cp 0x00                         ; 585E  fe00
-	jr nz, L5855                    ; 5860  20f3         graphics: nothing; text: into YLIMIT
+	jr nz, PCRLF.ret_nc             ; 5860  20f3         graphics: nothing; text: into YLIMIT
 
 
 
@@ -2710,35 +2721,35 @@ YLIMIT:
 	ld bc, 0x0028                   ; 586F  012800       under 40 steps?
 	and a                           ; 5872  a7
 	sbc hl, bc                      ; 5873  ed42
-	jp c, L58CB                     ; 5875  dacb58       yes: slow steps (unsigned compare)
+	jp c, .slow_step                ; 5875  dacb58       yes: slow steps (unsigned compare)
 	ld b, 0x14                      ; 5878  0614         20 accelerating steps
 	ld c, 0x32                      ; 587A  0e32         start delay 32H
-L587C:
+.accelerate:
 	call FEED1                      ; 587C  cde458       one step left
-	jp c, L58C9                     ; 587F  dac958       never taken: YSTEP returns NC
+	jp c, .error                    ; 587F  dac958       never taken: YSTEP returns NC
 	push bc                         ; 5882  c5
 	call MOTORDLY0                  ; 5883  cdb253       step delay C
 	pop bc                          ; 5886  c1
 	dec c                           ; 5887  0d           shorter delay: faster
 	dec de                          ; 5888  1b
-	djnz L587C                      ; 5889  10f1
-L588B:
+	djnz .accelerate                ; 5889  10f1
+.constant_speed:
 	ld hl, 0x0014                   ; 588B  211400       more than 20 steps left?
 	and a                           ; 588E  a7
 	sbc hl, de                      ; 588F  ed52
-	jr nc, L58A0                    ; 5891  300d         no: decelerate
+	jr nc, .decelerate              ; 5891  300d         no: decelerate
 	call FEED1                      ; 5893  cde458       constant speed
-	jr c, L58C9                     ; 5896  3831
+	jr c, .error                    ; 5896  3831
 	push bc                         ; 5898  c5
 	call MOTORDLY0                  ; 5899  cdb253
 	pop bc                          ; 589C  c1
 	dec de                          ; 589D  1b           one step done
-	jr L588B                        ; 589E  18eb
+	jr .constant_speed              ; 589E  18eb
 
 ; Last 20 steps: the delay grows again.
-L58A0:
+.decelerate:
 	call FEED1                      ; 58A0  cde458
-	jr c, L58C9                     ; 58A3  3824
+	jr c, .error                    ; 58A3  3824
 	inc c                           ; 58A5  0c           longer delay: slower
 	push bc                         ; 58A6  c5
 	call MOTORDLY0                  ; 58A7  cdb253
@@ -2746,12 +2757,12 @@ L58A0:
 	dec de                          ; 58AB  1b
 	xor a                           ; 58AC  af           distance 0?
 	cp d                            ; 58AD  ba
-	jr nz, L58A0                    ; 58AE  20f0
+	jr nz, .decelerate              ; 58AE  20f0
 	cp e                            ; 58B0  bb
-	jr nz, L58A0                    ; 58B1  20ed         no: next step
+	jr nz, .decelerate              ; 58B1  20ed         no: next step
 
 ; Carriage at the margin: reset the line state, NC.
-L58B3:
+.at_margin:
 	xor a                           ; 58B3  af
 	ld (0xF186), a                  ; 58B4  3286f1       column F186H := 0
 	inc a                           ; 58B7  3c
@@ -2765,27 +2776,27 @@ L58B3:
 	ret                             ; 58C7  c9
 
 ; Error exit: CY.
-L58C8:
+.error_pop:
 	pop de                          ; 58C8  d1
-L58C9:
+.error:
 	scf                             ; 58C9  37
 	ret                             ; 58CA  c9
 
 ; Short distance: one slow step per loop until DE <= 0.
-L58CB:
+.slow_step:
 	ld hl, 0x0000                   ; 58CB  210000
 	and a                           ; 58CE  a7
 	sbc hl, de                      ; 58CF  ed52         distance 0?
-	jr nc, L58B3                    ; 58D1  30e0         yes: done
+	jr nc, .at_margin               ; 58D1  30e0         yes: done
 	push de                         ; 58D3  d5
 	ld c, 0x01                      ; 58D4  0e01         01H: X step left
 	call YSTEP                      ; 58D6  cd2652       raw motor step
-	jr c, L58C8                     ; 58D9  38ed         error: drop DE, CY
+	jr c, .error_pop                ; 58D9  38ed         error: drop DE, CY
 	ld c, 0x32                      ; 58DB  0e32         fixed delay 32H
 	call MOTORDLY0                  ; 58DD  cdb253
 	pop de                          ; 58E0  d1
 	dec de                          ; 58E1  1b           one step done
-	jr L58CB                        ; 58E2  18e7
+	jr .slow_step                   ; 58E2  18e7
 
 
 
@@ -2838,13 +2849,13 @@ PFEEDLINES:
 	ret c                           ; 58FF  d8
 	ld a, (0xF183)                  ; 5900  3a83f1       PITCH Y: number of double steps
 	ld b, a                         ; 5903  47
-L5904:
+.next_step:
 	ld c, 0x10                      ; 5904  0e10         10H: Y down (paper forward)
 	push bc                         ; 5906  c5
 	call XSTEP2                     ; 5907  cddc59       two steps
 	pop bc                          ; 590A  c1
 	ret c                           ; 590B  d8           error: CY
-	djnz L5904                      ; 590C  10f6
+	djnz .next_step                 ; 590C  10f6
 	ret                             ; 590E  c9
 
 
@@ -2883,10 +2894,10 @@ MOVEUP:
 	ret c                           ; 591B  d8           error: CY
 	ld a, (0xF9EF)                  ; 591C  3aeff9       graphics mode?
 	bit 0, a                        ; 591F  cb47
-	jr z, L5933                     ; 5921  2810         no: no clip test
+	jr z, .next_dot                 ; 5921  2810         no: no clip test
 	ld a, (0xF9E4)                  ; 5923  3ae4f9       Y overrun F9E4H, low byte only ***?
 	cp 0x00                         ; 5926  fe00         inside the clip area?
-	jr z, L5933                     ; 5928  2809
+	jr z, .next_dot                 ; 5928  2809
 	push hl                         ; 592A  e5
 	ld hl, 0x0001                   ; 592B  210100       no: one dot back down, end
 	call PGDOWN                     ; 592E  cd3e59
@@ -2894,14 +2905,14 @@ MOVEUP:
 	ret                             ; 5932  c9
 
 ; Next dot.
-L5933:
+.next_dot:
 	dec hl                          ; 5933  2b
 	call PBREAKCHK                  ; 5934  cd8857       BREAK pressed?
 	ret c                           ; 5937  d8
 	ld a, l                         ; 5938  7d           all dots done?
 	or h                            ; 5939  b4
 	jr nz, MOVEUP                   ; 593A  20d8
-	jr L596B                        ; 593C  182d         yes: NC
+	jr MOVE_RET_NC                  ; 593C  182d         yes: NC
 
 
 
@@ -2932,10 +2943,10 @@ MOVEDOWN:
 	ret c                           ; 594A  d8           error: CY
 	ld a, (0xF9EF)                  ; 594B  3aeff9       graphics mode?
 	bit 0, a                        ; 594E  cb47
-	jr z, L5962                     ; 5950  2810         no: no clip test
+	jr z, .next_dot                 ; 5950  2810         no: no clip test
 	ld a, (0xF9E4)                  ; 5952  3ae4f9       Y overrun F9E4H, low byte only ***?
 	cp 0x00                         ; 5955  fe00         inside the clip area?
-	jr z, L5962                     ; 5957  2809
+	jr z, .next_dot                 ; 5957  2809
 	push hl                         ; 5959  e5
 	ld hl, 0x0001                   ; 595A  210100       no: one dot back up, end
 	call PGUP                       ; 595D  cd0f59
@@ -2943,7 +2954,7 @@ MOVEDOWN:
 	ret                             ; 5961  c9
 
 ; Next dot.
-L5962:
+.next_dot:
 	dec hl                          ; 5962  2b
 	call PBREAKCHK                  ; 5963  cd8857       BREAK pressed?
 	ret c                           ; 5966  d8
@@ -2951,8 +2962,12 @@ L5962:
 	or h                            ; 5968  b4
 	jr nz, MOVEDOWN                 ; 5969  20d8
 
-; Shared exit of the moves and of RANGECHK: NC (Z / NZ kept).
-L596B:
+
+
+;------------------------------------------------------------------------------
+; 596BH - Shared exit of the moves and of RANGECHK: NC (Z / NZ kept)
+;------------------------------------------------------------------------------
+MOVE_RET_NC:
 	scf                             ; 596B  37           NC
 	ccf                             ; 596C  3f
 	ret                             ; 596D  c9
@@ -2986,10 +3001,10 @@ MOVELEFT:
 	ret c                           ; 597A  d8           error: CY
 	ld a, (0xF9EF)                  ; 597B  3aeff9       graphics mode?
 	bit 0, a                        ; 597E  cb47
-	jr z, L5992                     ; 5980  2810         no: no clip test
+	jr z, .next_dot                 ; 5980  2810         no: no clip test
 	ld a, (0xF9E2)                  ; 5982  3ae2f9       X overrun F9E2H, low byte only ***?
 	cp 0x00                         ; 5985  fe00         inside the clip area?
-	jr z, L5992                     ; 5987  2809
+	jr z, .next_dot                 ; 5987  2809
 	push hl                         ; 5989  e5
 	ld hl, 0x0001                   ; 598A  210100       no: one dot back right, end
 	call PGRIGHT                    ; 598D  cd9d59
@@ -2997,14 +3012,14 @@ MOVELEFT:
 	ret                             ; 5991  c9
 
 ; Next dot.
-L5992:
+.next_dot:
 	dec hl                          ; 5992  2b
 	call PBREAKCHK                  ; 5993  cd8857       BREAK pressed?
 	ret c                           ; 5996  d8
 	ld a, l                         ; 5997  7d           all dots done?
 	or h                            ; 5998  b4
 	jr nz, MOVELEFT                 ; 5999  20d8
-	jr L596B                        ; 599B  18ce         yes: NC
+	jr MOVE_RET_NC                  ; 599B  18ce         yes: NC
 
 
 
@@ -3035,10 +3050,10 @@ MOVERIGHT:
 	ret c                           ; 59A9  d8           error: CY
 	ld a, (0xF9EF)                  ; 59AA  3aeff9       graphics mode?
 	bit 0, a                        ; 59AD  cb47
-	jr z, L59C1                     ; 59AF  2810         no: no clip test
+	jr z, .next_dot                 ; 59AF  2810         no: no clip test
 	ld a, (0xF9E2)                  ; 59B1  3ae2f9       X overrun F9E2H, low byte only ***?
 	cp 0x00                         ; 59B4  fe00         inside the clip area?
-	jr z, L59C1                     ; 59B6  2809
+	jr z, .next_dot                 ; 59B6  2809
 	push hl                         ; 59B8  e5
 	ld hl, 0x0001                   ; 59B9  210100       no: one dot back left, end
 	call PGLEFT                     ; 59BC  cd6e59
@@ -3046,14 +3061,14 @@ MOVERIGHT:
 	ret                             ; 59C0  c9
 
 ; Next dot.
-L59C1:
+.next_dot:
 	dec hl                          ; 59C1  2b
 	call PBREAKCHK                  ; 59C2  cd8857       BREAK pressed?
 	ret c                           ; 59C5  d8
 	ld a, l                         ; 59C6  7d           all dots done?
 	or h                            ; 59C7  b4
 	jr nz, MOVERIGHT                ; 59C8  20d8
-	jr L596B                        ; 59CA  189f         yes: NC
+	jr MOVE_RET_NC                  ; 59CA  189f         yes: NC
 
 
 
@@ -3067,14 +3082,14 @@ L59C1:
 RANGECHK:
 	ld a, 0x07                      ; 59CC  3e07         HL above 7FFH?
 	cp h                            ; 59CE  bc
-	jr c, L59D9                     ; 59CF  3808         yes: error 19
+	jr c, .error_19                 ; 59CF  3808         yes: error 19
 	xor a                           ; 59D1  af           HL at least 100H?
 	cp h                            ; 59D2  bc
-	jr nz, L596B                    ; 59D3  2096         yes: NC, NZ
+	jr nz, MOVE_RET_NC              ; 59D3  2096         yes: NC, NZ
 	ld a, l                         ; 59D5  7d
 	cp 0x00                         ; 59D6  fe00         Z: HL = 0
 	ret                             ; 59D8  c9
-L59D9:
+.error_19:
 	ld a, 0x13                      ; 59D9  3e13         error 19 (CY still set)
 	ret                             ; 59DB  c9
 
@@ -3218,16 +3233,16 @@ DRAWLINE:
 	push hl                         ; 5A53  e5
 	xor a                           ; 5A54  af
 	bit 7, d                        ; 5A55  cb7a         dx negative?
-	jr z, L5A5B                     ; 5A57  2802
+	jr z, .test_dy                  ; 5A57  2802
 	set 1, a                        ; 5A59  cbcf         yes: b1
-L5A5B:
+.test_dy:
 	bit 7, b                        ; 5A5B  cb78         dy negative?
-	jr z, L5A61                     ; 5A5D  2802
+	jr z, .abs_dx                   ; 5A5D  2802
 	set 2, a                        ; 5A5F  cbd7         yes: b2
-L5A61:
+.abs_dx:
 	push af                         ; 5A61  f5
 	bit 1, a                        ; 5A62  cb4f         dx negative?
-	jr z, L5A6F                     ; 5A64  2809
+	jr z, .abs_dy                   ; 5A64  2809
 	ld a, d                         ; 5A66  7a           DE := |dx|
 	cpl                             ; 5A67  2f
 	ld h, a                         ; 5A68  67
@@ -3237,11 +3252,11 @@ L5A61:
 	inc hl                          ; 5A6C  23
 	ld d, h                         ; 5A6D  54
 	ld e, l                         ; 5A6E  5d
-L5A6F:
+.abs_dy:
 	pop af                          ; 5A6F  f1
 	push af                         ; 5A70  f5
 	bit 2, a                        ; 5A71  cb57         dy negative?
-	jr z, L5A7E                     ; 5A73  2809
+	jr z, .find_major               ; 5A73  2809
 	ld a, b                         ; 5A75  78           BC := |dy|
 	cpl                             ; 5A76  2f
 	ld h, a                         ; 5A77  67
@@ -3251,24 +3266,24 @@ L5A6F:
 	inc hl                          ; 5A7B  23
 	ld b, h                         ; 5A7C  44
 	ld c, l                         ; 5A7D  4d
-L5A7E:
+.find_major:
 	pop af                          ; 5A7E  f1
 	ld h, d                         ; 5A7F  62
 	ld l, e                         ; 5A80  6b
 	and a                           ; 5A81  a7
 	sbc hl, bc                      ; 5A82  ed42         |dx| < |dy|?
-	jr nc, L5A88                    ; 5A84  3002
+	jr nc, .store_octant            ; 5A84  3002
 	set 0, a                        ; 5A86  cbc7         yes: b0, Y is the major axis
-L5A88:
+.store_octant:
 	ld (0xF18A), a                  ; 5A88  328af1       F18AH := octant
 	bit 0, a                        ; 5A8B  cb47
-	jr z, L5A94                     ; 5A8D  2805
+	jr z, .store_lengths            ; 5A8D  2805
 	ld h, b                         ; 5A8F  60           swap: DE = major, BC = minor
 	ld l, c                         ; 5A90  69
 	ld b, d                         ; 5A91  42
 	ld c, e                         ; 5A92  4b
 	ex de, hl                       ; 5A93  eb
-L5A94:
+.store_lengths:
 	ld hl, 0xF18B                   ; 5A94  218bf1       F18BH := major length
 	ld (hl), e                      ; 5A97  73
 	inc hl                          ; 5A98  23
@@ -3283,19 +3298,19 @@ L5A94:
 	ld a, (0xF9F6)                  ; 5A9E  3af6f9       line type
 	and 0x0F                        ; 5AA1  e60f
 	cp 0x00                         ; 5AA3  fe00         0: solid
-	jr z, L5AC8                     ; 5AA5  2821
+	jr z, .start                    ; 5AA5  2821
 	cp 0x09                         ; 5AA7  fe09         9?
-	jr z, L5AC8                     ; 5AA9  281d
+	jr z, .start                    ; 5AA9  281d
 	cp 0x08                         ; 5AAB  fe08         8?
-	jr nz, L5ABD                    ; 5AAD  200e
+	jr nz, .load_dash_count         ; 5AAD  200e
 	ld hl, 0xF184                   ; 5AAF  2184f1       yes: F184H b4 := 1
 	set 4, (hl)                     ; 5AB2  cbe6
 	ld hl, 0xF9F6                   ; 5AB4  21f6f9
 	ld a, (hl)                      ; 5AB7  7e
 	and 0x0F                        ; 5AB8  e60f         dash counter := 0
 	ld (hl), a                      ; 5ABA  77
-	jr L5AC8                        ; 5ABB  180b
-L5ABD:
+	jr .start                       ; 5ABB  180b
+.load_dash_count:
 	sla a                           ; 5ABD  cb27         2 x type
 	push af                         ; 5ABF  f5
 	ld hl, 0xF9F6                   ; 5AC0  21f6f9
@@ -3304,20 +3319,20 @@ L5ABD:
 	rrd                             ; 5AC6  ed67
 
 ; The Bresenham loop: HL = error term (major / 2), DE = major steps left.
-L5AC8:
+.start:
 	ld hl, 0xF9EE                   ; 5AC8  21eef9
 	res 3, (hl)                     ; 5ACB  cb9e         dash state off: pen down
 	ld h, d                         ; 5ACD  62
 	ld l, e                         ; 5ACE  6b
 	srl h                           ; 5ACF  cb3c         error term := major / 2
 	rr l                            ; 5AD1  cb1d
-L5AD3:
+.next_step:
 	xor a                           ; 5AD3  af           all major steps done?
 	cp d                            ; 5AD4  ba
-	jr nz, L5ADA                    ; 5AD5  2003
+	jr nz, .step                    ; 5AD5  2003
 	cp e                            ; 5AD7  bb
-	jr z, L5B0E                     ; 5AD8  2834         yes: NC
-L5ADA:
+	jr z, .done                     ; 5AD8  2834         yes: NC
+.step:
 	dec de                          ; 5ADA  1b
 	push bc                         ; 5ADB  c5
 	ld a, (0xF18E)                  ; 5ADC  3a8ef1       minor length
@@ -3326,15 +3341,15 @@ L5ADA:
 	ld c, a                         ; 5AE3  4f
 	and a                           ; 5AE4  a7
 	sbc hl, bc                      ; 5AE5  ed42         error term - minor
-	jr c, L5AF3                     ; 5AE7  380a         ran out: diagonal step
+	jr c, .diagonal                 ; 5AE7  380a         ran out: diagonal step
 	ld c, 0x03                      ; 5AE9  0e03         03H: major axis only (X right)
 	call DRAWDIR                    ; 5AEB  cd165b       step it, mirrored to the octant
 	pop bc                          ; 5AEE  c1
-	jr c, L5B0F                     ; 5AEF  381e         error: CY
-	jr L5AD3                        ; 5AF1  18e0
+	jr c, .exit                     ; 5AEF  381e         error: CY
+	jr .next_step                   ; 5AF1  18e0
 
 ; Diagonal step: error term + major, one minor step less.
-L5AF3:
+.diagonal:
 	push de                         ; 5AF3  d5
 	ld a, (0xF18C)                  ; 5AF4  3a8cf1       major length
 	ld d, a                         ; 5AF7  57
@@ -3349,13 +3364,13 @@ L5AF3:
 	ld c, 0x33                      ; 5B03  0e33         33H: both axes (X right, Y up)
 	call DRAWDIR                    ; 5B05  cd165b
 	pop bc                          ; 5B08  c1
-	jr c, L5B0F                     ; 5B09  3804         error: CY
-	jp L5AD3                        ; 5B0B  c3d35a
-L5B0E:
+	jr c, .exit                     ; 5B09  3804         error: CY
+	jp .next_step                   ; 5B0B  c3d35a
+.done:
 	and a                           ; 5B0E  a7           NC
 
 ; Exit: dash state off.
-L5B0F:
+.exit:
 	ld hl, 0xF9EE                   ; 5B0F  21eef9
 	res 3, (hl)                     ; 5B12  cb9e         dash state off
 	pop hl                          ; 5B14  e1
@@ -3364,7 +3379,7 @@ L5B0F:
 
 
 ;------------------------------------------------------------------------------
-; 5B16H - One line step: mirror the direction C to the octant, apply the line type, step
+; 5B16H - One line step: mirror direction C to the octant, apply line type, step
 ; C (03H or 33H) is written for the first octant. F18AH b0 swaps the X and Y bits,
 ; b2 / b1 reverse Y / X. Line types 1..8 count the dash counter (F9F6H high nibble)
 ; down and toggle the dash state F9EEH b3 when it runs out; type 0 is solid, 9 and
@@ -3380,106 +3395,106 @@ DRAWDIR:
 	ld a, (0xF18A)                  ; 5B18  3a8af1       octant
 	ld b, c                         ; 5B1B  41           B := C as given
 	bit 0, a                        ; 5B1C  cb47         axes swapped?
-	jr z, L5B48                     ; 5B1E  2828         no
+	jr z, .mirror_y                 ; 5B1E  2828         no
 	bit 5, b                        ; 5B20  cb68         Y direction -> X direction
-	jr nz, L5B28                    ; 5B22  2004
+	jr nz, .x_plus                  ; 5B22  2004
 	res 1, c                        ; 5B24  cb89
-	jr L5B2A                        ; 5B26  1802
-L5B28:
+	jr .y_move_to_x                 ; 5B26  1802
+.x_plus:
 	set 1, c                        ; 5B28  cbc9
-L5B2A:
+.y_move_to_x:
 	bit 4, b                        ; 5B2A  cb60         Y move -> X move
-	jr nz, L5B32                    ; 5B2C  2004
+	jr nz, .x_move                  ; 5B2C  2004
 	res 0, c                        ; 5B2E  cb81
-	jr L5B34                        ; 5B30  1802
-L5B32:
+	jr .x_dir_to_y                  ; 5B30  1802
+.x_move:
 	set 0, c                        ; 5B32  cbc1
-L5B34:
+.x_dir_to_y:
 	bit 1, b                        ; 5B34  cb48         X direction -> Y direction
-	jr nz, L5B3C                    ; 5B36  2004
+	jr nz, .y_plus                  ; 5B36  2004
 	res 5, c                        ; 5B38  cba9
-	jr L5B3E                        ; 5B3A  1802
-L5B3C:
+	jr .x_move_to_y                 ; 5B3A  1802
+.y_plus:
 	set 5, c                        ; 5B3C  cbe9
-L5B3E:
+.x_move_to_y:
 	bit 0, b                        ; 5B3E  cb40         X move -> Y move
-	jr nz, L5B46                    ; 5B40  2004
+	jr nz, .y_move                  ; 5B40  2004
 	res 4, c                        ; 5B42  cba1
-	jr L5B48                        ; 5B44  1802
-L5B46:
+	jr .mirror_y                    ; 5B44  1802
+.y_move:
 	set 4, c                        ; 5B46  cbe1
-L5B48:
+.mirror_y:
 	bit 2, a                        ; 5B48  cb57         dy negative?
-	jr z, L5B56                     ; 5B4A  280a
+	jr z, .mirror_x                 ; 5B4A  280a
 	bit 5, c                        ; 5B4C  cb69         yes: reverse Y
-	jr z, L5B54                     ; 5B4E  2804
+	jr z, .reverse_to_plus_y        ; 5B4E  2804
 	res 5, c                        ; 5B50  cba9
-	jr L5B56                        ; 5B52  1802
-L5B54:
+	jr .mirror_x                    ; 5B52  1802
+.reverse_to_plus_y:
 	set 5, c                        ; 5B54  cbe9
-L5B56:
+.mirror_x:
 	bit 1, a                        ; 5B56  cb4f         dx negative?
-	jr z, L5B64                     ; 5B58  280a
+	jr z, .line_type                ; 5B58  280a
 	bit 1, c                        ; 5B5A  cb49         yes: reverse X
-	jr z, L5B62                     ; 5B5C  2804
+	jr z, .reverse_to_plus_x        ; 5B5C  2804
 	res 1, c                        ; 5B5E  cb89
-	jr L5B64                        ; 5B60  1802
-L5B62:
+	jr .line_type                   ; 5B60  1802
+.reverse_to_plus_x:
 	set 1, c                        ; 5B62  cbc9
 
 ; Line type (F9F6H low nibble).
-L5B64:
+.line_type:
 	ld hl, 0xF9EE                   ; 5B64  21eef9
 	ld a, (0xF9F6)                  ; 5B67  3af6f9       line type
 	and 0x0F                        ; 5B6A  e60f
 	ld b, a                         ; 5B6C  47
 	cp 0x00                         ; 5B6D  fe00         0?
-	jr nz, L5B75                    ; 5B6F  2004
+	jr nz, .not_solid               ; 5B6F  2004
 	res 3, (hl)                     ; 5B71  cb9e         yes: solid, dash state off
-	jr L5BD0                        ; 5B73  185b
-L5B75:
+	jr .step                        ; 5B73  185b
+.not_solid:
 	cp 0x09                         ; 5B75  fe09         9 or more?
-	jr c, L5B7D                     ; 5B77  3804
+	jr c, .dashed                   ; 5B77  3804
 	set 3, (hl)                     ; 5B79  cbde         yes: dash state on
-	jr L5BD0                        ; 5B7B  1853
-L5B7D:
+	jr .step                        ; 5B7B  1853
+.dashed:
 	push hl                         ; 5B7D  e5
 	xor a                           ; 5B7E  af
 	ld hl, 0xF9F6                   ; 5B7F  21f6f9
 	rld                             ; 5B82  ed6f         A := dash counter
 	cp 0x00                         ; 5B84  fe00         not run out?
-	jr nz, L5BA2                    ; 5B86  201a
+	jr nz, .count_down              ; 5B86  201a
 	ld a, b                         ; 5B88  78
 	cp 0x08                         ; 5B89  fe08         run out: type 8?
 	ld a, 0x00                      ; 5B8B  3e00
-	jr nz, L5BA7                    ; 5B8D  2018         no: toggle and reload
+	jr nz, .toggle_dash             ; 5B8D  2018         no: toggle and reload
 	ld a, (0xF184)                  ; 5B8F  3a84f1       type 8: extra count pending (F184H b4)?
 	ld b, a                         ; 5B92  47
 	xor a                           ; 5B93  af
 	bit 4, b                        ; 5B94  cb60
-	jr z, L5BA7                     ; 5B96  280f         no: toggle and reload
+	jr z, .toggle_dash              ; 5B96  280f         no: toggle and reload
 	res 4, b                        ; 5B98  cba0         yes: clear it
 	ld a, b                         ; 5B9A  78
 	ld (0xF184), a                  ; 5B9B  3284f1
 	ld a, 0x0F                      ; 5B9E  3e0f         and count 15 more
-	jr L5BA3                        ; 5BA0  1801
-L5BA2:
+	jr .store_count                 ; 5BA0  1801
+.count_down:
 	dec a                           ; 5BA2  3d           count down
-L5BA3:
+.store_count:
 	rrd                             ; 5BA3  ed67         store the counter back
-	jr L5BCF                        ; 5BA5  1828
+	jr .pop_step                    ; 5BA5  1828
 
 ; Counter run out: toggle the dash state and reload the counter with 2 x type.
-L5BA7:
+.toggle_dash:
 	rrd                             ; 5BA7  ed67         F9F6H := 0, type
 	ld hl, 0xF9EE                   ; 5BA9  21eef9
 	bit 3, (hl)                     ; 5BAC  cb5e         dash state on?
-	jr z, L5BB4                     ; 5BAE  2804
+	jr z, .dash_on                  ; 5BAE  2804
 	res 3, (hl)                     ; 5BB0  cb9e         yes: off
-	jr L5BB6                        ; 5BB2  1802
-L5BB4:
+	jr .reload_count                ; 5BB2  1802
+.dash_on:
 	set 3, (hl)                     ; 5BB4  cbde         no: on
-L5BB6:
+.reload_count:
 	ld hl, 0xF9F6                   ; 5BB6  21f6f9
 	rrd                             ; 5BB9  ed67         A := type
 	ld b, a                         ; 5BBB  47
@@ -3490,30 +3505,30 @@ L5BB6:
 	rrd                             ; 5BC3  ed67         F9F6H := 2 x type, type
 	ld a, b                         ; 5BC5  78
 	cp 0x08                         ; 5BC6  fe08         type 8?
-	jr nz, L5BCF                    ; 5BC8  2005
+	jr nz, .pop_step                ; 5BC8  2005
 	ld hl, 0xF184                   ; 5BCA  2184f1       yes: F184H b4 := 1 (2 x 8 = 0 in a nibble)
 	set 4, (hl)                     ; 5BCD  cbe6
-L5BCF:
+.pop_step:
 	pop hl                          ; 5BCF  e1
 
 ; Step and wait.
-L5BD0:
+.step:
 	set 6, (hl)                     ; 5BD0  cbf6         F9EEH b6 := 1 (stepping flag)
 	call XSTEP                      ; 5BD2  cdb150       step with clipping
-	jr c, L5BF0                     ; 5BD5  3819         error: CY
+	jr c, .ret                      ; 5BD5  3819         error: CY
 	ld c, 0x2A                      ; 5BD7  0e2a         delay 2AH
 	call MOTORDLYC                  ; 5BD9  cdc353
 	ld a, (0xF9EA)                  ; 5BDC  3aeaf9       odd graphics X?
 	bit 0, a                        ; 5BDF  cb47
-	jr nz, L5BEF                    ; 5BE1  200c         yes: no BREAK test
+	jr nz, .ret_nc                  ; 5BE1  200c         yes: no BREAK test
 	ld a, (0xF9EC)                  ; 5BE3  3aecf9       odd graphics Y?
 	bit 0, a                        ; 5BE6  cb47
-	jr nz, L5BEF                    ; 5BE8  2005
+	jr nz, .ret_nc                  ; 5BE8  2005
 	call PBREAKCHK                  ; 5BEA  cd8857       BREAK pressed?
-	jr c, L5BF0                     ; 5BED  3801
-L5BEF:
+	jr c, .ret                      ; 5BED  3801
+.ret_nc:
 	and a                           ; 5BEF  a7           NC
-L5BF0:
+.ret:
 	pop de                          ; 5BF0  d1
 	pop hl                          ; 5BF1  e1
 	ret                             ; 5BF2  c9
@@ -3633,7 +3648,8 @@ SPECCHAR:
 
 
 ;------------------------------------------------------------------------------
-; 5CB5H - Test the JAPAN ROM (page 2 = bank 4 with port 3DH b1): Z when 8001H holds 30H
+; 5CB5H - Test the JAPAN ROM: Z when its byte 8001H holds 30H
+; The ROM is page 2 = bank 4 with port 3DH b1.
 ; *** No pattern is fetched, as the old title said: the routine maps the kanji ROM,
 ; compares its byte 8001H with 30H ('0', a version?) and restores port 31H. Z
 ; selects B4's replacement glyphs (SPECCHAR, PLOTKANJI list). Port 3DH and its
@@ -3664,30 +3680,40 @@ KANJIGLYPH:
 	ld a, b                         ; 5CD3  78           A := character
 	ret                             ; 5CD4  c9
 
-; CR (0DH) for PLOTCHR / PLOTCHRG. With LCDWK1 b2 set a space is printed instead;
+
+
+;------------------------------------------------------------------------------
+; 5CD5H - CR (0DH) for PLOTCHR / PLOTCHRG
+; With LCDWK1 b2 set a space is printed instead;
 ; otherwise F187H b6 feeds a line and b5 suppresses the CR (PEOL sets b5 only with b6).
-L5CD5:
+;------------------------------------------------------------------------------
+PLOT_CR:
 	call LCDWK1B2T                  ; 5CD5  cd9866       LCDWK1 b2 set?
-	jr nz, L5CF3                    ; 5CD8  2019         yes: print a space
+	jr nz, PLOT_LF.space            ; 5CD8  2019         yes: print a space
 	ld hl, 0xF187                   ; 5CDA  2187f1       EOL code
 	bit 6, (hl)                     ; 5CDD  cb76         LF wanted?
-	jr z, L5CE7                     ; 5CDF  2806
+	jr z, .test_cr                  ; 5CDF  2806
 	push hl                         ; 5CE1  e5
 	call PFEEDLINES                 ; 5CE2  cdfc58       yes: feed one line
 	pop hl                          ; 5CE5  e1
 	ret c                           ; 5CE6  d8
-L5CE7:
+.test_cr:
 	bit 5, (hl)                     ; 5CE7  cb6e         no CR wanted?
 	ret nz                          ; 5CE9  c0           yes (LF only): done
 	jp PCR                          ; 5CEA  c35758       CR
 
-; LF (0AH): one line feed, or a space with LCDWK1 b2 set.
-L5CED:
+
+
+;------------------------------------------------------------------------------
+; 5CEDH - LF (0AH) for PLOTCHR / PLOTCHRG
+; One line feed, or a space with LCDWK1 b2 set.
+;------------------------------------------------------------------------------
+PLOT_LF:
 	call LCDWK1B2T                  ; 5CED  cd9866       LCDWK1 b2 set?
 	jp z, PFEEDLINES                ; 5CF0  cafc58       b2 clear: feed one line
 
 ; Print a space instead.
-L5CF3:
+.space:
 	ld a, 0x20                      ; 5CF3  3e20         space
 	jp POUTCHR                      ; 5CF5  c34c6f
 
@@ -3709,31 +3735,36 @@ L5CF3:
 ;------------------------------------------------------------------------------
 PLOTCHR:
 	cp 0x0D                         ; 5CF8  fe0d         CR?
-	jr z, L5CD5                     ; 5CFA  28d9
+	jr z, PLOT_CR                   ; 5CFA  28d9
 	cp 0x0A                         ; 5CFC  fe0a         LF?
-	jr z, L5CED                     ; 5CFE  28ed
+	jr z, PLOT_LF                   ; 5CFE  28ed
 	ld hl, 0xF9F5                   ; 5D00  21f5f9
 	set 7, (hl)                     ; 5D03  cbfe         JAPAN-ROM font
 	call ISGRAPH                    ; 5D05  cda666       vertical writing (F9EFH b2)?
-	jr nz, L5D0E                    ; 5D08  2004
+	jr nz, .vertical                ; 5D08  2004
 	ld b, 0x00                      ; 5D0A  0600         no: JAPAN0050 with B = 0
-	jr L5D1C                        ; 5D0C  180e
-L5D0E:
+	jr PLOTCHR_SPEC.rom_glyph       ; 5D0C  180e
+.vertical:
 	call KANJIGLYPH                 ; 5D0E  cdb55c       ROM byte 8001H = 30H?
-	jr z, L5D17                     ; 5D11  2804
+	jr z, .spec_char                ; 5D11  2804
 	ld b, 0x01                      ; 5D13  0601         no: JAPAN0050 with B = 1
-	jr L5D1C                        ; 5D15  1805
-L5D17:
-	jp L6FD8                        ; 5D17  c3d86f       yes: SPECCHAR first (6FD8H)
+	jr PLOTCHR_SPEC.rom_glyph       ; 5D15  1805
+.spec_char:
+	jp PLOTCHR_JAPAN                ; 5D17  c3d86f       yes: SPECCHAR first (6FD8H)
 
+
+
+;------------------------------------------------------------------------------
+; 5D1AH - Second part of PLOTCHR, after SPECCHAR
 ; Return from 6FD8H: Z = SPECCHAR has the strokes, NZ = use the ROM with B = 03H
 ; (left by SPECCHAR, where the other path passes 1 ***?).
-L5D1A:
+;------------------------------------------------------------------------------
+PLOTCHR_SPEC:
 	jr z, PIOCS35                   ; 5D1A  2809         replaced: plot B4's strokes
-L5D1C:
+.rom_glyph:
 	ld hl, INBUF                    ; 5D1C  211df2       glyph into INBUF, B := byte count
 	call JAPAN0050                  ; 5D1F  cd5000
-	jp c, L5EA8                     ; 5D22  daa85e       not in the ROM: skip it, NC
+	jp c, GLYPHMISSING              ; 5D22  daa85e       not in the ROM: skip it, NC
 
 
 
@@ -3759,7 +3790,7 @@ PIOCS35:
 	ld a, (0xF186)                  ; 5D32  3a86f1       column F186H - 1
 	dec a                           ; 5D35  3d
 	ld (0xF186), a                  ; 5D36  3286f1
-	jp L5E1C                        ; 5D39  c31c5e       plot the glyph
+	jp GLYPHTYPE                    ; 5D39  c31c5e       plot the glyph
 
 
 
@@ -3779,11 +3810,11 @@ PLOTCHRG:
 	res 7, (hl)                     ; 5D40  cbbe         PLOTFONT
 	pop hl                          ; 5D42  e1
 	cp 0x0D                         ; 5D43  fe0d         CR?
-	jr z, L5CD5                     ; 5D45  288e
+	jr z, PLOT_CR                   ; 5D45  288e
 	cp 0x0A                         ; 5D47  fe0a         LF?
-	jr z, L5CED                     ; 5D49  28a2
+	jr z, PLOT_LF                   ; 5D49  28a2
 	call KANACHR                    ; 5D4B  cd7464       HL -> strokes, B = length
-	jp c, L5EA8                     ; 5D4E  daa85e       no glyph: skip it, NC
+	jp c, GLYPHMISSING              ; 5D4E  daa85e       no glyph: skip it, NC
 
 
 
@@ -3807,7 +3838,7 @@ PIOCS34:
 	ld de, 0x0000                   ; 5D59  110000       start point (0, 0)
 	ld a, (hl)                      ; 5D5C  7e
 	cp 0xF8                         ; 5D5D  fef8         F8H: offset byte follows?
-	jp nz, L5E25                    ; 5D5F  c2255e       no: glyph type dispatch
+	jp nz, GLYPHTYPE34              ; 5D5F  c2255e       no: glyph type dispatch
 	push bc                         ; 5D62  c5
 	ld a, (0xF9EF)                  ; 5D63  3aeff9
 	set 4, a                        ; 5D66  cbe7         F9EFH b4: offset to undo at the end
@@ -3831,7 +3862,7 @@ PIOCS34:
 	dec b                           ; 5D85  05           F8H and the offset counted
 	dec b                           ; 5D86  05
 	inc hl                          ; 5D87  23           HL -> first move byte
-	jp L5E5D                        ; 5D88  c35d5e
+	jp GLYPHSTROKES                 ; 5D88  c35d5e
 
 
 
@@ -3848,67 +3879,67 @@ PIOCS34:
 ;------------------------------------------------------------------------------
 PLOTKANJI:
 	call KANJIGLYPH                 ; 5D8B  cdb55c       ROM byte 8001H = 30H?
-	jp nz, L5DF9                    ; 5D8E  c2f95d       no: glyph from the ROM
+	jp nz, .rom_glyph               ; 5D8E  c2f95d       no: glyph from the ROM
 	ld hl, 0x8FDD                   ; 5D91  21dd8f
 	and a                           ; 5D94  a7
 	sbc hl, de                      ; 5D95  ed52         8FDDH?
 	ld hl, 0x4F28                   ; 5D97  21284f
 	ld b, 0x37                      ; 5D9A  0637
-	jr z, L5DF7                     ; 5D9C  2859         yes: own strokes (ld keeps the flags)
+	jr z, .own_strokes              ; 5D9C  2859         yes: own strokes (ld keeps the flags)
 	ld hl, 0x836D                   ; 5D9E  216d83
 	and a                           ; 5DA1  a7
 	sbc hl, de                      ; 5DA2  ed52         836DH?
 	ld b, 0x06                      ; 5DA4  0606
 	ld hl, 0x4F5F                   ; 5DA6  215f4f
-	jr z, L5DF7                     ; 5DA9  284c
+	jr z, .own_strokes              ; 5DA9  284c
 	ld hl, 0x9744                   ; 5DAB  214497
 	and a                           ; 5DAE  a7
 	sbc hl, de                      ; 5DAF  ed52         9744H?
 	ld hl, 0x5026                   ; 5DB1  212650
 	ld b, 0x3B                      ; 5DB4  063b
-	jr z, L5DF7                     ; 5DB6  283f
+	jr z, .own_strokes              ; 5DB6  283f
 	ld hl, 0x8C63                   ; 5DB8  21638c
 	and a                           ; 5DBB  a7
 	sbc hl, de                      ; 5DBC  ed52         8C63H?
 	ld hl, 0x4F65                   ; 5DBE  21654f
 	ld b, 0x36                      ; 5DC1  0636
-	jr z, L5DF7                     ; 5DC3  2832
+	jr z, .own_strokes              ; 5DC3  2832
 	ld hl, 0x89C4                   ; 5DC5  21c489
 	and a                           ; 5DC8  a7
 	sbc hl, de                      ; 5DC9  ed52         89C4H?
 	ld hl, 0x4F9B                   ; 5DCB  219b4f
 	ld b, 0x22                      ; 5DCE  0622
-	jr z, L5DF7                     ; 5DD0  2825
+	jr z, .own_strokes              ; 5DD0  2825
 	ld hl, 0x8ED2                   ; 5DD2  21d28e
 	and a                           ; 5DD5  a7
 	sbc hl, de                      ; 5DD6  ed52         8ED2H?
 	ld hl, 0x4FBD                   ; 5DD8  21bd4f
 	ld b, 0x17                      ; 5DDB  0617
-	jr z, L5DF7                     ; 5DDD  2818
+	jr z, .own_strokes              ; 5DDD  2818
 	ld hl, 0x8F90                   ; 5DDF  21908f
 	and a                           ; 5DE2  a7
 	sbc hl, de                      ; 5DE3  ed52         8F90H?
 	ld hl, 0x4FD4                   ; 5DE5  21d44f
 	ld b, 0x23                      ; 5DE8  0623
-	jr z, L5DF7                     ; 5DEA  280b
+	jr z, .own_strokes              ; 5DEA  280b
 	ld hl, 0x8F9E                   ; 5DEC  219e8f
 	and a                           ; 5DEF  a7
 	sbc hl, de                      ; 5DF0  ed52         8F9EH?
 	ld hl, 0x4FF7                   ; 5DF2  21f74f
 	ld b, 0x2F                      ; 5DF5  062f
-L5DF7:
+.own_strokes:
 	jr z, PIOCS36                   ; 5DF7  2811         one of them: plot HL, B
 
 ; Glyph from the JAPAN ROM.
-L5DF9:
+.rom_glyph:
 	call ISGRAPH                    ; 5DF9  cda666       vertical writing (F9EFH b2)?
 	ld b, 0x00                      ; 5DFC  0600
-	jr z, L5E01                     ; 5DFE  2801
+	jr z, .fetch                    ; 5DFE  2801
 	inc b                           ; 5E00  04           yes: B = 1
-L5E01:
+.fetch:
 	ld hl, INBUF                    ; 5E01  211df2       glyph into INBUF, B := byte count
 	call JAPAN0053                  ; 5E04  cd5300
-	jp c, L5EA8                     ; 5E07  daa85e       not in the ROM: skip it, NC
+	jp c, GLYPHMISSING              ; 5E07  daa85e       not in the ROM: skip it, NC
 
 
 
@@ -3923,7 +3954,7 @@ L5E01:
 ; point; each stroke byte (b6-b4 direction, b3-b0 end coordinate, b7 = a move byte
 ; follows) draws with STROKEDIR. Coordinates start at (0, 0) = the cell origin.
 ; At the end of the data (B = 0) 6109H finishes the character.
-; *** A CY from MOVETO (5E75H) exits through STROKEDIR's L6041, which pops two words
+; *** A CY from MOVETO (5E75H) exits through STROKEDIR's STROKEDIR_CY, which pops two words
 ; where only one (BC) is pushed: the return address is lost and RET goes astray.
 ;
 ;   Entry parameters: HL -> glyph data, B = byte count
@@ -3942,35 +3973,43 @@ PIOCS36:
 	res 5, a                        ; 5E17  cbaf         full width
 	ld (0xF9F5), a                  ; 5E19  32f5f9
 
-; Glyph type dispatch (entry of PIOCS35).
-L5E1C:
+
+
+;------------------------------------------------------------------------------
+; 5E1CH - Glyph type dispatch (entry of PIOCS35)
+;------------------------------------------------------------------------------
+GLYPHTYPE:
 	ld de, 0x0000                   ; 5E1C  110000       start point (0, 0)
 	ld a, (hl)                      ; 5E1F  7e
 	cp 0xF9                         ; 5E20  fef9         F9H?
-	jp z, L641B                     ; 5E22  ca1b64
+	jp z, GLYPH_F9                  ; 5E22  ca1b64
 
-; Entry of PIOCS34 (no F9H test).
-L5E25:
+
+
+;------------------------------------------------------------------------------
+; 5E25H - Glyph type dispatch without the F9H test (entry of PIOCS34)
+;------------------------------------------------------------------------------
+GLYPHTYPE34:
 	cp 0xF0                         ; 5E25  fef0         F0H: empty glyph
-	jp z, L6109                     ; 5E27  ca0961
+	jp z, GLYPHEND                  ; 5E27  ca0961
 	cp 0xF1                         ; 5E2A  fef1         F1H: point list
-	jp z, L63D6                     ; 5E2C  cad663
+	jp z, GLYPH_F1                  ; 5E2C  cad663
 	cp 0xF2                         ; 5E2F  fef2         F2H: prefix only
-	jr z, L5E5B                     ; 5E31  2828
+	jr z, .skip_prefix              ; 5E31  2828
 	cp 0xF3                         ; 5E33  fef3         F3H: half width
-	jp z, L5E4C                     ; 5E35  ca4c5e
+	jp z, .half_width               ; 5E35  ca4c5e
 	cp 0xF5                         ; 5E38  fef5         F5H: point list
-	jp z, L63D6                     ; 5E3A  cad663
+	jp z, GLYPH_F1                  ; 5E3A  cad663
 	cp 0xFD                         ; 5E3D  fefd         FDH?
-	jp z, L641B                     ; 5E3F  ca1b64
+	jp z, GLYPH_F9                  ; 5E3F  ca1b64
 	cp 0xF4                         ; 5E42  fef4         F4H, F6H: prefix only
-	jr z, L5E5B                     ; 5E44  2815
+	jr z, .skip_prefix              ; 5E44  2815
 	cp 0xF6                         ; 5E46  fef6
-	jr z, L5E5B                     ; 5E48  2811
-	jr L5E5D                        ; 5E4A  1811         else: first move byte
+	jr z, .skip_prefix              ; 5E48  2811
+	jr GLYPHSTROKES                 ; 5E4A  1811         else: first move byte
 
 ; F3H: half width, the column counted by the new-line test is taken back.
-L5E4C:
+.half_width:
 	ld a, (0xF9F5)                  ; 5E4C  3af5f9
 	set 5, a                        ; 5E4F  cbef         half width
 	ld (0xF9F5), a                  ; 5E51  32f5f9
@@ -3979,17 +4018,23 @@ L5E4C:
 	ld (0xF186), a                  ; 5E58  3286f1
 
 ; Skip the prefix byte.
-L5E5B:
+.skip_prefix:
 	inc hl                          ; 5E5B  23
 	dec b                           ; 5E5C  05
-L5E5D:
+
+
+
+;------------------------------------------------------------------------------
+; 5E5DH - Stroke interpreter, from the first move byte
+;------------------------------------------------------------------------------
+GLYPHSTROKES:
 	dec b                           ; 5E5D  05           the move byte counted
 	push bc                         ; 5E5E  c5
 	ld e, 0x00                      ; 5E5F  1e00         current point (0, 0)
 	ld d, 0x00                      ; 5E61  1600
 
 ; Move byte: pen up to (x, y) = (high nibble, low nibble).
-L5E63:
+.move:
 	xor a                           ; 5E63  af
 	rld                             ; 5E64  ed6f         A := high nibble (x), byte rotated
 	ld c, a                         ; 5E66  4f           C := x
@@ -4002,16 +4047,16 @@ L5E63:
 	call MOVETO                     ; 5E70  cd8962       pen up from (D, E) to (B, C)
 	pop bc                          ; 5E73  c1
 	pop hl                          ; 5E74  e1
-	jp c, L6041                     ; 5E75  da4160       error: *** L6041 pops 2 words, 1 pushed
+	jp c, STROKEDIR_CY              ; 5E75  da4160       error: *** STROKEDIR_CY pops 2, 1 pushed
 	ld d, b                         ; 5E78  50           current point := (y, x)
 	ld e, c                         ; 5E79  59
 	pop bc                          ; 5E7A  c1
 
 ; Stroke bytes until the data ends or a move byte follows.
-L5E7B:
+.next_stroke:
 	xor a                           ; 5E7B  af
 	cp b                            ; 5E7C  b8           data ended?
-	jp z, L6109                     ; 5E7D  ca0961       yes: finish the character
+	jp z, GLYPHEND                  ; 5E7D  ca0961       yes: finish the character
 	ld a, (0xF9EE)                  ; 5E80  3aeef9
 	set 0, a                        ; 5E83  cbc7         pen down requested
 	ld (0xF9EE), a                  ; 5E85  32eef9
@@ -4024,21 +4069,26 @@ L5E7B:
 	and 0x70                        ; 5E8F  e670         A := direction 0..7
 	call HINIBBLE                   ; 5E91  cd6b64
 	call STROKEDIR                  ; 5E94  cdcc5e       draw the stroke
-	jr c, L5EA9                     ; 5E97  3810         error: CY
+	jr c, GLYPHMISSING.ret          ; 5E97  3810         error: CY
 	xor a                           ; 5E99  af
 	cp b                            ; 5E9A  b8           data ended?
-	jp z, L6109                     ; 5E9B  ca0961
+	jp z, GLYPHEND                  ; 5E9B  ca0961
 	bit 7, (hl)                     ; 5E9E  cb7e         b7: move byte follows?
-	jr z, L5E7B                     ; 5EA0  28d9         no: next stroke
+	jr z, .next_stroke              ; 5EA0  28d9         no: next stroke
 	inc hl                          ; 5EA2  23           skip to the move byte
 	dec b                           ; 5EA3  05
 	push bc                         ; 5EA4  c5
-	jp L5E63                        ; 5EA5  c3635e       the move
+	jp .move                        ; 5EA5  c3635e       the move
 
-; Character not available (CY from JAPAN0050 / 0053, KANACHR): NC, nothing plotted.
-L5EA8:
+
+
+;------------------------------------------------------------------------------
+; 5EA8H - Character not available: NC, nothing plotted
+; Entered with CY from JAPAN0050 / 0053, KANACHR.
+;------------------------------------------------------------------------------
+GLYPHMISSING:
 	ccf                             ; 5EA8  3f           NC
-L5EA9:
+.ret:
 	ret                             ; 5EA9  c9
 
 
@@ -4053,12 +4103,12 @@ L5EA9:
 STROKEXY:
 	ld a, c                         ; 5EAA  79
 	cp 0x00                         ; 5EAB  fe00         x falls?
-	jr nz, L5EB2                    ; 5EAD  2003
+	jr nz, .x_plus                  ; 5EAD  2003
 	dec e                           ; 5EAF  1d           yes: x - 1
-	jr L5EB3                        ; 5EB0  1801
-L5EB2:
+	jr .y_plus_2                    ; 5EB0  1801
+.x_plus:
 	inc e                           ; 5EB2  1c           no: x + 1
-L5EB3:
+.y_plus_2:
 	ld a, l                         ; 5EB3  7d
 	ld (0xF9F5), a                  ; 5EB4  32f5f9       F9F5H restored
 	inc d                           ; 5EB7  14           y + 2
@@ -4081,15 +4131,15 @@ STROKEXY2:
 	inc d                           ; 5EBA  14           y + 1
 	xor a                           ; 5EBB  af
 	cp c                            ; 5EBC  b9           x falls?
-	jr nz, L5EC3                    ; 5EBD  2004
+	jr nz, .x_plus_2                ; 5EBD  2004
 	dec e                           ; 5EBF  1d           yes: x - 2
 	dec e                           ; 5EC0  1d
-	jr L5EC6                        ; 5EC1  1803
-L5EC3:
+	jr .count_unit                  ; 5EC1  1803
+.x_plus_2:
 	inc e                           ; 5EC3  1c           no: x + 2
 	inc e                           ; 5EC4  1c
 	ccf                             ; 5EC5  3f           NC (cp left CY)
-L5EC6:
+.count_unit:
 	dec b                           ; 5EC6  05           second x unit counted
 	ld a, l                         ; 5EC7  7d
 	ld (0xF9F5), a                  ; 5EC8  32f5f9       F9F5H restored
@@ -4098,7 +4148,8 @@ L5EC6:
 
 
 ;------------------------------------------------------------------------------
-; 5ECCH - Draw one stroke of a glyph from the current point (E = x, D = y) in font units
+; 5ECCH - Draw one stroke of a glyph from the current point, in font units
+; The current point is E = x, D = y.
 ; Direction A: 0 horizontal and 1 vertical to the end coordinate C (x, resp. y),
 ; 2 diagonal down, 3 diagonal up, 4 / 5 shallow (2 x : 1 y, up), 6 / 7 steep
 ; (1 x : 2 y, up), all running until x = C; x falls when C < x. A straight unit is
@@ -4113,272 +4164,278 @@ STROKEDIR:
 	push hl                         ; 5ECC  e5
 	push bc                         ; 5ECD  c5
 	cp 0x00                         ; 5ECE  fe00         0: horizontal
-	jp z, L6023                     ; 5ED0  ca2360
+	jp z, .dir0                     ; 5ED0  ca2360
 	dec a                           ; 5ED3  3d           1: vertical
-	jp z, L5FFC                     ; 5ED4  cafc5f
+	jp z, .dir1                     ; 5ED4  cafc5f
 	dec a                           ; 5ED7  3d           2: diagonal down
-	jp z, L5FDE                     ; 5ED8  cade5f
+	jp z, .dir2                     ; 5ED8  cade5f
 	dec a                           ; 5EDB  3d           3: diagonal up
-	jp z, L5FC0                     ; 5EDC  cac05f
+	jp z, .dir3                     ; 5EDC  cac05f
 	dec a                           ; 5EDF  3d           4: shallow, x step first
-	jp z, L5F87                     ; 5EE0  ca875f
+	jp z, .dir4                     ; 5EE0  ca875f
 	dec a                           ; 5EE3  3d           5: shallow, diagonal first
-	jp z, L5F4E                     ; 5EE4  ca4e5f
+	jp z, .dir5                     ; 5EE4  ca4e5f
 	dec a                           ; 5EE7  3d           6: steep, diagonal first
-	jr z, L5F1C                     ; 5EE8  2832
+	jr z, .dir6                     ; 5EE8  2832
 
 ; Direction 7: per pair of steps one step up, then one diagonal up.
 	call ABSDIFF8                   ; 5EEA  cd6160       B := |C - x| units, C := sign
-	jp z, L603D                     ; 5EED  ca3d60       length 0: done
-L5EF0:
+	jp z, .done                     ; 5EED  ca3d60       length 0: done
+.dir7_unit:
 	call STROKEMOVE                 ; 5EF0  cd4460       H := steps per unit, single steps
-L5EF3:
+.dir7_pair:
 	push hl                         ; 5EF3  e5
 	push bc                         ; 5EF4  c5
 	ld c, 0x30                      ; 5EF5  0e30         30H: up
 	call STROKESTEP                 ; 5EF7  cd8c60
 	pop bc                          ; 5EFA  c1
-	jp c, L6040                     ; 5EFB  da4060       error: CY
+	jp c, .error_pop                ; 5EFB  da4060       error: CY
 	push bc                         ; 5EFE  c5
 	xor a                           ; 5EFF  af           x falls?
 	cp c                            ; 5F00  b9
-	jr nz, L5F07                    ; 5F01  2004
+	jr nz, .dir7_right              ; 5F01  2004
 	ld c, 0x31                      ; 5F03  0e31         31H: left and up
-	jr L5F09                        ; 5F05  1802
-L5F07:
+	jr .dir7_diagonal               ; 5F05  1802
+.dir7_right:
 	ld c, 0x33                      ; 5F07  0e33         33H: right and up
-L5F09:
+.dir7_diagonal:
 	call STROKESTEP                 ; 5F09  cd8c60       diagonal step
 	pop bc                          ; 5F0C  c1
-	jp c, L6040                     ; 5F0D  da4060
+	jp c, .error_pop                ; 5F0D  da4060
 	pop hl                          ; 5F10  e1
 	dec h                           ; 5F11  25           all pairs of the unit done?
-	jr nz, L5EF3                    ; 5F12  20df
+	jr nz, .dir7_pair               ; 5F12  20df
 	call STROKEXY                   ; 5F14  cdaa5e       x +/- 1, y + 2
-	djnz L5EF0                      ; 5F17  10d7         next unit
-	jp L603D                        ; 5F19  c33d60
+	djnz .dir7_unit                 ; 5F17  10d7         next unit
+	jp .done                        ; 5F19  c33d60
 
 ; Direction 6: per pair one diagonal step up, then one step up.
-L5F1C:
+.dir6:
 	call ABSDIFF8                   ; 5F1C  cd6160       B := |C - x| units, C := sign
-	jp z, L603D                     ; 5F1F  ca3d60       length 0: done
-L5F22:
+	jp z, .done                     ; 5F1F  ca3d60       length 0: done
+.dir6_unit:
 	call STROKEMOVE                 ; 5F22  cd4460       H := steps per unit, single steps
-L5F25:
+.dir6_pair:
 	push hl                         ; 5F25  e5
 	push bc                         ; 5F26  c5
 	xor a                           ; 5F27  af
 	cp c                            ; 5F28  b9           x falls?
-	jr nz, L5F2F                    ; 5F29  2004
+	jr nz, .dir6_right              ; 5F29  2004
 	ld c, 0x31                      ; 5F2B  0e31         31H: left and up
-	jr L5F31                        ; 5F2D  1802
-L5F2F:
+	jr .dir6_diagonal               ; 5F2D  1802
+.dir6_right:
 	ld c, 0x33                      ; 5F2F  0e33         33H: right and up
-L5F31:
+.dir6_diagonal:
 	call STROKESTEP                 ; 5F31  cd8c60
 	pop bc                          ; 5F34  c1
-	jp c, L6040                     ; 5F35  da4060       error: CY
+	jp c, .error_pop                ; 5F35  da4060       error: CY
 	push bc                         ; 5F38  c5
 	ld c, 0x30                      ; 5F39  0e30         30H: up
 	call STROKESTEP                 ; 5F3B  cd8c60
 	pop bc                          ; 5F3E  c1
-	jp c, L6040                     ; 5F3F  da4060       error: CY
+	jp c, .error_pop                ; 5F3F  da4060       error: CY
 	pop hl                          ; 5F42  e1
 	dec h                           ; 5F43  25           all pairs of the unit done?
-	jr nz, L5F25                    ; 5F44  20df
+	jr nz, .dir6_pair               ; 5F44  20df
 	call STROKEXY                   ; 5F46  cdaa5e       x +/- 1, y + 2
-	djnz L5F22                      ; 5F49  10d7
-	jp L603D                        ; 5F4B  c33d60
+	djnz .dir6_unit                 ; 5F49  10d7
+	jp .done                        ; 5F4B  c33d60
 
 ; Direction 5: per pair one diagonal step up, then one x step.
-L5F4E:
+.dir5:
 	call ABSDIFF8                   ; 5F4E  cd6160       B := |C - x| units, C := sign
-	jp z, L603D                     ; 5F51  ca3d60       length 0: done
-L5F54:
+	jp z, .done                     ; 5F51  ca3d60       length 0: done
+.dir5_unit:
 	call STROKEMOVE                 ; 5F54  cd4460       H := steps per unit, single steps
-L5F57:
+.dir5_pair:
 	push hl                         ; 5F57  e5
 	push bc                         ; 5F58  c5
 	xor a                           ; 5F59  af
 	cp c                            ; 5F5A  b9           x falls?
-	jr nz, L5F61                    ; 5F5B  2004
+	jr nz, .dir5_right_up           ; 5F5B  2004
 	ld c, 0x31                      ; 5F5D  0e31         31H: left and up
-	jr L5F63                        ; 5F5F  1802
-L5F61:
+	jr .dir5_diagonal               ; 5F5F  1802
+.dir5_right_up:
 	ld c, 0x33                      ; 5F61  0e33         33H: right and up
-L5F63:
+.dir5_diagonal:
 	call STROKESTEP                 ; 5F63  cd8c60
 	pop bc                          ; 5F66  c1
-	jp c, L6040                     ; 5F67  da4060       error: CY
+	jp c, .error_pop                ; 5F67  da4060       error: CY
 	push bc                         ; 5F6A  c5
 	xor a                           ; 5F6B  af
 	cp c                            ; 5F6C  b9           x falls?
-	jr nz, L5F73                    ; 5F6D  2004
+	jr nz, .dir5_right              ; 5F6D  2004
 	ld c, 0x01                      ; 5F6F  0e01         01H: left
-	jr L5F75                        ; 5F71  1802
-L5F73:
+	jr .dir5_x_step                 ; 5F71  1802
+.dir5_right:
 	ld c, 0x03                      ; 5F73  0e03         03H: right
-L5F75:
+.dir5_x_step:
 	call STROKESTEP                 ; 5F75  cd8c60
 	pop bc                          ; 5F78  c1
-	jp c, L6040                     ; 5F79  da4060       error: CY
+	jp c, .error_pop                ; 5F79  da4060       error: CY
 	pop hl                          ; 5F7C  e1
 	dec h                           ; 5F7D  25           all pairs done?
-	jr nz, L5F57                    ; 5F7E  20d7
+	jr nz, .dir5_pair               ; 5F7E  20d7
 	call STROKEXY2                  ; 5F80  cdba5e       x +/- 2, y + 1, B - 1
-	djnz L5F54                      ; 5F83  10cf
-	jr L5FBD                        ; 5F85  1836
+	djnz .dir5_unit                 ; 5F83  10cf
+	jr .to_done                     ; 5F85  1836
 
 ; Direction 4: per pair one x step, then one diagonal step up.
-L5F87:
+.dir4:
 	call ABSDIFF8                   ; 5F87  cd6160       B := |C - x| units, C := sign
-	jr z, L5FBD                     ; 5F8A  2831         length 0: done
-L5F8C:
+	jr z, .to_done                  ; 5F8A  2831         length 0: done
+.dir4_unit:
 	call STROKEMOVE                 ; 5F8C  cd4460       H := steps per unit, single steps
-L5F8F:
+.dir4_pair:
 	push hl                         ; 5F8F  e5
 	push bc                         ; 5F90  c5
 	xor a                           ; 5F91  af
 	cp c                            ; 5F92  b9           x falls?
-	jr nz, L5F99                    ; 5F93  2004
+	jr nz, .dir4_right              ; 5F93  2004
 	ld c, 0x01                      ; 5F95  0e01         01H: left
-	jr L5F9B                        ; 5F97  1802
-L5F99:
+	jr .dir4_x_step                 ; 5F97  1802
+.dir4_right:
 	ld c, 0x03                      ; 5F99  0e03         03H: right
-L5F9B:
+.dir4_x_step:
 	call STROKESTEP                 ; 5F9B  cd8c60
 	pop bc                          ; 5F9E  c1
-	jp c, L6040                     ; 5F9F  da4060       error: CY
+	jp c, .error_pop                ; 5F9F  da4060       error: CY
 	push bc                         ; 5FA2  c5
 	xor a                           ; 5FA3  af
 	cp c                            ; 5FA4  b9           x falls?
-	jr nz, L5FAB                    ; 5FA5  2004
+	jr nz, .dir4_right_up           ; 5FA5  2004
 	ld c, 0x31                      ; 5FA7  0e31         31H: left and up
-	jr L5FAD                        ; 5FA9  1802
-L5FAB:
+	jr .dir4_diagonal               ; 5FA9  1802
+.dir4_right_up:
 	ld c, 0x33                      ; 5FAB  0e33         33H: right and up
-L5FAD:
+.dir4_diagonal:
 	call STROKESTEP                 ; 5FAD  cd8c60
 	pop bc                          ; 5FB0  c1
-	jp c, L6040                     ; 5FB1  da4060       error: CY
+	jp c, .error_pop                ; 5FB1  da4060       error: CY
 	pop hl                          ; 5FB4  e1
 	dec h                           ; 5FB5  25           all pairs done?
-	jr nz, L5F8F                    ; 5FB6  20d7
+	jr nz, .dir4_pair               ; 5FB6  20d7
 	call STROKEXY2                  ; 5FB8  cdba5e       x +/- 2, y + 1, B - 1
-	djnz L5F8C                      ; 5FBB  10cf
-L5FBD:
-	jp L603D                        ; 5FBD  c33d60
+	djnz .dir4_unit                 ; 5FBB  10cf
+.to_done:
+	jp .done                        ; 5FBD  c33d60
 
 ; Direction 3: diagonal up, one unit (CSIZE stroke steps) per x unit.
-L5FC0:
+.dir3:
 	call ABSDIFF8                   ; 5FC0  cd6160       B := |C - x| units, C := sign
-	jr z, L5FBD                     ; 5FC3  28f8         length 0: done
-L5FC5:
+	jr z, .to_done                  ; 5FC3  28f8         length 0: done
+.dir3_unit:
 	push bc                         ; 5FC5  c5
 	xor a                           ; 5FC6  af
 	cp c                            ; 5FC7  b9           x falls?
-	jr nz, L5FD0                    ; 5FC8  2006
+	jr nz, .dir3_right              ; 5FC8  2006
 	ld c, 0x31                      ; 5FCA  0e31         31H: left and up
 	dec e                           ; 5FCC  1d           x - 1, y + 1
 	inc d                           ; 5FCD  14
-	jr L5FD4                        ; 5FCE  1804
-L5FD0:
+	jr .dir3_draw                   ; 5FCE  1804
+.dir3_right:
 	ld c, 0x33                      ; 5FD0  0e33         33H: right and up
 	inc e                           ; 5FD2  1c           x + 1, y + 1
 	inc d                           ; 5FD3  14
-L5FD4:
+.dir3_draw:
 	call STROKEREP                  ; 5FD4  cd7060       CSIZE stroke steps
 	pop bc                          ; 5FD7  c1
-	jr c, L6041                     ; 5FD8  3867         error: CY
-	djnz L5FC5                      ; 5FDA  10e9
-	jr L603D                        ; 5FDC  185f
+	jr c, STROKEDIR_CY              ; 5FD8  3867         error: CY
+	djnz .dir3_unit                 ; 5FDA  10e9
+	jr .done                        ; 5FDC  185f
 
 ; Direction 2: diagonal down.
-L5FDE:
+.dir2:
 	call ABSDIFF8                   ; 5FDE  cd6160       B := |C - x| units, C := sign
-	jr z, L603D                     ; 5FE1  285a         length 0: done
-L5FE3:
+	jr z, .done                     ; 5FE1  285a         length 0: done
+.dir2_unit:
 	push bc                         ; 5FE3  c5
 	xor a                           ; 5FE4  af
 	cp c                            ; 5FE5  b9           x falls?
-	jr nz, L5FEE                    ; 5FE6  2006
+	jr nz, .dir2_right              ; 5FE6  2006
 	ld c, 0x11                      ; 5FE8  0e11         11H: left and down
 	dec e                           ; 5FEA  1d           x - 1, y - 1
 	dec d                           ; 5FEB  15
-	jr L5FF2                        ; 5FEC  1804
-L5FEE:
+	jr .dir2_draw                   ; 5FEC  1804
+.dir2_right:
 	ld c, 0x13                      ; 5FEE  0e13         13H: right and down
 	inc e                           ; 5FF0  1c           x + 1, y - 1
 	dec d                           ; 5FF1  15
-L5FF2:
+.dir2_draw:
 	call STROKEREP                  ; 5FF2  cd7060       CSIZE stroke steps
 	pop bc                          ; 5FF5  c1
-	jr c, L6041                     ; 5FF6  3849         error: CY
-	djnz L5FE3                      ; 5FF8  10e9
-	jr L603D                        ; 5FFA  1841
+	jr c, STROKEDIR_CY              ; 5FF6  3849         error: CY
+	djnz .dir2_unit                 ; 5FF8  10e9
+	jr .done                        ; 5FFA  1841
 
 ; Direction 1: vertical to y = C (ABSDIFF8 done inline for D).
-L5FFC:
+.dir1:
 	ld a, c                         ; 5FFC  79           C below y?
 	sub d                           ; 5FFD  92
-	jr nc, L6007                    ; 5FFE  3007
+	jr nc, .dir1_go_up              ; 5FFE  3007
 	ld a, d                         ; 6000  7a           yes: B := y - C
 	sub c                           ; 6001  91
 	scf                             ; 6002  37
 	ld c, 0x00                      ; 6003  0e00         C := 0: down
-	jr L6009                        ; 6005  1802
-L6007:
+	jr .dir1_length                 ; 6005  1802
+.dir1_go_up:
 	ld c, 0x01                      ; 6007  0e01         C := 1: up
-L6009:
+.dir1_length:
 	ld b, a                         ; 6009  47
-	jr z, L603D                     ; 600A  2831         length 0: done (flags of the SUB)
-L600C:
+	jr z, .done                     ; 600A  2831         length 0: done (flags of the SUB)
+.dir1_unit:
 	push bc                         ; 600C  c5
 	xor a                           ; 600D  af
 	cp c                            ; 600E  b9           down?
-	jr z, L6016                     ; 600F  2805
+	jr z, .dir1_down                ; 600F  2805
 	ld c, 0x30                      ; 6011  0e30         30H: up
 	inc d                           ; 6013  14           y + 1
-	jr L6019                        ; 6014  1803
-L6016:
+	jr .dir1_draw                   ; 6014  1803
+.dir1_down:
 	ld c, 0x10                      ; 6016  0e10         10H: down
 	dec d                           ; 6018  15           y - 1
-L6019:
+.dir1_draw:
 	call STROKEREP                  ; 6019  cd7060       CSIZE stroke steps
 	pop bc                          ; 601C  c1
-	jr c, L6041                     ; 601D  3822         error: CY
-	djnz L600C                      ; 601F  10eb
-	jr L603D                        ; 6021  181a
+	jr c, STROKEDIR_CY              ; 601D  3822         error: CY
+	djnz .dir1_unit                 ; 601F  10eb
+	jr .done                        ; 6021  181a
 
 ; Direction 0: horizontal to x = C.
-L6023:
+.dir0:
 	call ABSDIFF8                   ; 6023  cd6160       B := |C - x| units, C := sign
-	jr z, L603D                     ; 6026  2815         length 0: done
-L6028:
+	jr z, .done                     ; 6026  2815         length 0: done
+.dir0_unit:
 	push bc                         ; 6028  c5
 	xor a                           ; 6029  af
 	cp c                            ; 602A  b9           x falls?
-	jr nz, L6032                    ; 602B  2005
+	jr nz, .dir0_right              ; 602B  2005
 	ld c, 0x01                      ; 602D  0e01         01H: left
 	dec e                           ; 602F  1d           x - 1
-	jr L6035                        ; 6030  1803
-L6032:
+	jr .dir0_draw                   ; 6030  1803
+.dir0_right:
 	ld c, 0x03                      ; 6032  0e03         03H: right
 	inc e                           ; 6034  1c           x + 1
-L6035:
+.dir0_draw:
 	call STROKEREP                  ; 6035  cd7060       CSIZE stroke steps
 	pop bc                          ; 6038  c1
-	jr c, L6041                     ; 6039  3806         error: CY
-	djnz L6028                      ; 603B  10eb
+	jr c, STROKEDIR_CY              ; 6039  3806         error: CY
+	djnz .dir0_unit                 ; 603B  10eb
 
 ; Exits: 603DH NC (done), 6040H / 6041H CY from a step (6040H drops the pair count).
-L603D:
+.done:
 	pop bc                          ; 603D  c1
 	pop hl                          ; 603E  e1
 	ret                             ; 603F  c9
-L6040:
+.error_pop:
 	pop hl                          ; 6040  e1           drop H / L; F9F5H b4 stays set ***
-L6041:
+
+
+
+;------------------------------------------------------------------------------
+; 6041H - CY exit of STROKEDIR: restore BC and HL
+;------------------------------------------------------------------------------
+STROKEDIR_CY:
 	pop bc                          ; 6041  c1
 	pop hl                          ; 6042  e1
 	ret                             ; 6043  c9
@@ -4403,9 +4460,9 @@ STROKEMOVE:
 	push bc                         ; 604D  c5
 	ld b, 0x02                      ; 604E  0602         factor 2 ...
 	bit 4, l                        ; 6050  cb65         already single steps?
-	jp z, L6056                     ; 6052  ca5660
+	jp z, .times_csize              ; 6052  ca5660
 	dec b                           ; 6055  05           yes: factor 1
-L6056:
+.times_csize:
 	and 0x0F                        ; 6056  e60f         CSIZE
 	push hl                         ; 6058  e5
 	call MULBC8                     ; 6059  cdba63       x factor -> HL
@@ -4427,15 +4484,15 @@ L6056:
 ABSDIFF8:
 	ld a, c                         ; 6061  79
 	sub e                           ; 6062  93
-	jr nc, L606C                    ; 6063  3007         C >= E?
+	jr nc, .forwards                ; 6063  3007         C >= E?
 	ld a, e                         ; 6065  7b           no: E - C
 	sub c                           ; 6066  91
 	scf                             ; 6067  37           CY: C < E
 	ld c, 0x00                      ; 6068  0e00         C := 0 (backwards)
-	jr L606E                        ; 606A  1802
-L606C:
+	jr .store_distance              ; 606A  1802
+.forwards:
 	ld c, 0x01                      ; 606C  0e01         C := 1 (forwards)
-L606E:
+.store_distance:
 	ld b, a                         ; 606E  47           distance -> B too
 	ret                             ; 606F  c9
 
@@ -4460,17 +4517,17 @@ STROKEREP:
 	ld b, a                         ; 6078  47
 	xor a                           ; 6079  af
 	cp b                            ; 607A  b8           CSIZE 0?
-	jr z, L6084                     ; 607B  2807         yes: nothing to do
-L607D:
+	jr z, .done                     ; 607B  2807         yes: nothing to do
+.next_step:
 	call STROKESTEP                 ; 607D  cd8c60       one step
-	jr c, L6087                     ; 6080  3805         stopped?
-	djnz L607D                      ; 6082  10f9
-L6084:
+	jr c, .stopped                  ; 6080  3805         stopped?
+	djnz .next_step                 ; 6082  10f9
+.done:
 	and a                           ; 6084  a7           NC: done
-	jr L6088                        ; 6085  1801
-L6087:
+	jr .ret                         ; 6085  1801
+.stopped:
 	scf                             ; 6087  37           CY: stopped
-L6088:
+.ret:
 	pop bc                          ; 6088  c1
 	pop de                          ; 6089  d1
 	pop hl                          ; 608A  e1
@@ -4500,69 +4557,69 @@ STROKESTEP:
 	rrd                             ; 6096  ed67         ... and F9F4H put back unchanged
 	ld a, b                         ; 6098  78
 	cp 0x00                         ; 6099  fe00         ROTATE 0?
-	jr z, L60EC                     ; 609B  284f         yes: C as it is
+	jr z, .step                     ; 609B  284f         yes: C as it is
 	dec a                           ; 609D  3d
-	jr z, L60D4                     ; 609E  2834         ROTATE 1?
+	jr z, .rotate_1                 ; 609E  2834         ROTATE 1?
 	dec a                           ; 60A0  3d
-	jr z, L60BD                     ; 60A1  281a         ROTATE 2?
+	jr z, .rotate_2                 ; 60A1  281a         ROTATE 2?
 
 ; ROTATE 3: new X direction = -old Y, new Y direction = old X.
 	ld b, c                         ; 60A3  41           B = old step bits
 	bit 1, b                        ; 60A4  cb48         old X direction + ...
-	jr z, L60AC                     ; 60A6  2804
+	jr z, .rot3_y_minus             ; 60A6  2804
 	set 5, c                        ; 60A8  cbe9         ... gives Y direction +
-	jr L60AE                        ; 60AA  1802
-L60AC:
+	jr .rot3_x_dir                  ; 60AA  1802
+.rot3_y_minus:
 	res 5, c                        ; 60AC  cba9
-L60AE:
+.rot3_x_dir:
 	bit 5, b                        ; 60AE  cb68         old Y direction + ...
-	jr z, L60B6                     ; 60B0  2804
+	jr z, .rot3_x_plus              ; 60B0  2804
 	res 1, c                        ; 60B2  cb89         ... gives X direction -
-	jr L60B8                        ; 60B4  1802
-L60B6:
+	jr .rot3_swap                   ; 60B4  1802
+.rot3_x_plus:
 	set 1, c                        ; 60B6  cbc9
-L60B8:
+.rot3_swap:
 	call STEPBITS                   ; 60B8  cdf460       swap the X / Y enables
-	jr L60EC                        ; 60BB  182f
+	jr .step                        ; 60BB  182f
 
 ; ROTATE 2: both directions reversed, the enables stay.
-L60BD:
+.rotate_2:
 	ld b, c                         ; 60BD  41
 	bit 1, b                        ; 60BE  cb48         X direction reversed
-	jr z, L60C6                     ; 60C0  2804
+	jr z, .rot2_x_plus              ; 60C0  2804
 	res 1, c                        ; 60C2  cb89
-	jr L60C8                        ; 60C4  1802
-L60C6:
+	jr .rot2_y_dir                  ; 60C4  1802
+.rot2_x_plus:
 	set 1, c                        ; 60C6  cbc9
-L60C8:
+.rot2_y_dir:
 	bit 5, b                        ; 60C8  cb68         Y direction reversed
-	jr z, L60D0                     ; 60CA  2804
+	jr z, .rot2_y_plus              ; 60CA  2804
 	res 5, c                        ; 60CC  cba9
-	jr L60D2                        ; 60CE  1802
-L60D0:
+	jr .rot2_done                   ; 60CE  1802
+.rot2_y_plus:
 	set 5, c                        ; 60D0  cbe9
-L60D2:
-	jr L60EC                        ; 60D2  1818
+.rot2_done:
+	jr .step                        ; 60D2  1818
 
 ; ROTATE 1: new X direction = old Y, new Y direction = -old X.
-L60D4:
+.rotate_1:
 	ld b, c                         ; 60D4  41
 	bit 1, b                        ; 60D5  cb48         old X direction + ...
-	jr z, L60DD                     ; 60D7  2804
+	jr z, .rot1_y_plus              ; 60D7  2804
 	res 5, c                        ; 60D9  cba9         ... gives Y direction -
-	jr L60DF                        ; 60DB  1802
-L60DD:
+	jr .rot1_x_dir                  ; 60DB  1802
+.rot1_y_plus:
 	set 5, c                        ; 60DD  cbe9
-L60DF:
+.rot1_x_dir:
 	bit 5, b                        ; 60DF  cb68         old Y direction + ...
-	jr z, L60E7                     ; 60E1  2804
+	jr z, .rot1_x_minus             ; 60E1  2804
 	set 1, c                        ; 60E3  cbc9         ... gives X direction +
-	jr L60E9                        ; 60E5  1802
-L60E7:
+	jr .rot1_swap                   ; 60E5  1802
+.rot1_x_minus:
 	res 1, c                        ; 60E7  cb89
-L60E9:
+.rot1_swap:
 	call STEPBITS                   ; 60E9  cdf460       swap the X / Y enables
-L60EC:
+.step:
 	ld l, c                         ; 60EC  69           L = step bits for PENPATTERN
 	call PENPATTERN                 ; 60ED  cd3563       the motor step(s)
 	pop hl                          ; 60F0  e1
@@ -4581,26 +4638,30 @@ L60EC:
 ;------------------------------------------------------------------------------
 STEPBITS:
 	bit 0, b                        ; 60F4  cb40         old X enable ...
-	jr z, L60FC                     ; 60F6  2804
+	jr z, .y_off                    ; 60F6  2804
 	set 4, c                        ; 60F8  cbe1         ... becomes the Y enable
-	jr L60FE                        ; 60FA  1802
-L60FC:
+	jr .test_y                      ; 60FA  1802
+.y_off:
 	res 4, c                        ; 60FC  cba1
-L60FE:
+.test_y:
 	bit 4, b                        ; 60FE  cb60         old Y enable ...
-	jr z, L6106                     ; 6100  2804
+	jr z, .x_off                    ; 6100  2804
 	set 0, c                        ; 6102  cbc1         ... becomes the X enable
-	jr L6108                        ; 6104  1802
-L6106:
+	jr .ret                         ; 6104  1802
+.x_off:
 	res 0, c                        ; 6106  cb81
-L6108:
+.ret:
 	ret                             ; 6108  c9
 
-; End of a glyph: move the pen up to the start of the next character cell.
+
+
+;------------------------------------------------------------------------------
+; 6109H - End of a glyph: move the pen up to the start of the next character cell
 ; Reached by a jump from the stroke interpreters (PIOCS34 / PIOCS36, the
 ; F1H / F5H and F9H / FDH formats below) with DE = the end point (E = x, D = y,
 ; glyph units). Six NOPs first (patched-out code?).
-L6109:
+;------------------------------------------------------------------------------
+GLYPHEND:
 	nop                             ; 6109  00
 	nop                             ; 610A  00
 	nop                             ; 610B  00
@@ -4609,7 +4670,7 @@ L6109:
 	nop                             ; 610E  00
 	ld a, (0xF9EF)                  ; 610F  3aeff9       F9EFH b4: glyph shifted by an F8H prefix?
 	bit 4, a                        ; 6112  cb67
-	jr z, L6137                     ; 6114  2821         no
+	jr z, .rotate_end_point         ; 6114  2821         no
 	push de                         ; 6116  d5
 	res 4, a                        ; 6117  cba7         clear the shift flag
 	ld (0xF9EF), a                  ; 6119  32eff9
@@ -4630,21 +4691,21 @@ L6109:
 	ret c                           ; 6136  d8           stopped: CY
 
 ; Turn the end point into the ROTATE frame (cell size A = CHARHEIGHT).
-L6137:
+.rotate_end_point:
 	call COLORNOW                   ; 6137  cd6864       ROTATE
 	cp 0x00                         ; 613A  fe00         0: as it is
-	jr z, L6161                     ; 613C  2823
+	jr z, .to_motor_steps           ; 613C  2823
 	dec a                           ; 613E  3d           1?
-	jr z, L615A                     ; 613F  2819
+	jr z, .rotate_1                 ; 613F  2819
 	dec a                           ; 6141  3d           2?
-	jr z, L614D                     ; 6142  2809
+	jr z, .rotate_2                 ; 6142  2809
 	call CHARHEIGHT                 ; 6144  cd7262       3: x' = size - y, y' = x
 	and a                           ; 6147  a7
 	sub d                           ; 6148  92
 	ld d, e                         ; 6149  53
 	ld e, a                         ; 614A  5f
-	jr L6161                        ; 614B  1814
-L614D:
+	jr .to_motor_steps              ; 614B  1814
+.rotate_2:
 	call CHARHEIGHT                 ; 614D  cd7262       2: x' = size - x, y' = size - y
 	and a                           ; 6150  a7
 	sub d                           ; 6151  92
@@ -4652,8 +4713,8 @@ L614D:
 	call CHARHEIGHT                 ; 6153  cd7262
 	sub e                           ; 6156  93
 	ld e, a                         ; 6157  5f
-	jr L6161                        ; 6158  1807
-L615A:
+	jr .to_motor_steps              ; 6158  1807
+.rotate_1:
 	call CHARHEIGHT                 ; 615A  cd7262       1: x' = y, y' = size - x
 	and a                           ; 615D  a7
 	sub e                           ; 615E  93
@@ -4661,7 +4722,7 @@ L615A:
 	ld d, a                         ; 6160  57
 
 ; Scale to motor steps and negate: DE = -x, BC = -y (back to the cell origin).
-L6161:
+.to_motor_steps:
 	call SCALEXY                    ; 6161  cd5962       BC = CSIZE x D, DE = CSIZE x E
 	call NEGDE4                     ; 6164  cd7962
 	call NEGBC                      ; 6167  cd8162
@@ -4671,11 +4732,11 @@ L6161:
 	ld a, (0xF9F4)                  ; 616A  3af4f9       character direction
 	and 0x0F                        ; 616D  e60f
 	cp 0x00                         ; 616F  fe00         0: X + advance
-	jr z, L61B0                     ; 6171  283d
+	jr z, .advance_x_plus           ; 6171  283d
 	dec a                           ; 6173  3d           1: Y - advance
-	jr z, L61A0                     ; 6174  282a
+	jr z, .advance_y_minus          ; 6174  282a
 	dec a                           ; 6176  3d           2: X - advance
-	jr z, L6187                     ; 6177  280e
+	jr z, .advance_x_minus          ; 6177  280e
 	ld a, (0xF182)                  ; 6179  3a82f1       3: Y + advance
 	ld l, a                         ; 617C  6f
 	ld h, 0x00                      ; 617D  2600
@@ -4683,8 +4744,8 @@ L6161:
 	add hl, bc                      ; 6182  09           BC = Y + advance
 	ld b, h                         ; 6183  44
 	ld c, l                         ; 6184  4d
-	jr L61C2                        ; 6185  183b
-L6187:
+	jr .corner_offset               ; 6185  183b
+.advance_x_minus:
 	ld hl, 0x0000                   ; 6187  210000
 	push bc                         ; 618A  c5
 	ld a, (0xF182)                  ; 618B  3a82f1       -advance -> BC
@@ -4699,8 +4760,8 @@ L6187:
 	add hl, de                      ; 619B  19           DE = X - advance
 	ld d, h                         ; 619C  54
 	ld e, l                         ; 619D  5d
-	jr L61C2                        ; 619E  1822
-L61A0:
+	jr .corner_offset               ; 619E  1822
+.advance_y_minus:
 	ld a, (0xF182)                  ; 61A0  3a82f1       -advance -> HL
 	cpl                             ; 61A3  2f
 	inc a                           ; 61A4  3c
@@ -4710,8 +4771,8 @@ L61A0:
 	add hl, bc                      ; 61AB  09           BC = Y - advance
 	ld b, h                         ; 61AC  44
 	ld c, l                         ; 61AD  4d
-	jr L61C2                        ; 61AE  1812
-L61B0:
+	jr .corner_offset               ; 61AE  1812
+.advance_x_plus:
 	ld hl, 0x0000                   ; 61B0  210000
 	push bc                         ; 61B3  c5
 	ld a, (0xF182)                  ; 61B4  3a82f1       advance -> BC
@@ -4725,31 +4786,31 @@ L61B0:
 	ld e, l                         ; 61C1  5d
 
 ; Add the corner offset of the rotated cell (cell width w = CHARW2, scaled).
-L61C2:
+.corner_offset:
 	push de                         ; 61C2  d5
 	push bc                         ; 61C3  c5
 	call COLORNOW                   ; 61C4  cd6864       ROTATE
 	cp 0x00                         ; 61C7  fe00         0: no offset
-	jr z, L61D8                     ; 61C9  280d
+	jr z, .no_offset                ; 61C9  280d
 	dec a                           ; 61CB  3d           1?
-	jr z, L61E4                     ; 61CC  2816
+	jr z, .offset_rot_1             ; 61CC  2816
 	dec a                           ; 61CE  3d           2?
-	jr z, L61DC                     ; 61CF  280b
+	jr z, .offset_rot_2             ; 61CF  280b
 	ld d, 0x00                      ; 61D1  1600         3: X + w
 	call CHARW2                     ; 61D3  cd7d63
-	jr L61E9                        ; 61D6  1811
-L61D8:
+	jr .add_offset                  ; 61D6  1811
+.no_offset:
 	pop bc                          ; 61D8  c1
 	pop de                          ; 61D9  d1
-	jr L61F8                        ; 61DA  181c
-L61DC:
+	jr .move_pen                    ; 61DA  181c
+.offset_rot_2:
 	call CHARW2                     ; 61DC  cd7d63       2: X + w, Y + w
 	call CHARWH                     ; 61DF  cd7563
-	jr L61E9                        ; 61E2  1805
-L61E4:
+	jr .add_offset                  ; 61E2  1805
+.offset_rot_1:
 	call CHARWH                     ; 61E4  cd7563       1: Y + w
 	ld e, 0x00                      ; 61E7  1e00
-L61E9:
+.add_offset:
 	call SCALEXY                    ; 61E9  cd5962       BC = CSIZE x D (y), DE = CSIZE x E (x)
 	ld h, b                         ; 61EC  60
 	ld l, c                         ; 61ED  69
@@ -4763,7 +4824,7 @@ L61E9:
 	add hl, de                      ; 61F5  19
 	ld d, h                         ; 61F6  54
 	ld e, l                         ; 61F7  5d
-L61F8:
+.move_pen:
 	call MOVETO2                    ; 61F8  cda162       pen up by (DE, BC) motor steps
 	ld hl, 0xF9F5                   ; 61FB  21f5f9       back to double steps, b5 cleared
 	res 5, (hl)                     ; 61FE  cbae
@@ -4778,7 +4839,7 @@ L61F8:
 ;------------------------------------------------------------------------------
 PLOTGLYPH1:
 	ld a, 0x01                      ; 6203  3e01         flag: scale HL
-	jr L6208                        ; 6205  1801
+	jr PLOTGLYPH.store_pair_flag    ; 6205  1801
 
 
 
@@ -4797,15 +4858,15 @@ PLOTGLYPH1:
 ;------------------------------------------------------------------------------
 PLOTGLYPH:
 	xor a                           ; 6207  af           flag: scale BC
-L6208:
+.store_pair_flag:
 	ld (0xF18A), a                  ; 6208  328af1
 	ld a, (0xF9F5)                  ; 620B  3af5f9
 	bit 7, a                        ; 620E  cb7f         b7: kanji cell?
-	jr z, L6254                     ; 6210  2842         no
+	jr z, .normal_cell              ; 6210  2842         no
 	bit 4, a                        ; 6212  cb67         single steps?
-	jr nz, L6232                    ; 6214  201c         yes: x4
+	jr nz, .times_4                 ; 6214  201c         yes: x4
 	bit 5, a                        ; 6216  cb6f         b5: half width?
-	jr z, L6243                     ; 6218  2829         no: x2
+	jr z, .times_2                  ; 6218  2829         no: x2
 	push bc                         ; 621A  c5
 	call COLORNOW                   ; 621B  cd6864       ROTATE
 	ld b, a                         ; 621E  47
@@ -4818,32 +4879,32 @@ L6208:
 	ld a, (0xF186)                  ; 6229  3a86f1       one more column (F186H)
 	inc a                           ; 622C  3c
 	ld (0xF186), a                  ; 622D  3286f1
-	jr L6243                        ; 6230  1811
-L6232:
+	jr .times_2                     ; 6230  1811
+.times_4:
 	ld a, (0xF18A)                  ; 6232  3a8af1       BC or HL?
 	bit 0, a                        ; 6235  cb47
-	jr nz, L623F                    ; 6237  2006
+	jr nz, .hl_times_4              ; 6237  2006
 	sla c                           ; 6239  cb21         BC x2 ...
 	rl b                            ; 623B  cb10
-	jr L6243                        ; 623D  1804
-L623F:
+	jr .times_2                     ; 623D  1804
+.hl_times_4:
 	sla l                           ; 623F  cb25         HL x2 ...
 	rl h                            ; 6241  cb14
-L6243:
+.times_2:
 	ld a, (0xF18A)                  ; 6243  3a8af1       BC or HL?
 	bit 0, a                        ; 6246  cb47
-	jr nz, L624F                    ; 6248  2005
+	jr nz, .hl_times_2              ; 6248  2005
 	sla c                           ; 624A  cb21         BC x2
 	rl b                            ; 624C  cb10
 	ret                             ; 624E  c9
-L624F:
+.hl_times_2:
 	sla l                           ; 624F  cb25         HL x2
 	rl h                            ; 6251  cb14
 	ret                             ; 6253  c9
-L6254:
+.normal_cell:
 	bit 4, a                        ; 6254  cb67         normal cell: single steps?
 	ret z                           ; 6256  c8           no: unchanged
-	jr L6243                        ; 6257  18ea         yes: x2
+	jr .times_2                     ; 6257  18ea         yes: x2
 
 
 
@@ -4927,7 +4988,7 @@ NEGBC:
 ;------------------------------------------------------------------------------
 MOVETO:
 	call SUBBCDE                    ; 6289  cd8763       H = B - D, L = C - E
-L628C:
+.next_unit:
 	call SIGNSTEP                   ; 628C  cd9563       step bits of one unit -> C
 	ld a, (0xF9EE)                  ; 628F  3aeef9
 	res 0, a                        ; 6292  cb87         pen up (F9EEH b0 := 0)
@@ -4936,7 +4997,7 @@ L628C:
 	ret c                           ; 629A  d8
 	ld a, l                         ; 629B  7d           both offsets used up?
 	or h                            ; 629C  b4
-	jr nz, L628C                    ; 629D  20ed         no: next unit
+	jr nz, .next_unit               ; 629D  20ed         no: next unit
 	and a                           ; 629F  a7           NC: arrived
 	ret                             ; 62A0  c9
 
@@ -4956,115 +5017,115 @@ MOVETO2:
 	res 0, a                        ; 62A4  cb87         pen up (F9EEH b0 := 0)
 	ld (0xF9EE), a                  ; 62A6  32eef9
 	bit 7, d                        ; 62A9  cb7a         X negative?
-	jr nz, L62B3                    ; 62AB  2006
+	jr nz, .x_minus                 ; 62AB  2006
 	bit 7, b                        ; 62AD  cb78         X >= 0, Y negative?
-	jr nz, L62F6                    ; 62AF  2045
-	jr L62B9                        ; 62B1  1806
-L62B3:
+	jr nz, .right_down              ; 62AF  2045
+	jr .right_up                    ; 62B1  1806
+.x_minus:
 	bit 7, b                        ; 62B3  cb78         X < 0, Y negative?
-	jr nz, L6315                    ; 62B5  205e
-	jr L62D8                        ; 62B7  181f
+	jr nz, .left_down               ; 62B5  205e
+	jr .left_up                     ; 62B7  181f
 
 ; X >= 0, Y >= 0: step bits 33H (X +, Y +), a bit dropped when its count is 0.
-L62B9:
+.right_up:
 	ld l, 0x33                      ; 62B9  2e33         X + and Y +
 	ld a, d                         ; 62BB  7a           X count left?
 	or e                            ; 62BC  b3
-	jr nz, L62C3                    ; 62BD  2004
+	jr nz, .right_up_x              ; 62BD  2004
 	res 0, l                        ; 62BF  cb85         no: no X step
-	jr L62C4                        ; 62C1  1801
-L62C3:
+	jr .right_up_test_y             ; 62C1  1801
+.right_up_x:
 	dec de                          ; 62C3  1b
-L62C4:
+.right_up_test_y:
 	ld a, b                         ; 62C4  78           Y count left?
 	or c                            ; 62C5  b1
-	jr nz, L62CF                    ; 62C6  2007
+	jr nz, .right_up_y              ; 62C6  2007
 	res 4, l                        ; 62C8  cba5         no: no Y step
 	bit 0, l                        ; 62CA  cb45         nothing left?
 	ret z                           ; 62CC  c8           yes: done
-	jr L62D0                        ; 62CD  1801
-L62CF:
+	jr .right_up_step               ; 62CD  1801
+.right_up_y:
 	dec bc                          ; 62CF  0b
-L62D0:
+.right_up_step:
 	call PENPATTERN                 ; 62D0  cd3563       the step(s)
-	jp c, L6359                     ; 62D3  da5963       stopped: CY
-	jr L62B9                        ; 62D6  18e1
+	jp c, PENPATTERN.ret            ; 62D3  da5963       stopped: CY
+	jr .right_up                    ; 62D6  18e1
 
 ; X < 0, Y >= 0: step bits 31H (X -, Y +).
-L62D8:
+.left_up:
 	ld l, 0x31                      ; 62D8  2e31         X - and Y +
 	ld a, d                         ; 62DA  7a
 	or e                            ; 62DB  b3
-	jr nz, L62E2                    ; 62DC  2004
+	jr nz, .left_up_x               ; 62DC  2004
 	res 0, l                        ; 62DE  cb85
-	jr L62E3                        ; 62E0  1801
-L62E2:
+	jr .left_up_test_y              ; 62E0  1801
+.left_up_x:
 	inc de                          ; 62E2  13           X count toward 0
-L62E3:
+.left_up_test_y:
 	ld a, b                         ; 62E3  78
 	or c                            ; 62E4  b1
-	jr nz, L62EE                    ; 62E5  2007
+	jr nz, .left_up_y               ; 62E5  2007
 	res 4, l                        ; 62E7  cba5
 	bit 0, l                        ; 62E9  cb45
 	ret z                           ; 62EB  c8
-	jr L62EF                        ; 62EC  1801
-L62EE:
+	jr .left_up_step                ; 62EC  1801
+.left_up_y:
 	dec bc                          ; 62EE  0b
-L62EF:
+.left_up_step:
 	call PENPATTERN                 ; 62EF  cd3563       the step(s)
-	jr c, L6359                     ; 62F2  3865
-	jr L62D8                        ; 62F4  18e2
+	jr c, PENPATTERN.ret            ; 62F2  3865
+	jr .left_up                     ; 62F4  18e2
 
 ; X >= 0, Y < 0: step bits 13H (X +, Y -).
-L62F6:
+.right_down:
 	ld l, 0x13                      ; 62F6  2e13         X + and Y -
 	ld a, d                         ; 62F8  7a
 	or e                            ; 62F9  b3
-	jr nz, L6300                    ; 62FA  2004
+	jr nz, .right_down_x            ; 62FA  2004
 	res 0, l                        ; 62FC  cb85
-	jr L6301                        ; 62FE  1801
-L6300:
+	jr .right_down_test_y           ; 62FE  1801
+.right_down_x:
 	dec de                          ; 6300  1b
-L6301:
+.right_down_test_y:
 	ld a, b                         ; 6301  78
 	or c                            ; 6302  b1
-	jr nz, L630D                    ; 6303  2008
+	jr nz, .right_down_y            ; 6303  2008
 	res 4, l                        ; 6305  cba5
 	bit 0, l                        ; 6307  cb45
-	jr z, L6334                     ; 6309  2829
-	jr L630E                        ; 630B  1801
-L630D:
+	jr z, .ret                      ; 6309  2829
+	jr .right_down_step             ; 630B  1801
+.right_down_y:
 	inc bc                          ; 630D  03           Y count toward 0
-L630E:
+.right_down_step:
 	call PENPATTERN                 ; 630E  cd3563       the step(s)
-	jr c, L6359                     ; 6311  3846
-	jr L62F6                        ; 6313  18e1
+	jr c, PENPATTERN.ret            ; 6311  3846
+	jr .right_down                  ; 6313  18e1
 
 ; X < 0, Y < 0: step bits 11H (X -, Y -).
-L6315:
+.left_down:
 	ld l, 0x11                      ; 6315  2e11         X - and Y -
 	ld a, d                         ; 6317  7a
 	or e                            ; 6318  b3
-	jr nz, L631F                    ; 6319  2004
+	jr nz, .left_down_x             ; 6319  2004
 	res 0, l                        ; 631B  cb85
-	jr L6320                        ; 631D  1801
-L631F:
+	jr .left_down_test_y            ; 631D  1801
+.left_down_x:
 	inc de                          ; 631F  13
-L6320:
+.left_down_test_y:
 	ld a, b                         ; 6320  78
 	or c                            ; 6321  b1
-	jr nz, L632C                    ; 6322  2008
+	jr nz, .left_down_y             ; 6322  2008
 	res 4, l                        ; 6324  cba5
 	bit 0, l                        ; 6326  cb45
-	jr z, L6334                     ; 6328  280a
-	jr L632D                        ; 632A  1801
-L632C:
+	jr z, .ret                      ; 6328  280a
+	jr .left_down_step              ; 632A  1801
+.left_down_y:
 	inc bc                          ; 632C  03
-L632D:
+.left_down_step:
 	call PENPATTERN                 ; 632D  cd3563       the step(s)
-	jr c, L6359                     ; 6330  3827
-	jr L6315                        ; 6332  18e1
-L6334:
+	jr c, PENPATTERN.ret            ; 6330  3827
+	jr .left_down                   ; 6332  18e1
+.ret:
 	ret                             ; 6334  c9
 
 
@@ -5087,22 +5148,22 @@ PENPATTERN:
 	push bc                         ; 6338  c5
 	call XSTEP                      ; 6339  cdb150       X / Y step
 	pop bc                          ; 633C  c1
-	jr c, L6357                     ; 633D  3818         stopped?
+	jr c, .exit                     ; 633D  3818         stopped?
 	push bc                         ; 633F  c5
 	ld c, 0x30                      ; 6340  0e30         delay 30H
 	call MOTORDLY0                  ; 6342  cdb253
 	pop bc                          ; 6345  c1
 	ld a, (0xF9F5)                  ; 6346  3af5f9
 	bit 4, a                        ; 6349  cb67         single steps?
-	jr nz, L6357                    ; 634B  200a         yes: done
+	jr nz, .exit                    ; 634B  200a         yes: done
 	call XSTEP                      ; 634D  cdb150       second step
-	jr c, L6357                     ; 6350  3805
+	jr c, .exit                     ; 6350  3805
 	ld c, 0x2B                      ; 6352  0e2b         delay 2BH
 	call MOTORDLY0                  ; 6354  cdb253
-L6357:
+.exit:
 	pop bc                          ; 6357  c1
 	pop de                          ; 6358  d1
-L6359:
+.ret:
 	ret                             ; 6359  c9
 
 
@@ -5115,20 +5176,20 @@ L6359:
 CHARW:
 	ld a, (0xF9F5)                  ; 635A  3af5f9
 	bit 7, a                        ; 635D  cb7f         kanji cell?
-	jr nz, L6364                    ; 635F  2003
+	jr nz, .kanji_cell              ; 635F  2003
 	ld e, 0x06                      ; 6361  1e06         normal: 6
 	ret                             ; 6363  c9
-L6364:
+.kanji_cell:
 	bit 5, a                        ; 6364  cb6f         half width?
-	jr z, L636B                     ; 6366  2803
+	jr z, .full_width               ; 6366  2803
 	ld e, 0x09                      ; 6368  1e09         9
 	ret                             ; 636A  c9
-L636B:
+.full_width:
 	bit 4, a                        ; 636B  cb67         single steps?
-	jr z, L6372                     ; 636D  2803
+	jr z, .double_steps             ; 636D  2803
 	ld e, 0x24                      ; 636F  1e24         24H
 	ret                             ; 6371  c9
-L6372:
+.double_steps:
 	ld e, 0x12                      ; 6372  1e12         12H
 	ret                             ; 6374  c9
 
@@ -5176,9 +5237,9 @@ SUBBCDE:
 	ld h, a                         ; 638E  67
 	xor a                           ; 638F  af
 	cp l                            ; 6390  bd           L = 0?
-	jr nz, L6394                    ; 6391  2001
+	jr nz, .ret                     ; 6391  2001
 	cp h                            ; 6393  bc           then H = 0?
-L6394:
+.ret:
 	ret                             ; 6394  c9
 
 
@@ -5195,29 +5256,29 @@ SIGNSTEP:
 	xor a                           ; 6395  af
 	ld c, 0x00                      ; 6396  0e00
 	cp l                            ; 6398  bd           x offset 0?
-	jr z, L63A7                     ; 6399  280c         yes: no X step
+	jr z, .y_offset                 ; 6399  280c         yes: no X step
 	bit 7, l                        ; 639B  cb7d         negative?
-	jr nz, L63A4                    ; 639D  2005
+	jr nz, .x_minus                 ; 639D  2005
 	ld c, 0x03                      ; 639F  0e03         X step +
 	dec l                           ; 63A1  2d           one unit used
-	jr L63A7                        ; 63A2  1803
-L63A4:
+	jr .y_offset                    ; 63A2  1803
+.x_minus:
 	ld c, 0x01                      ; 63A4  0e01         X step -
 	inc l                           ; 63A6  2c
-L63A7:
+.y_offset:
 	xor a                           ; 63A7  af
 	res 4, c                        ; 63A8  cba1         no Y step yet
 	cp h                            ; 63AA  bc           y offset 0?
-	jr z, L63B9                     ; 63AB  280c
+	jr z, .ret                      ; 63AB  280c
 	set 4, c                        ; 63AD  cbe1         Y step ...
 	bit 7, h                        ; 63AF  cb7c         negative?
-	jr nz, L63B8                    ; 63B1  2005
+	jr nz, .y_minus                 ; 63B1  2005
 	set 5, c                        ; 63B3  cbe9         ... + direction
 	dec h                           ; 63B5  25           one unit used
-	jr L63B9                        ; 63B6  1801
-L63B8:
+	jr .ret                         ; 63B6  1801
+.y_minus:
 	inc h                           ; 63B8  24           one unit used (negative)
-L63B9:
+.ret:
 	ret                             ; 63B9  c9
 
 
@@ -5238,25 +5299,30 @@ MULBC8:
 	ld hl, 0x0000                   ; 63BF  210000
 	ld d, 0x00                      ; 63C2  1600
 	ld b, 0x08                      ; 63C4  0608
-L63C6:
+.next_bit:
 	srl c                           ; 63C6  cb39         next bit of B
-	jr nc, L63CC                    ; 63C8  3002
+	jr nc, .shift                   ; 63C8  3002
 	ccf                             ; 63CA  3f           *** CCF before ADD HL,DE: no effect
 	add hl, de                      ; 63CB  19
-L63CC:
+.shift:
 	sla e                           ; 63CC  cb23         A shifted left
 	rl d                            ; 63CE  cb12
-	djnz L63C6                      ; 63D0  10f4
+	djnz .next_bit                  ; 63D0  10f4
 	pop bc                          ; 63D2  c1
 	pop de                          ; 63D3  d1
 	pop af                          ; 63D4  f1
 	ret                             ; 63D5  c9
 
-; Glyph format F1H / F5H (from PIOCS34 / PIOCS36): HL -> the format byte,
+
+
+;------------------------------------------------------------------------------
+; 63D6H - Glyph format F1H / F5H (from PIOCS34 / PIOCS36)
+; HL -> the format byte,
 ; B = byte count. Pairs (x, y) move the pen up there (MOVETO); then stroke bytes
 ; b0-4 end coordinate (x; y for direction 1), b5-6 direction 0..3 (STROKEDIR);
-; b7 of a stroke byte: a new point pair follows. At the end of the bytes: L6109.
-L63D6:
+; b7 of a stroke byte: a new point pair follows. At the end of the bytes: GLYPHEND.
+;------------------------------------------------------------------------------
+GLYPH_F1:
 	push hl                         ; 63D6  e5
 	ld hl, 0xF9F5                   ; 63D7  21f5f9
 	set 4, (hl)                     ; 63DA  cbe6         single steps
@@ -5264,7 +5330,7 @@ L63D6:
 	dec b                           ; 63DD  05           the format byte counted
 	push bc                         ; 63DE  c5
 	ld de, 0x0000                   ; 63DF  110000       DE = start (0, 0)
-L63E2:
+.next_point:
 	inc hl                          ; 63E2  23
 	ld c, (hl)                      ; 63E3  4e           C = x
 	inc hl                          ; 63E4  23
@@ -5274,14 +5340,14 @@ L63E2:
 	call MOVETO                     ; 63E8  cd8962       pen up to the point
 	pop hl                          ; 63EB  e1
 	pop bc                          ; 63EC  c1
-	jr c, L6419                     ; 63ED  382a         stopped: CY
+	jr c, .stopped                  ; 63ED  382a         stopped: CY
 	ld d, b                         ; 63EF  50           DE = the point now
 	ld e, c                         ; 63F0  59
 	pop bc                          ; 63F1  c1
 	dec b                           ; 63F2  05           2 bytes used
 	dec b                           ; 63F3  05
-	jr z, L640F                     ; 63F4  2819         nothing left: end of glyph
-L63F6:
+	jr z, .test_end                 ; 63F4  2819         nothing left: end of glyph
+.next_stroke:
 	push hl                         ; 63F6  e5
 	ld hl, 0xF9EE                   ; 63F7  21eef9
 	set 0, (hl)                     ; 63FA  cbc6         pen down (F9EEH b0 := 1)
@@ -5300,34 +5366,39 @@ L63F6:
 	ret c                           ; 640C  d8           stopped: CY
 	xor a                           ; 640D  af
 	cp b                            ; 640E  b8           all bytes used?
-L640F:
-	jp z, L6109                     ; 640F  ca0961       yes: end of glyph
+.test_end:
+	jp z, GLYPHEND                  ; 640F  ca0961       yes: end of glyph
 	bit 7, (hl)                     ; 6412  cb7e         b7: a point pair follows?
-	jr z, L63F6                     ; 6414  28e0         no: next stroke
+	jr z, .next_stroke              ; 6414  28e0         no: next stroke
 	push bc                         ; 6416  c5
-	jr L63E2                        ; 6417  18c9
-L6419:
+	jr .next_point                  ; 6417  18c9
+.stopped:
 	pop bc                          ; 6419  c1           stopped: drop the count
 	ret                             ; 641A  c9
 
-; Glyph format F9H / FDH: like F1H / F5H, but a byte with b5-7 = 111 starts a
+
+
+;------------------------------------------------------------------------------
+; 641BH - Glyph format F9H / FDH (from PIOCS34 / PIOCS36)
+; Like F1H / F5H, but a byte with b5-7 = 111 starts a
 ; point (x = b0-4, y = next byte) and a stroke byte has b0-4 end coordinate,
 ; b5-7 direction 0..6 (5, shallow diagonal-first, is drawn as 6, steep
 ; diagonal-first ***?).
-L641B:
+;------------------------------------------------------------------------------
+GLYPH_F9:
 	push hl                         ; 641B  e5
 	ld hl, 0xF9F5                   ; 641C  21f5f9
 	set 4, (hl)                     ; 641F  cbe6         single steps
 	pop hl                          ; 6421  e1
 	dec b                           ; 6422  05           the format byte counted
 	ld de, 0x0000                   ; 6423  110000       DE = start (0, 0)
-L6426:
+.next_byte:
 	inc hl                          ; 6426  23
 	ld c, (hl)                      ; 6427  4e
 	ld a, c                         ; 6428  79
 	and 0xE0                        ; 6429  e6e0         b5-7 = 111: a point?
 	cp 0xE0                         ; 642B  fee0
-	jr nz, L6446                    ; 642D  2017         no: a stroke
+	jr nz, .stroke                  ; 642D  2017         no: a stroke
 	inc hl                          ; 642F  23
 	push bc                         ; 6430  c5
 	ld a, 0x1F                      ; 6431  3e1f         x = b0-4
@@ -5339,7 +5410,7 @@ L6426:
 	call MOVETO                     ; 6438  cd8962       pen up to the point
 	pop hl                          ; 643B  e1
 	pop bc                          ; 643C  c1
-	jr c, L6419                     ; 643D  38da         stopped: CY
+	jr c, GLYPH_F1.stopped          ; 643D  38da         stopped: CY
 	ld d, b                         ; 643F  50           DE = the point now
 	ld e, c                         ; 6440  59
 	pop bc                          ; 6441  c1
@@ -5347,7 +5418,7 @@ L6426:
 	dec b                           ; 6443  05
 	inc hl                          ; 6444  23
 	ld c, (hl)                      ; 6445  4e           the stroke byte after it
-L6446:
+.stroke:
 	push hl                         ; 6446  e5
 	ld hl, 0xF9EE                   ; 6447  21eef9
 	set 0, (hl)                     ; 644A  cbc6         pen down (F9EEH b0 := 1)
@@ -5362,15 +5433,15 @@ L6446:
 	rlca                            ; 6456  07
 	rlca                            ; 6457  07
 	cp 0x05                         ; 6458  fe05         direction 5?
-	jr nz, L645D                    ; 645A  2001
+	jr nz, .draw                    ; 645A  2001
 	inc a                           ; 645C  3c           yes: drawn as 6 ***?
-L645D:
+.draw:
 	call STROKEDIR                  ; 645D  cdcc5e       draw the stroke
 	ret c                           ; 6460  d8           stopped: CY
 	xor a                           ; 6461  af
 	cp b                            ; 6462  b8           all bytes used?
-	jp z, L6109                     ; 6463  ca0961       yes: end of glyph
-	jr L6426                        ; 6466  18be
+	jp z, GLYPHEND                  ; 6463  ca0961       yes: end of glyph
+	jr .next_byte                   ; 6466  18be
 
 
 
@@ -5414,184 +5485,184 @@ HINIBBLE:
 ;------------------------------------------------------------------------------
 KANACHR:
 	call ISGRAPH                    ; 6474  cda666       vertical writing?
-	jr z, L64A4                     ; 6477  282b         no
+	jr z, .below_80                 ; 6477  282b         no
 	cp 0x28                         ; 6479  fe28         '('?
-	jr nz, L6481                    ; 647B  2004
+	jr nz, .test_rparen             ; 647B  2004
 	ld a, 0xEC                      ; 647D  3eec         vertical form ECH
-	jr L64A1                        ; 647F  1820
-L6481:
+	jr .to_kana_table               ; 647F  1820
+.test_rparen:
 	cp 0x29                         ; 6481  fe29         ')'?
-	jr nz, L6489                    ; 6483  2004
+	jr nz, .test_comma              ; 6483  2004
 	ld a, 0xED                      ; 6485  3eed         vertical form EDH
-	jr L64A1                        ; 6487  1818
-L6489:
+	jr .to_kana_table               ; 6487  1818
+.test_comma:
 	cp 0x2C                         ; 6489  fe2c         ','?
-	jp z, L6672                     ; 648B  ca7266
+	jp z, .comma                    ; 648B  ca7266
 	cp 0x2D                         ; 648E  fe2d         '-'?
-	jr nz, L6496                    ; 6490  2004
+	jr nz, .test_period             ; 6490  2004
 	ld a, 0xEE                      ; 6492  3eee         vertical form EEH
-	jr L64A1                        ; 6494  180b
-L6496:
+	jr .to_kana_table               ; 6494  180b
+.test_period:
 	cp 0x2E                         ; 6496  fe2e         '.'?
-	jp z, L667E                     ; 6498  ca7e66
+	jp z, .period                   ; 6498  ca7e66
 	cp 0x3D                         ; 649B  fe3d         '='?
-	jr nz, L64A4                    ; 649D  2005
+	jr nz, .below_80                ; 649D  2005
 	ld a, 0xEF                      ; 649F  3eef         vertical form EFH
-L64A1:
-	jp L6596                        ; 64A1  c39665       the PLOTKANA entry
+.to_kana_table:
+	jp .kana_table                  ; 64A1  c39665       the PLOTKANA entry
 
 ; Codes below 80H; a few depend on the character set.
-L64A4:
+.below_80:
 	cp 0x20                         ; 64A4  fe20         control code?
-	jp c, L668A                     ; 64A6  da8a66
-	cp 0x27                         ; 64A9  fe27         ''' (Z on to L65D5)
-	jr z, L64C3                     ; 64AB  2816
+	jp c, .control_code             ; 64A6  da8a66
+	cp 0x27                         ; 64A9  fe27         ''' (Z on to .blank_in_1500)
+	jr z, .test_blank_char          ; 64AB  2816
 	cp 0x5B                         ; 64AD  fe5b         '['?
-	jp z, L65DD                     ; 64AF  cadd65
+	jp z, .lbracket                 ; 64AF  cadd65
 	cp 0x5C                         ; 64B2  fe5c         '\'?
-	jp z, L65F0                     ; 64B4  caf065
+	jp z, .backslash                ; 64B4  caf065
 	cp 0x5D                         ; 64B7  fe5d         ']'?
-	jp z, L65FE                     ; 64B9  cafe65
+	jp z, .rbracket                 ; 64B9  cafe65
 	cp 0x5E                         ; 64BC  fe5e         '^'?
-	jp z, L6614                     ; 64BE  ca1466
+	jp z, .caret                    ; 64BE  ca1466
 	cp 0x5F                         ; 64C1  fe5f         '_'?
-L64C3:
-	jp z, L65D5                     ; 64C3  cad565       ''' / '_' / '|'
+.test_blank_char:
+	jp z, .blank_in_1500            ; 64C3  cad565       ''' / '_' / '|'
 	cp 0x60                         ; 64C6  fe60         '`'?
-	jp z, L663E                     ; 64C8  ca3e66
+	jp z, .backquote                ; 64C8  ca3e66
 	cp 0x7B                         ; 64CB  fe7b         '{'?
-	jp z, L661D                     ; 64CD  ca1d66
+	jp z, .lbrace                   ; 64CD  ca1d66
 	cp 0x7C                         ; 64D0  fe7c         '|'?
-	jr z, L64C3                     ; 64D2  28ef
+	jr z, .test_blank_char          ; 64D2  28ef
 	cp 0x7D                         ; 64D4  fe7d         '}'?
-	jp z, L662C                     ; 64D6  ca2c66
+	jp z, .rbrace                   ; 64D6  ca2c66
 	cp 0x7E                         ; 64D9  fe7e         '~'?
-	jp z, L664F                     ; 64DB  ca4f66
+	jp z, .tilde                    ; 64DB  ca4f66
 	cp 0x7F                         ; 64DE  fe7f         7FH?
-	jp z, L6658                     ; 64E0  ca5866
+	jp z, .code_7f                  ; 64E0  ca5866
 	cp 0x80                         ; 64E3  fe80         below 80H: PLOTFONT
-	jp c, L659D                     ; 64E5  da9d65
+	jp c, .plotfont                 ; 64E5  da9d65
 	call F187B0T                    ; 64E8  cd9e66       PC-1600 character set?
-	jr z, L6512                     ; 64EB  2825         no: kana
+	jr z, .kana_set                 ; 64EB  2825         no: kana
 
 ; 80H-FFH in the PC-1600 set: PLOTFONT80 when UPACG is the default (bank 6,
 ; 8000H or above), else a user table: UPACGB is put into page 2 (not restored
 ; here) and the plotter row index is taken at UPACGA + 280H. The LCD patterns
 ; there are 6 bytes a code (300H for 128 codes), so what 280H skips is open ?
-L64ED:
+.upper_half:
 	push af                         ; 64ED  f5
 	ld a, (UPACGB)                  ; 64EE  3a66f0       UPACG bank
 	cp 0x06                         ; 64F1  fe06         bank 6 (the ROM)?
 	ld hl, (UPACGA)                 ; 64F3  2a64f0
-	jr nz, L64FD                    ; 64F6  2005         no: user table
+	jr nz, .user_table              ; 64F6  2005         no: user table
 	ld a, 0x7F                      ; 64F8  3e7f         UPACGA >= 8000H?
 	cp h                            ; 64FA  bc
-	jr c, L650B                     ; 64FB  380e         yes: the built-in PLOTFONT80
-L64FD:
+	jr c, .font80                   ; 64FB  380e         yes: the built-in PLOTFONT80
+.user_table:
 	ld a, (UPACGB)                  ; 64FD  3a66f0
 	ld b, 0x02                      ; 6500  0602
 	call BANKSET4                   ; 6502  cde06f       UPACGB into page 2, not restored
 	ld de, 0x0280                   ; 6505  118002       row index at UPACGA + 280H (?)
 	add hl, de                      ; 6508  19
-	jr L650E                        ; 6509  1803
-L650B:
+	jr .upper_rows                  ; 6509  1803
+.font80:
 	ld hl, PLOTFONT80               ; 650B  21d141
-L650E:
+.upper_rows:
 	pop af                          ; 650E  f1
-	jp L6599                        ; 650F  c39965       rows from code 80H
+	jp .rows_from_80                ; 650F  c39965       rows from code 80H
 
 ; 80H-FFH with kana (F187H b0 = 0).
-L6512:
+.kana_set:
 	cp 0xA0                         ; 6512  fea0         A0H?
-	jp z, L6662                     ; 6514  ca6266
+	jp z, .code_a0                  ; 6514  ca6266
 	call ISGRAPH                    ; 6517  cda666       vertical writing?
-	jr z, L658C                     ; 651A  2870         no
+	jr z, .test_e6                  ; 651A  2870         no
 	cp 0xA1                         ; 651C  fea1         A1H?
-	jr nz, L6524                    ; 651E  2004
+	jr nz, .test_a2                 ; 651E  2004
 	ld a, 0xF0                      ; 6520  3ef0         vertical form F0H
-	jr L6532                        ; 6522  180e
-L6524:
+	jr .to_kana_table_2             ; 6522  180e
+.test_a2:
 	cp 0xA2                         ; 6524  fea2         A2H?
-	jr nz, L652C                    ; 6526  2004
+	jr nz, .test_a3                 ; 6526  2004
 	ld a, 0xF1                      ; 6528  3ef1         F1H
-	jr L6532                        ; 652A  1806
-L652C:
+	jr .to_kana_table_2             ; 652A  1806
+.test_a3:
 	cp 0xA3                         ; 652C  fea3         A3H?
-	jr nz, L6534                    ; 652E  2004
+	jr nz, .test_a4                 ; 652E  2004
 	ld a, 0xF2                      ; 6530  3ef2         F2H
-L6532:
-	jr L6596                        ; 6532  1862
-L6534:
+.to_kana_table_2:
+	jr .kana_table                  ; 6532  1862
+.test_a4:
 	cp 0xA4                         ; 6534  fea4         A4H?
-	jr nz, L653C                    ; 6536  2004
+	jr nz, .test_a7                 ; 6536  2004
 	ld a, 0xF3                      ; 6538  3ef3         F3H
-	jr L6596                        ; 653A  185a
-L653C:
+	jr .kana_table                  ; 653A  185a
+.test_a7:
 	cp 0xA7                         ; 653C  fea7         A7H?
-	jr nz, L6544                    ; 653E  2004
+	jr nz, .test_a8                 ; 653E  2004
 	ld a, 0xF4                      ; 6540  3ef4         F4H; A8H-B0H likewise -> F5H-FDH
-	jr L6596                        ; 6542  1852
-L6544:
+	jr .kana_table                  ; 6542  1852
+.test_a8:
 	cp 0xA8                         ; 6544  fea8
-	jr nz, L654C                    ; 6546  2004
+	jr nz, .test_a9                 ; 6546  2004
 	ld a, 0xF5                      ; 6548  3ef5
-	jr L6596                        ; 654A  184a
-L654C:
+	jr .kana_table                  ; 654A  184a
+.test_a9:
 	cp 0xA9                         ; 654C  fea9
-	jr nz, L6554                    ; 654E  2004
+	jr nz, .test_aa                 ; 654E  2004
 	ld a, 0xF6                      ; 6550  3ef6
-	jr L6596                        ; 6552  1842
-L6554:
+	jr .kana_table                  ; 6552  1842
+.test_aa:
 	cp 0xAA                         ; 6554  feaa
-	jr nz, L655C                    ; 6556  2004
+	jr nz, .test_ab                 ; 6556  2004
 	ld a, 0xF7                      ; 6558  3ef7
-	jr L6596                        ; 655A  183a
-L655C:
+	jr .kana_table                  ; 655A  183a
+.test_ab:
 	cp 0xAB                         ; 655C  feab
-	jr nz, L6564                    ; 655E  2004
+	jr nz, .test_ac                 ; 655E  2004
 	ld a, 0xF8                      ; 6560  3ef8
-	jr L6596                        ; 6562  1832
-L6564:
+	jr .kana_table                  ; 6562  1832
+.test_ac:
 	cp 0xAC                         ; 6564  feac
-	jr nz, L656C                    ; 6566  2004
+	jr nz, .test_ad                 ; 6566  2004
 	ld a, 0xF9                      ; 6568  3ef9
-	jr L6596                        ; 656A  182a
-L656C:
+	jr .kana_table                  ; 656A  182a
+.test_ad:
 	cp 0xAD                         ; 656C  fead
-	jr nz, L6574                    ; 656E  2004
+	jr nz, .test_ae                 ; 656E  2004
 	ld a, 0xFA                      ; 6570  3efa
-	jr L6596                        ; 6572  1822
-L6574:
+	jr .kana_table                  ; 6572  1822
+.test_ae:
 	cp 0xAE                         ; 6574  feae
-	jr nz, L657C                    ; 6576  2004
+	jr nz, .test_af                 ; 6576  2004
 	ld a, 0xFB                      ; 6578  3efb
-	jr L6596                        ; 657A  181a
-L657C:
+	jr .kana_table                  ; 657A  181a
+.test_af:
 	cp 0xAF                         ; 657C  feaf
-	jr nz, L6584                    ; 657E  2004
+	jr nz, .test_b0                 ; 657E  2004
 	ld a, 0xFC                      ; 6580  3efc
-	jr L6596                        ; 6582  1812
-L6584:
+	jr .kana_table                  ; 6582  1812
+.test_b0:
 	cp 0xB0                         ; 6584  feb0
-	jr nz, L658C                    ; 6586  2004
+	jr nz, .test_e6                 ; 6586  2004
 	ld a, 0xFD                      ; 6588  3efd
-	jr L6596                        ; 658A  180a
-L658C:
+	jr .kana_table                  ; 658A  180a
+.test_e6:
 	cp 0xE6                         ; 658C  fee6         E6H?
-	jp z, L666B                     ; 658E  ca6b66
+	jp z, .code_e6                  ; 658E  ca6b66
 	cp 0xE6                         ; 6591  fee6         above E6H?
-	jp nc, L668F                    ; 6593  d28f66       yes: blank
-L6596:
+	jp nc, .blank                   ; 6593  d28f66       yes: blank
+.kana_table:
 	ld hl, PLOTKANA                 ; 6596  216142       kana / replacement row index
-L6599:
+.rows_from_80:
 	sub 0x60                        ; 6599  d660         rows from code 80H
-	jr L65A0                        ; 659B  1803
-L659D:
+	jr .walk_rows                   ; 659B  1803
+.plotfont:
 	ld hl, PLOTFONT                 ; 659D  216541       codes 20H-7FH
 
 ; Walk the row index: 18 bytes per row of 16 codes (word: address of the first
 ; glyph, then 16 lengths). Add the lengths before the code.
-L65A0:
+.walk_rows:
 	ld b, a                         ; 65A0  47
 	and 0x0F                        ; 65A1  e60f         C = position in the row
 	ld c, a                         ; 65A3  4f
@@ -5602,24 +5673,24 @@ L65A0:
 	dec a                           ; 65AB  3d
 	ld b, a                         ; 65AC  47
 	ld de, 0x0012                   ; 65AD  111200       18 bytes a row
-L65B0:
+.next_row:
 	xor a                           ; 65B0  af
 	cp b                            ; 65B1  b8
-	jr z, L65B8                     ; 65B2  2804
+	jr z, .row_found                ; 65B2  2804
 	add hl, de                      ; 65B4  19           next row
 	dec b                           ; 65B5  05
-	jr L65B0                        ; 65B6  18f8
-L65B8:
+	jr .next_row                    ; 65B6  18f8
+.row_found:
 	ld a, (hl)                      ; 65B8  7e           DE = first glyph of the row
 	ld e, a                         ; 65B9  5f
 	inc hl                          ; 65BA  23
 	ld a, (hl)                      ; 65BB  7e
 	ld d, a                         ; 65BC  57
 	inc hl                          ; 65BD  23
-L65BE:
+.add_length:
 	xor a                           ; 65BE  af           all lengths before it added?
 	cp c                            ; 65BF  b9
-	jr z, L65CF                     ; 65C0  280d
+	jr z, .glyph_found              ; 65C0  280d
 	ld a, (hl)                      ; 65C2  7e           length of one glyph
 	inc hl                          ; 65C3  23
 	push hl                         ; 65C4  e5
@@ -5630,8 +5701,8 @@ L65BE:
 	ld e, l                         ; 65CA  5d
 	pop hl                          ; 65CB  e1
 	dec c                           ; 65CC  0d
-	jr L65BE                        ; 65CD  18ef
-L65CF:
+	jr .add_length                  ; 65CD  18ef
+.glyph_found:
 	ld a, (hl)                      ; 65CF  7e           B = length of this glyph
 	ld b, a                         ; 65D0  47
 	ld h, d                         ; 65D1  62           HL -> glyph
@@ -5640,141 +5711,141 @@ L65CF:
 	ret                             ; 65D4  c9
 
 ; ''' / '_' / '|': blank in the PC-1500 set, else PLOTFONT.
-L65D5:
+.blank_in_1500:
 	call LCDWK1B2T                  ; 65D5  cd9866       PC-1500 character set?
-	jp nz, L668F                    ; 65D8  c28f66       yes: blank
-L65DB:
-	jr L659D                        ; 65DB  18c0         normal PLOTFONT glyph
+	jp nz, .blank                   ; 65D8  c28f66       yes: blank
+.to_plotfont:
+	jr .plotfont                    ; 65DB  18c0         normal PLOTFONT glyph
 
 ; '[': PC-1500 set E7H, vertical form 4E7FH (4 bytes), else PLOTFONT.
-L65DD:
+.lbracket:
 	call LCDWK1B2T                  ; 65DD  cd9866       PC-1500 set?
-	jr nz, L65EC                    ; 65E0  200a
+	jr nz, .lbracket_1500           ; 65E0  200a
 	call ISGRAPH                    ; 65E2  cda666       vertical writing?
-	jr z, L659D                     ; 65E5  28b6         no: PLOTFONT
+	jr z, .plotfont                 ; 65E5  28b6         no: PLOTFONT
 	ld hl, 0x4E7F                   ; 65E7  217f4e       vertical '[' glyph
-	jr L660B                        ; 65EA  181f
-L65EC:
+	jr .glyph_4_bytes               ; 65EA  181f
+.lbracket_1500:
 	ld a, 0xE7                      ; 65EC  3ee7         PC-1500 '[' glyph
-	jr L6611                        ; 65EE  1821
+	jr .to_kana_table_3             ; 65EE  1821
 
 ; '\': PLOTFONT in the PC-1600 set (not PC-1500), else E9H (yen?).
-L65F0:
+.backslash:
 	call F187B0T                    ; 65F0  cd9e66       PC-1600 set?
-	jr z, L65FA                     ; 65F3  2805
+	jr z, .backslash_yen            ; 65F3  2805
 	call LCDWK1B2T                  ; 65F5  cd9866       and not the PC-1500 set?
-	jr z, L659D                     ; 65F8  28a3         yes: PLOTFONT
-L65FA:
+	jr z, .plotfont                 ; 65F8  28a3         yes: PLOTFONT
+.backslash_yen:
 	ld a, 0xE9                      ; 65FA  3ee9         E9H (yen?)
-	jr L6611                        ; 65FC  1813
+	jr .to_kana_table_3             ; 65FC  1813
 
 ; ']': PC-1500 set E8H, vertical form 4E83H (4 bytes), else PLOTFONT.
-L65FE:
+.rbracket:
 	call LCDWK1B2T                  ; 65FE  cd9866       PC-1500 set?
-	jr nz, L660F                    ; 6601  200c
+	jr nz, .rbracket_1500           ; 6601  200c
 	call ISGRAPH                    ; 6603  cda666       vertical writing?
-	jr z, L659D                     ; 6606  2895
+	jr z, .plotfont                 ; 6606  2895
 	ld hl, 0x4E83                   ; 6608  21834e       vertical ']' glyph
-L660B:
+.glyph_4_bytes:
 	ld b, 0x04                      ; 660B  0604         4 bytes
 	and a                           ; 660D  a7           NC: found
 	ret                             ; 660E  c9
-L660F:
+.rbracket_1500:
 	ld a, 0xE8                      ; 660F  3ee8         PC-1500 ']' glyph
-L6611:
-	jp L6596                        ; 6611  c39665
+.to_kana_table_3:
+	jp .kana_table                  ; 6611  c39665
 
 ; '^': PC-1500 set EAH, else PLOTFONT.
-L6614:
+.caret:
 	call LCDWK1B2T                  ; 6614  cd9866       PC-1500 set?
-	jr z, L65DB                     ; 6617  28c2         no: PLOTFONT
+	jr z, .to_plotfont              ; 6617  28c2         no: PLOTFONT
 	ld a, 0xEA                      ; 6619  3eea
-	jr L6611                        ; 661B  18f4
+	jr .to_kana_table_3             ; 661B  18f4
 
 ; '{' / '}': blank in the PC-1500 set, vertical forms 4E87H / 4E8DH.
-L661D:
+.lbrace:
 	call LCDWK1B2T                  ; 661D  cd9866       PC-1500 set?
-	jr nz, L668F                    ; 6620  206d         yes: blank
+	jr nz, .blank                   ; 6620  206d         yes: blank
 	call ISGRAPH                    ; 6622  cda666       vertical writing?
-	jr z, L6634                     ; 6625  280d
+	jr z, .plotfont_if_z            ; 6625  280d
 	ld hl, 0x4E87                   ; 6627  21874e       vertical '{' glyph
-	jr L663A                        ; 662A  180e
-L662C:
+	jr .glyph_6_bytes               ; 662A  180e
+.rbrace:
 	call LCDWK1B2T                  ; 662C  cd9866       '}' in the PC-1500 set?
-	jr nz, L668F                    ; 662F  205e         yes: blank
+	jr nz, .blank                   ; 662F  205e         yes: blank
 	call ISGRAPH                    ; 6631  cda666       vertical writing?
-L6634:
-	jp z, L659D                     ; 6634  ca9d65       no: PLOTFONT
+.plotfont_if_z:
+	jp z, .plotfont                 ; 6634  ca9d65       no: PLOTFONT
 	ld hl, 0x4E8D                   ; 6637  218d4e       vertical '}' glyph
-L663A:
+.glyph_6_bytes:
 	ld b, 0x06                      ; 663A  0606         6 bytes
 	and a                           ; 663C  a7
 	ret                             ; 663D  c9
 
 ; '`': blank in the PC-1500 set, own glyph 4E93H in the PC-1600 set.
-L663E:
+.backquote:
 	call LCDWK1B2T                  ; 663E  cd9866       PC-1500 set?
-	jr nz, L668F                    ; 6641  204c         yes: blank
+	jr nz, .blank                   ; 6641  204c         yes: blank
 	call F187B0T                    ; 6643  cd9e66       PC-1600 set?
-	jr z, L6634                     ; 6646  28ec         no: PLOTFONT
+	jr z, .plotfont_if_z            ; 6646  28ec         no: PLOTFONT
 	ld b, 0x06                      ; 6648  0606
 	ld hl, 0x4E93                   ; 664A  21934e       the PC-1600 '`' glyph
 	and a                           ; 664D  a7
 	ret                             ; 664E  c9
 
 ; '~': PC-1500 set EBH, else PLOTFONT.
-L664F:
+.tilde:
 	call LCDWK1B2T                  ; 664F  cd9866       PC-1500 set?
-	jr z, L65DB                     ; 6652  2887
+	jr z, .to_plotfont              ; 6652  2887
 	ld a, 0xEB                      ; 6654  3eeb         EBH
-	jr L6611                        ; 6656  18b9
+	jr .to_kana_table_3             ; 6656  18b9
 
 ; 7FH: blank in the PC-1500 set, else the glyph of code DBH (80H-FFH path).
-L6658:
+.code_7f:
 	call LCDWK1B2T                  ; 6658  cd9866       PC-1500 set?
-	jr nz, L668F                    ; 665B  2032
+	jr nz, .blank                   ; 665B  2032
 	ld a, 0xDB                      ; 665D  3edb         as code DBH
-	jp L64ED                        ; 665F  c3ed64
+	jp .upper_half                  ; 665F  c3ed64
 
 ; A0H: E6H in the PC-1500 set, else its kana entry.
-L6662:
+.code_a0:
 	call LCDWK1B2T                  ; 6662  cd9866       PC-1500 set?
-	jr z, L6611                     ; 6665  28aa         no: kana A0H
+	jr z, .to_kana_table_3          ; 6665  28aa         no: kana A0H
 	ld a, 0xE6                      ; 6667  3ee6         E6H
-	jr L6611                        ; 6669  18a6
+	jr .to_kana_table_3             ; 6669  18a6
 
 ; E6H: blank in the PC-1500 set, else its kana entry.
-L666B:
+.code_e6:
 	call LCDWK1B2T                  ; 666B  cd9866       PC-1500 set?
-	jr nz, L668F                    ; 666E  201f         yes: blank
-	jr L6611                        ; 6670  189f
+	jr nz, .blank                   ; 666E  201f         yes: blank
+	jr .to_kana_table_3             ; 6670  189f
 
 ; ',' / '.' in vertical writing: own glyphs 4E74H (6) / 4E7AH (5 bytes).
-L6672:
+.comma:
 	call ISGRAPH                    ; 6672  cda666       vertical writing?
-	jr z, L6634                     ; 6675  28bd
+	jr z, .plotfont_if_z            ; 6675  28bd
 	ld b, 0x06                      ; 6677  0606
 	ld hl, 0x4E74                   ; 6679  21744e       vertical ','
 	and a                           ; 667C  a7
 	ret                             ; 667D  c9
-L667E:
+.period:
 	call ISGRAPH                    ; 667E  cda666
-	jr z, L6634                     ; 6681  28b1
+	jr z, .plotfont_if_z            ; 6681  28b1
 	ld b, 0x05                      ; 6683  0605
 	ld hl, 0x4E7A                   ; 6685  217a4e       vertical '.'
 	and a                           ; 6688  a7
 	ret                             ; 6689  c9
 
 ; Control codes: a blank in the PC-1500 set, else no glyph.
-L668A:
+.control_code:
 	call LCDWK1B2T                  ; 668A  cd9866       PC-1500 set?
-	jr z, L6696                     ; 668D  2807         no: CY
-L668F:
+	jr z, .no_glyph                 ; 668D  2807         no: CY
+.blank:
 	ld b, 0x01                      ; 668F  0601         the blank glyph: 1 byte
 	ld hl, PLOTGLYPHS               ; 6691  21f142
 	and a                           ; 6694  a7
 	ret                             ; 6695  c9
-L6696:
+.no_glyph:
 	scf                             ; 6696  37           CY: no glyph
 	ret                             ; 6697  c9
 
@@ -5841,14 +5912,15 @@ PTEXT:
 	call PMODEUPD                   ; 66C0  cd1667       line pitch, advance, margins
 	ld a, (0xF9EF)                  ; 66C3  3aeff9
 	res 3, a                        ; 66C6  cb9f         BREAK allowed again
-L66C8:
+.ret_nc:
 	and a                           ; 66C8  a7           NC
-	jr L66DA                        ; 66C9  180f
+	jr PGRAPHSET.vertical_off       ; 66C9  180f
 
 
 
 ;------------------------------------------------------------------------------
-; 66CBH - Leave graphics mode: check the printer, reset the work area, check the margin
+; 66CBH - Leave graphics mode and reset the work area
+; Checks the printer, resets the work area, checks the margin.
 ; F9EFH b0 (graphics) and b2 (vertical writing) := 0. *** Old title "select
 ; graphics mode" is the opposite of what the code does.
 ;
@@ -5863,7 +5935,7 @@ PGRAPHSET:
 	call MARGINCHK                  ; 66D2  cd356b       line width from the margins (CY ignored)
 	ld a, (0xF9EF)                  ; 66D5  3aeff9
 	res 0, a                        ; 66D8  cb87         graphics mode off
-L66DA:
+.vertical_off:
 	res 2, a                        ; 66DA  cb97         vertical writing off
 	ld (0xF9EF), a                  ; 66DC  32eff9
 	and a                           ; 66DF  a7           NC
@@ -5885,7 +5957,7 @@ PGRAPH:
 	call PWKINIT                    ; 66E5  cde956       origin at the current position
 	ld a, (0xF9EF)                  ; 66E8  3aeff9
 	set 0, a                        ; 66EB  cbc7         graphics mode on
-	jr L66C8                        ; 66ED  18d9         store, NC
+	jr PTEXT.ret_nc                 ; 66ED  18d9         store, NC
 
 
 
@@ -5901,9 +5973,9 @@ PCSIZE:
 	call PREADY                     ; 66EF  cd3967       printer ready?
 	ret c                           ; 66F2  d8
 	cp 0x00                         ; 66F3  fe00         size 0?
-	jr z, L6735                     ; 66F5  283e         yes: error 19
+	jr z, ERR19                     ; 66F5  283e         yes: error 19
 	cp 0x0A                         ; 66F7  fe0a         above 9?
-	jr nc, L6735                    ; 66F9  303a         yes: error 19
+	jr nc, ERR19                    ; 66F9  303a         yes: error 19
 
 
 
@@ -5930,7 +6002,7 @@ PCSIZESET:
 	ld a, c                         ; 670D  79           old size back
 	ld (0xF9F5), a                  ; 670E  32f5f9
 	call PMODEUPD                   ; 6711  cd1667
-	jr L6735                        ; 6714  181f         error 19
+	jr ERR19                        ; 6714  181f         error 19
 
 
 
@@ -5955,7 +6027,7 @@ PMODEUPD:
 
 ;------------------------------------------------------------------------------
 ; 6727H - Printer IOCS 04H PCOLOR: set the pen colour 0..3
-; Turns the colour drum to colour A (L54E0, after COLORSEL).
+; Turns the colour drum to colour A (COLORSET, after COLORSEL).
 ;
 ;   Entry parameters: A = colour 0..3
 ; Modified registers: AF, BC, DE, HL
@@ -5964,20 +6036,42 @@ PMODEUPD:
 ;------------------------------------------------------------------------------
 PCOLOR:
 	cp 0x04                         ; 6727  fe04         colour above 3?
-	jr nc, L6735                    ; 6729  300a         yes: error 19
+	jr nc, ERR19                    ; 6729  300a         yes: error 19
 	ccf                             ; 672B  3f           *** CCF: no effect
 	call PREADY2                    ; 672C  cd4267       printer ready (no pen-change check)?
 	ret c                           ; 672F  d8
-L6730:
-	jp L54E0                        ; 6730  c3e054       turn the drum to colour A
 
-; Error exits: drop 2 / 1 / 0 stack words, A = 13H (error 19), CY.
+
+
+;------------------------------------------------------------------------------
+; 6730H - Turn the drum to colour A (jump to COLORSET)
+;------------------------------------------------------------------------------
+COLORSET_J:
+	jp COLORSET                     ; 6730  c3e054       turn the drum to colour A
+
+
+
+;------------------------------------------------------------------------------
+; 6733H - Error exits: drop 2 / 1 / 0 stack words, A = 13H (error 19), CY
 ; Shared with PPITCH, PWIDTH, MARGINCHK and the other range checks.
-L6733:
+;------------------------------------------------------------------------------
+ERR19_POP2:
 	pop de                          ; 6733  d1
-L6734:
+
+
+
+;------------------------------------------------------------------------------
+; 6734H - Error 19, one stack word dropped
+;------------------------------------------------------------------------------
+ERR19_POP1:
 	pop de                          ; 6734  d1
-L6735:
+
+
+
+;------------------------------------------------------------------------------
+; 6735H - Error 19: A = 13H, CY
+;------------------------------------------------------------------------------
+ERR19:
 	ld a, 0x13                      ; 6735  3e13         error 19
 	scf                             ; 6737  37
 	ret                             ; 6738  c9
@@ -5998,7 +6092,7 @@ PREADY:
 	ld hl, 0xF9EF                   ; 673A  21eff9
 	bit 6, (hl)                     ; 673D  cb76         pen-change position?
 	pop hl                          ; 673F  e1
-	jr nz, L6773                    ; 6740  2031         yes: error 78
+	jr nz, PREADY2.error_78         ; 6740  2031         yes: error 78
 
 
 
@@ -6022,17 +6116,17 @@ PREADY2:
 	ld c, a                         ; 674A  4f           keep the caller's A in C
 	push bc                         ; 674B  c5
 	bit 5, (hl)                     ; 674C  cb6e         fault latched (F9EFH b5)?
-	jr z, L6763                     ; 674E  2813         no
+	jr z, .check_hardware           ; 674E  2813         no
 	ld a, (CONTADR)                 ; 6750  3ab9f0
 	bit 3, a                        ; 6753  cb5f         battery still low (CONTADR b3)?
-	jr nz, L6771                    ; 6755  201a         yes: error 78
+	jr nz, .fault                   ; 6755  201a         yes: error 78
 	res 5, (hl)                     ; 6757  cbae         clear the fault
 	push hl                         ; 6759  e5
 	call PINIT                      ; 675A  cd3155       reinitialise ...
 	call HARESET                    ; 675D  cdbc55       ... and reset the hardware
 	pop hl                          ; 6760  e1
-	jr c, L6771                     ; 6761  380e         failed: error 78
-L6763:
+	jr c, .fault                    ; 6761  380e         failed: error 78
+.check_hardware:
 	bit 7, (hl)                     ; 6763  cb7e         hardware initialised (F9EFH b7)?
 	call z, HARESET                 ; 6765  ccbc55       no: HARESET
 	call PBATTCHK                   ; 6768  cd3d57       battery check
@@ -6042,10 +6136,10 @@ L6763:
 	ld a, c                         ; 676E  79           the caller's A back, NC
 	and a                           ; 676F  a7
 	ret                             ; 6770  c9
-L6771:
+.fault:
 	pop bc                          ; 6771  c1
 	pop hl                          ; 6772  e1
-L6773:
+.error_78:
 	ld a, 0x4E                      ; 6773  3e4e         error 78
 	scf                             ; 6775  37
 	ret                             ; 6776  c9
@@ -6067,7 +6161,7 @@ PPOWERON:
 	push af                         ; 6777  f5
 	in a, (0x80)                    ; 6778  db80
 	or 0x07                         ; 677A  f607         b0-2 := 1
-	jr L6783                        ; 677C  1805
+	jr PPOWERCHK.set_port           ; 677C  1805
 
 
 
@@ -6086,29 +6180,29 @@ PPOWERCHK:
 	push af                         ; 677E  f5
 	in a, (0x80)                    ; 677F  db80
 	and 0xF8                        ; 6781  e6f8         b0-2 := 0
-L6783:
+.set_port:
 	out (0x80), a                   ; 6783  d380
 	push hl                         ; 6785  e5
 	ld hl, 0xF9F8                   ; 6786  21f8f9       F9F8H b2: leave the mask alone?
 	bit 2, (hl)                     ; 6789  cb56
-	jr nz, L67AD                    ; 678B  2020
+	jr nz, .ret                     ; 678B  2020
 	bit 0, a                        ; 678D  cb47         b0 just set?
 	ld a, (0xF9F9)                  ; 678F  3af9f9       saved mask
-	jr z, L67A0                     ; 6792  280c
+	jr z, .save_mask                ; 6792  280c
 	cp 0x00                         ; 6794  fe00         none saved?
-	jr z, L67AD                     ; 6796  2815
+	jr z, .ret                      ; 6796  2815
 	out (P_ZMSK), a                 ; 6798  d335         restore the interrupt mask
 	xor a                           ; 679A  af
 	ld (0xF9F9), a                  ; 679B  32f9f9       saved mask used up
-	jr L67AD                        ; 679E  180d
-L67A0:
+	jr .ret                         ; 679E  180d
+.save_mask:
 	cp 0x00                         ; 67A0  fe00         already saved?
-	jr nz, L67AD                    ; 67A2  2009
+	jr nz, .ret                     ; 67A2  2009
 	in a, (P_ZMSK)                  ; 67A4  db35         save the interrupt mask ...
 	ld (0xF9F9), a                  ; 67A6  32f9f9
 	and 0x81                        ; 67A9  e681
 	out (P_ZMSK), a                 ; 67AB  d335         ... and keep only b0 / b7 enabled
-L67AD:
+.ret:
 	pop hl                          ; 67AD  e1
 	pop af                          ; 67AE  f1
 	ret                             ; 67AF  c9
@@ -6137,17 +6231,17 @@ PIOCS05:
 	ld c, a                         ; 67BD  4f
 	ld a, b                         ; 67BE  78
 	cp 0x01                         ; 67BF  fe01         kanji cell?
-	jr nz, L67D6                    ; 67C1  2013         no: normal
+	jr nz, .store_cell              ; 67C1  2013         no: normal
 	call F187B0T                    ; 67C3  cd9e66       PC-1600 character set?
-	jr nz, L67ED                    ; 67C6  2025         yes: error 1 (A is still 1)
+	jr nz, .ret_cy                  ; 67C6  2025         yes: error 1 (A is still 1)
 	push bc                         ; 67C8  c5
 	call HASKANJI4                  ; 67C9  cdd06f       JAPAN ROM present?
 	pop bc                          ; 67CC  c1
-	jr z, L67EB                     ; 67CD  281c         no: error 1
+	jr z, .error_1                  ; 67CD  281c         no: error 1
 	call LCDWK1B2T                  ; 67CF  cd9866       PC-1500 character set?
-	jr nz, L67EB                    ; 67D2  2017         yes: error 1
+	jr nz, .error_1                 ; 67D2  2017         yes: error 1
 	set 7, c                        ; 67D4  cbf9         kanji cell
-L67D6:
+.store_cell:
 	res 5, c                        ; 67D6  cba9         b5 / b4 := 0
 	res 4, c                        ; 67D8  cba1
 	ld a, c                         ; 67DA  79
@@ -6155,13 +6249,13 @@ L67D6:
 	call PMODEUPD                   ; 67DE  cd1667       advance, line pitch, margins
 	call PCRLF                      ; 67E1  cd4258       new line
 	pop bc                          ; 67E4  c1
-	jr c, L67E8                     ; 67E5  3801
+	jr c, .motors_off               ; 67E5  3801
 	and a                           ; 67E7  a7           NC
-L67E8:
+.motors_off:
 	jp ALLOFF                       ; 67E8  c3e056       motors off (AF kept)
-L67EB:
+.error_1:
 	ld a, 0x01                      ; 67EB  3e01         error 1
-L67ED:
+.ret_cy:
 	pop bc                          ; 67ED  c1
 	scf                             ; 67EE  37
 	ret                             ; 67EF  c9
@@ -6196,22 +6290,22 @@ PWIDTH:
 	cp 0x00                         ; 6804  fe00         width 0?
 	jp z, MARGINCHK                 ; 6806  ca356b       yes: as wide as fits (MARGINCHK)
 	cp 0x10                         ; 6809  fe10         below 16?
-	jp c, L6735                     ; 680B  da3567       yes: error 19
+	jp c, ERR19                     ; 680B  da3567       yes: error 19
 	push bc                         ; 680E  c5
 	call MARGINCHK                  ; 680F  cd356b       F185H := the most that fit (CY ignored ***?)
 	pop bc                          ; 6812  c1
 	ld a, (0xF185)                  ; 6813  3a85f1
 	cp b                            ; 6816  b8           more than that?
-	jr c, L684A                     ; 6817  3831         yes: keep the maximum, NC
+	jr c, .too_wide                 ; 6817  3831         yes: keep the maximum, NC
 	ccf                             ; 6819  3f           no effect: cp b below sets the flags again
 	ld a, b                         ; 681A  78
 	ld (0xF185), a                  ; 681B  3285f1       width F185H := n
 	ld a, (0xF9F7)                  ; 681E  3af7f9       zone F9F7H above n?
 	cp b                            ; 6821  b8
-	jr c, L6828                     ; 6822  3804
+	jr c, .set_max_x                ; 6822  3804
 	ld a, b                         ; 6824  78           yes: zone := n
 	ld (0xF9F7), a                  ; 6825  32f7f9
-L6828:
+.set_max_x:
 	and a                           ; 6828  a7
 	ld a, (0xF182)                  ; 6829  3a82f1       DE = 2 x F182H (steps per character)
 	ld e, a                         ; 682C  5f
@@ -6220,9 +6314,9 @@ L6828:
 	rl d                            ; 6831  cb12
 	ld hl, (0xF191)                 ; 6833  2a91f1       HL = left margin F191H
 	dec b                           ; 6836  05           n - 1 character steps
-L6837:
+.add_char_step:
 	add hl, de                      ; 6837  19
-	djnz L6837                      ; 6838  10fd
+	djnz .add_char_step             ; 6838  10fd
 	push hl                         ; 683A  e5
 	call CHARGEOMS                  ; 683B  cd776b       DE = cell width of the last character
 	pop hl                          ; 683E  e1
@@ -6232,7 +6326,7 @@ L6837:
 	ld a, (0xF185)                  ; 6845  3a85f1       B = width
 	ld b, a                         ; 6848  47
 	ret                             ; 6849  c9
-L684A:
+.too_wide:
 	ccf                             ; 684A  3f           NC: wider than fits, no error
 	ret                             ; 684B  c9
 
@@ -6255,41 +6349,41 @@ PPITCH:
 	push de                         ; 6851  d5
 	ld a, (hl)                      ; 6852  7e           pitch
 	cp 0x00                         ; 6853  fe00         0?
-	jr z, L6860                     ; 6855  2809         yes: the default
+	jr z, .default_pitch            ; 6855  2809         yes: the default
 	cp 0x04                         ; 6857  fe04         1..3?
-	jr c, L6872                     ; 6859  3817         yes: error 19
+	jr c, .test_range               ; 6859  3817         yes: error 19
 	ld (0xF182), a                  ; 685B  3282f1       pitch F182H := n
-	jr L686A                        ; 685E  180a
-L6860:
+	jr .line_height                 ; 685E  180a
+.default_pitch:
 	push hl                         ; 6860  e5
 	ld hl, 0xF187                   ; 6861  2187f1
 	res 2, (hl)                     ; 6864  cb96         F187H b2 := 0 (meaning ?)
 	call LINEHEIGHT                 ; 6866  cda368       default pitch F182H (despite the name)
 	pop hl                          ; 6869  e1
-L686A:
+.line_height:
 	inc hl                          ; 686A  23
 	ld a, (hl)                      ; 686B  7e           line height
 	cp 0x00                         ; 686C  fe00         0?
-	jr z, L687A                     ; 686E  280a         yes: the default
+	jr z, .default_height           ; 686E  280a         yes: the default
 	cp 0x04                         ; 6870  fe04         1..3?
-L6872:
-	jp c, L6733                     ; 6872  da3367       yes: error 19 (drops the 2 saved words)
+.test_range:
+	jp c, ERR19_POP2                ; 6872  da3367       yes: error 19 (drops the 2 saved words)
 	ld (0xF183), a                  ; 6875  3283f1       line height F183H := n
-	jr L6884                        ; 6878  180a
-L687A:
+	jr .check_width                 ; 6878  180a
+.default_height:
 	push hl                         ; 687A  e5
 	ld hl, 0xF187                   ; 687B  2187f1
 	res 3, (hl)                     ; 687E  cb9e         F187H b3 := 0 (meaning ?)
 	call CHARPITCH                  ; 6880  cdcb68       default line height F183H (despite the name)
 	pop hl                          ; 6883  e1
-L6884:
+.check_width:
 	call MARGINCHK                  ; 6884  cd356b       width from the new pitch
 	pop de                          ; 6887  d1
-	jr nc, L6894                    ; 6888  300a         fits: NC
+	jr nc, .ret                     ; 6888  300a         fits: NC
 	ld (0xF182), de                 ; 688A  ed5382f1     no: old pitch / line height back
 	call MARGINCHK                  ; 688E  cd356b       width again
-	jp L6734                        ; 6891  c33467       error 19
-L6894:
+	jp ERR19_POP1                   ; 6891  c33467       error 19
+.ret:
 	pop de                          ; 6894  d1
 	ret                             ; 6895  c9
 
@@ -6325,21 +6419,21 @@ SAMECOLOR:
 ;------------------------------------------------------------------------------
 LINEHEIGHT:
 	call SAMECOLOR                  ; 68A3  cd9668
-	jr z, L68B3                     ; 68A6  280b         parallel: 6 / 9
+	jr z, .parallel                 ; 68A6  280b         parallel: 6 / 9
 	ld a, (0xF9F5)                  ; 68A8  3af5f9
 	bit 7, a                        ; 68AB  cb7f         kanji cell?
-	jr nz, L68BE                    ; 68AD  200f         yes: 9
+	jr nz, .kanji_cell              ; 68AD  200f         yes: 9
 	ld b, 0x08                      ; 68AF  0608         crossed: 8
-	jr L68C0                        ; 68B1  180d
-L68B3:
+	jr .times_csize                 ; 68B1  180d
+.parallel:
 	ld a, (0xF9F5)                  ; 68B3  3af5f9
 	bit 7, a                        ; 68B6  cb7f         kanji cell?
-	jr nz, L68BE                    ; 68B8  2004
+	jr nz, .kanji_cell              ; 68B8  2004
 	ld b, 0x06                      ; 68BA  0606         6
-	jr L68C0                        ; 68BC  1802
-L68BE:
+	jr .times_csize                 ; 68BC  1802
+.kanji_cell:
 	ld b, 0x09                      ; 68BE  0609         9 (kanji cell)
-L68C0:
+.times_csize:
 	and 0x0F                        ; 68C0  e60f         x CSIZE (F9F5H low nibble)
 	call MULBC8                     ; 68C2  cdba63
 	ld a, l                         ; 68C5  7d
@@ -6359,12 +6453,12 @@ L68C0:
 CHARPITCH:
 	ld a, (0xF9F5)                  ; 68CB  3af5f9
 	bit 7, a                        ; 68CE  cb7f         kanji cell?
-	jr nz, L68D6                    ; 68D0  2004
+	jr nz, .kanji_cell              ; 68D0  2004
 	ld b, 0x0C                      ; 68D2  060c         no: 12
-	jr L68D8                        ; 68D4  1802
-L68D6:
+	jr .times_csize                 ; 68D4  1802
+.kanji_cell:
 	ld b, 0x18                      ; 68D6  0618         yes: 24
-L68D8:
+.times_csize:
 	and 0x0F                        ; 68D8  e60f         x CSIZE
 	call MULBC8                     ; 68DA  cdba63
 	ld a, l                         ; 68DD  7d
@@ -6389,7 +6483,7 @@ PPAPER:
 	ld hl, 0xF9EF                   ; 68E3  21eff9
 	res 1, (hl)                     ; 68E6  cb8e         cut sheet for now
 	cp 0x00                         ; 68E8  fe00         A = 0?
-	jr z, L6902                     ; 68EA  2816
+	jr z, .cut_sheet                ; 68EA  2816
 	set 1, (hl)                     ; 68EC  cbce         roll paper
 	ld hl, 0xF9E6                   ; 68EE  21e6f9       -Y limit F9E6H := 07CEH
 	ld a, 0xCE                      ; 68F1  3ece
@@ -6403,13 +6497,13 @@ PPAPER:
 	inc hl                          ; 68FC  23
 	ld a, 0x07                      ; 68FD  3e07
 	ld (hl), a                      ; 68FF  77
-	jr L690E                        ; 6900  180c
-L6902:
+	jr .set_origin                  ; 6900  180c
+.cut_sheet:
 	ld hl, 0x0A94                   ; 6902  21940a       -Y limit F9E6H := 0A94H
 	ld (0xF9E6), hl                 ; 6905  22e6f9
 	ld hl, 0x003C                   ; 6908  213c00       +Y limit F9E8H := 003CH
 	ld (0xF9E8), hl                 ; 690B  22e8f9
-L690E:
+.set_origin:
 	call ORGCLR                     ; 690E  cd1369       current position = paper origin
 	pop hl                          ; 6911  e1
 	ret                             ; 6912  c9
@@ -6451,63 +6545,63 @@ PSCRL:
 	ld d, (hl)                      ; 6925  56
 	inc hl                          ; 6926  23
 	call DEISZERO                   ; 6927  cd8c69       0?
-	jr z, L6975                     ; 692A  2849         yes: the default
+	jr z, .default_plus_y           ; 692A  2849         yes: the default
 	call CHK1D                      ; 692C  cd9169       below 30?
-	jr c, L695A                     ; 692F  3829         yes: error 19
+	jr c, .error_19                 ; 692F  3829         yes: error 19
 	ld a, d                         ; 6931  7a
 	cp 0x08                         ; 6932  fe08         2048 or more?
-	jr nc, L695A                    ; 6934  3024         yes: error 19
+	jr nc, .error_19                ; 6934  3024         yes: error 19
 	sla e                           ; 6936  cb23         units -> steps
 	rl d                            ; 6938  cb12
 	ld (0xF9E8), de                 ; 693A  ed53e8f9     +Y limit F9E8H
-L693E:
+.minus_y:
 	ld e, (hl)                      ; 693E  5e           DE = -Y extent
 	inc hl                          ; 693F  23
 	ld d, (hl)                      ; 6940  56
 	call DEISZERO                   ; 6941  cd8c69       0?
-	jr z, L695E                     ; 6944  2818         yes: the default
+	jr z, .default_minus_y          ; 6944  2818         yes: the default
 	call CHK1D                      ; 6946  cd9169       below 30?
-	jr c, L695A                     ; 6949  380f         yes: error 19
+	jr c, .error_19                 ; 6949  380f         yes: error 19
 	ld a, d                         ; 694B  7a
 	cp 0x08                         ; 694C  fe08         2048 or more?
-	jr nc, L695A                    ; 694E  300a         yes: error 19
+	jr nc, .error_19                ; 694E  300a         yes: error 19
 	sla e                           ; 6950  cb23
 	rl d                            ; 6952  cb12
 	ld (0xF9E6), de                 ; 6954  ed53e6f9     -Y limit F9E6H
 	pop bc                          ; 6958  c1
 	ret                             ; 6959  c9
-L695A:
+.error_19:
 	pop bc                          ; 695A  c1
-	jp L69E8                        ; 695B  c3e869       error 19
+	jp PIOCS_ERR19                  ; 695B  c3e869       error 19
 
 ; Defaults: roll paper 07CEH both ways, cut sheet 0A94H (-Y) / 003CH (+Y).
-L695E:
+.default_minus_y:
 	ld a, (0xF9EF)                  ; 695E  3aeff9
 	push hl                         ; 6961  e5
 	bit 1, a                        ; 6962  cb4f         roll paper (F9EFH b1)?
-	jp z, L696C                     ; 6964  ca6c69
+	jp z, .cut_minus_y              ; 6964  ca6c69
 	ld hl, 0x07CE                   ; 6967  21ce07       roll: 07CEH
-	jr L696F                        ; 696A  1803
-L696C:
+	jr .store_minus_y               ; 696A  1803
+.cut_minus_y:
 	ld hl, 0x0A94                   ; 696C  21940a       cut sheet: 0A94H
-L696F:
+.store_minus_y:
 	ld (0xF9E6), hl                 ; 696F  22e6f9       -Y limit F9E6H
 	pop hl                          ; 6972  e1
 	pop bc                          ; 6973  c1
 	ret                             ; 6974  c9
-L6975:
+.default_plus_y:
 	ld a, (0xF9EF)                  ; 6975  3aeff9
 	push hl                         ; 6978  e5
 	bit 1, a                        ; 6979  cb4f         roll paper?
-	jp z, L6983                     ; 697B  ca8369
+	jp z, .cut_plus_y               ; 697B  ca8369
 	ld hl, 0x07CE                   ; 697E  21ce07
-	jr L6986                        ; 6981  1803
-L6983:
+	jr .store_plus_y                ; 6981  1803
+.cut_plus_y:
 	ld hl, 0x003C                   ; 6983  213c00       cut sheet: 003CH
-L6986:
+.store_plus_y:
 	ld (0xF9E8), hl                 ; 6986  22e8f9       +Y limit F9E8H
 	pop hl                          ; 6989  e1
-	jr L693E                        ; 698A  18b2         on with the -Y extent
+	jr .minus_y                     ; 698A  18b2         on with the -Y extent
 
 
 
@@ -6557,30 +6651,30 @@ PEOL:
 	push hl                         ; 699B  e5
 	ld hl, 0xF187                   ; 699C  2187f1
 	cp 0x03                         ; 699F  fe03         read?
-	jr nc, L69B6                    ; 69A1  3013
+	jr nc, .read_setting            ; 69A1  3013
 	res 5, (hl)                     ; 69A3  cbae         CR only
 	res 6, (hl)                     ; 69A5  cbb6
 	cp 0x02                         ; 69A7  fe02         2?
-	jr z, L69B1                     ; 69A9  2806         yes: CR + LF
+	jr z, .lf_on                    ; 69A9  2806         yes: CR + LF
 	cp 0x01                         ; 69AB  fe01         1?
-	jr nz, L69B3                    ; 69AD  2004
+	jr nz, .done                    ; 69AD  2004
 	set 5, (hl)                     ; 69AF  cbee         LF only: no CR (b5) ...
-L69B1:
+.lf_on:
 	set 6, (hl)                     ; 69B1  cbf6         ... and LF (b6)
-L69B3:
+.done:
 	pop hl                          ; 69B3  e1
-	jr L69E6                        ; 69B4  1830         NC
-L69B6:
+	jr PIOCS_OK                     ; 69B4  1830         NC
+.read_setting:
 	xor a                           ; 69B6  af           A := 0 CR only
 	bit 5, (hl)                     ; 69B7  cb6e         no-CR bit?
-	jr z, L69BF                     ; 69B9  2804
+	jr z, .test_lf                  ; 69B9  2804
 	ld a, 0x01                      ; 69BB  3e01         A := 1 LF only
-	jr L69B3                        ; 69BD  18f4
-L69BF:
+	jr .done                        ; 69BD  18f4
+.test_lf:
 	bit 6, (hl)                     ; 69BF  cb76         LF bit?
-	jr z, L69B3                     ; 69C1  28f0
+	jr z, .done                     ; 69C1  28f0
 	ld a, 0x02                      ; 69C3  3e02         A := 2 CR + LF
-	jr L69B3                        ; 69C5  18ec
+	jr .done                        ; 69C5  18ec
 
 
 
@@ -6596,28 +6690,39 @@ L69BF:
 PZONE:
 	ld b, 0x14                      ; 69C7  0614         default 20
 	cp 0x00                         ; 69C9  fe00         0?
-	jr z, L69D6                     ; 69CB  2809
+	jr z, .limit_to_width           ; 69CB  2809
 	cp 0x08                         ; 69CD  fe08         below 8?
-	jr c, L69E8                     ; 69CF  3817         yes: error 19
+	jr c, PIOCS_ERR19               ; 69CF  3817         yes: error 19
 	cp 0x51                         ; 69D1  fe51         above 80?
-	jr nc, L69E8                    ; 69D3  3013         yes: error 19
+	jr nc, PIOCS_ERR19              ; 69D3  3013         yes: error 19
 	ld b, a                         ; 69D5  47
-L69D6:
+.limit_to_width:
 	ld a, (0xF185)                  ; 69D6  3a85f1       wider than the line (F185H)?
 	cp b                            ; 69D9  b8
-	jr nc, L69DD                    ; 69DA  3001
+	jr nc, .store_zone              ; 69DA  3001
 	ld b, a                         ; 69DC  47           yes: zone := width
-L69DD:
+.store_zone:
 	ld a, 0x01                      ; 69DD  3e01         zone position F194H := 1
 	ld (0xF194), a                  ; 69DF  3294f1
 	ld a, b                         ; 69E2  78
 	ld (0xF9F7), a                  ; 69E3  32f7f9       zone F9F7H
 
-; Common exits: NC, or A = 13H (error 19) with CY.
-L69E6:
+
+
+;------------------------------------------------------------------------------
+; 69E6H - Common exit of the printer IOCS setters: NC
+; PIOCS_ERR19 below is the error exit: A = 13H (error 19) with CY.
+;------------------------------------------------------------------------------
+PIOCS_OK:
 	and a                           ; 69E6  a7
 	ret                             ; 69E7  c9
-L69E8:
+
+
+
+;------------------------------------------------------------------------------
+; 69E8H - Common exit of the printer IOCS setters: error 19 (A = 13H, CY)
+;------------------------------------------------------------------------------
+PIOCS_ERR19:
 	ld a, 0x13                      ; 69E8  3e13         error 19
 	scf                             ; 69EA  37
 	ret                             ; 69EB  c9
@@ -6651,7 +6756,7 @@ PPENUP:
 PENDOWNCMD:
 	ld a, (0xF9EE)                  ; 69F6  3aeef9
 	set 0, a                        ; 69F9  cbc7         pen down wanted
-	jr L6A02                        ; 69FB  1805
+	jr PENCMD_MOVE                  ; 69FB  1805
 
 
 
@@ -6662,7 +6767,13 @@ PENDOWNCMD:
 PENUPCMD:
 	ld a, (0xF9EE)                  ; 69FD  3aeef9
 	res 0, a                        ; 6A00  cb87         pen up wanted
-L6A02:
+
+
+
+;------------------------------------------------------------------------------
+; 6A02H - Stores the wanted pen state (F9EEH := A) and moves the pen
+;------------------------------------------------------------------------------
+PENCMD_MOVE:
 	ld (0xF9EE), a                  ; 6A02  32eef9
 	call PENDOWN                    ; 6A05  cd2c54       move the pen
 	ret c                           ; 6A08  d8           never taken: PENDOWN always NC
@@ -6681,7 +6792,7 @@ L6A02:
 ;------------------------------------------------------------------------------
 PROTATE:
 	cp 0x04                         ; 6A0C  fe04         above 3?
-	jr nc, L69E8                    ; 6A0E  30d8         yes: error 19
+	jr nc, PIOCS_ERR19              ; 6A0E  30d8         yes: error 19
 	call PREADY                     ; 6A10  cd3967       printer ready?
 	ret c                           ; 6A13  d8
 	push bc                         ; 6A14  c5
@@ -6710,7 +6821,7 @@ PLTYPE:
 	call NEEDGRAPH                  ; 6A22  cd396a       graphics mode?
 	ret c                           ; 6A25  d8
 	cp 0x0A                         ; 6A26  fe0a         above 9?
-	jp nc, L69E8                    ; 6A28  d2e869       yes: error 19
+	jp nc, PIOCS_ERR19              ; 6A28  d2e869       yes: error 19
 	push hl                         ; 6A2B  e5
 	push af                         ; 6A2C  f5
 	ld hl, 0xF9F6                   ; 6A2D  21f6f9
@@ -6718,7 +6829,7 @@ PLTYPE:
 	pop af                          ; 6A32  f1
 	rld                             ; 6A33  ed6f         F9F6H = high : n
 	pop hl                          ; 6A35  e1
-	jp L69E6                        ; 6A36  c3e669       NC
+	jp PIOCS_OK                     ; 6A36  c3e669       NC
 
 
 
@@ -6782,7 +6893,7 @@ PAMVDN:
 	ld a, (0xF9EE)                  ; 6A5A  3aeef9
 	set 0, a                        ; 6A5D  cbc7         pen down wanted
 	ld (0xF9EE), a                  ; 6A5F  32eef9
-	jr L6A68                        ; 6A62  1804
+	jr PAMV_LINES                   ; 6A62  1804
 
 
 
@@ -6794,9 +6905,14 @@ PAMVUP:
 	call RELMOVE                    ; 6A64  cd746a       move to the first point, B - 1 left
 	ret c                           ; 6A67  d8
 
-; One line per remaining point. *** B = 0 on entry becomes 255 in RELMOVE:
-; 255 more lines from whatever follows the list.
-L6A68:
+
+
+;------------------------------------------------------------------------------
+; 6A68H - Draws or moves one line per remaining point of the list
+; *** B = 0 on entry becomes 255 in RELMOVE: 255 more lines from whatever
+; follows the list.
+;------------------------------------------------------------------------------
+PAMV_LINES:
 	xor a                           ; 6A68  af
 	cp b                            ; 6A69  b8           all points done?
 	ret z                           ; 6A6A  c8
@@ -6804,7 +6920,7 @@ L6A68:
 	call GETXY2                     ; 6A6C  cd215a       line from this point to the next
 	pop bc                          ; 6A6F  c1
 	ret c                           ; 6A70  d8
-	djnz L6A68                      ; 6A71  10f5         HL -> next point
+	djnz PAMV_LINES                 ; 6A71  10f5         HL -> next point
 	ret                             ; 6A73  c9
 
 
@@ -6858,7 +6974,7 @@ PRMVUP:
 	ret c                           ; 6A92  d8
 	ld a, (0xF9EE)                  ; 6A93  3aeef9
 	res 0, a                        ; 6A96  cb87         pen up wanted
-	jr L6AA3                        ; 6A98  1809
+	jr PRMV_LINES                   ; 6A98  1809
 
 
 
@@ -6875,9 +6991,15 @@ PRMVDN:
 	ret c                           ; 6A9D  d8
 	ld a, (0xF9EE)                  ; 6A9E  3aeef9
 	set 0, a                        ; 6AA1  cbc7         pen down wanted
-L6AA3:
+
+
+
+;------------------------------------------------------------------------------
+; 6AA3H - Stores the pen state (F9EEH := A), then one line per offset pair
+;------------------------------------------------------------------------------
+PRMV_LINES:
 	ld (0xF9EE), a                  ; 6AA3  32eef9
-L6AA6:
+.next_offset:
 	push bc                         ; 6AA6  c5
 	ld a, (hl)                      ; 6AA7  7e           DE = dx
 	ld e, a                         ; 6AA8  5f
@@ -6894,7 +7016,7 @@ L6AA6:
 	call DRAWLINE                   ; 6AB3  cd475a       line by (dx, dy)
 	pop bc                          ; 6AB6  c1
 	ret c                           ; 6AB7  d8
-	djnz L6AA6                      ; 6AB8  10ec         next offset
+	djnz .next_offset               ; 6AB8  10ec         next offset
 	and a                           ; 6ABA  a7           all done: NC
 	ret                             ; 6ABB  c9
 
@@ -6913,7 +7035,7 @@ PDIRC:
 	call NEEDGRAPH                  ; 6ABC  cd396a       graphics mode?
 	ret c                           ; 6ABF  d8
 	cp 0x04                         ; 6AC0  fe04         above 3?
-	jp nc, L69E8                    ; 6AC2  d2e869       yes: error 19
+	jp nc, PIOCS_ERR19              ; 6AC2  d2e869       yes: error 19
 	ld b, a                         ; 6AC5  47
 	ld a, (0xF9F4)                  ; 6AC6  3af4f9       F9F4H low nibble := n
 	and 0xF0                        ; 6AC9  e6f0
@@ -6921,7 +7043,7 @@ PDIRC:
 	ld (0xF9F4), a                  ; 6ACC  32f4f9
 	call LINEHEIGHT                 ; 6ACF  cda368       pitch F182H (despite the name)
 	call CHARPITCH                  ; 6AD2  cdcb68       line height F183H (despite the name)
-	jp L69E6                        ; 6AD5  c3e669       NC
+	jp PIOCS_OK                     ; 6AD5  c3e669       NC
 
 
 
@@ -6968,10 +7090,10 @@ PLEFTM:
 	pop bc                          ; 6AF9  c1
 	ld a, (0xF185)                  ; 6AFA  3a85f1
 	sub 0x04                        ; 6AFD  d604         width - 4 ...
-	jr c, L6B02                     ; 6AFF  3801
+	jr c, .check_room               ; 6AFF  3801
 	sub b                           ; 6B01  90           ... - margin
-L6B02:
-	jp c, L6735                     ; 6B02  da3567       below 0: error 19
+.check_room:
+	jp c, ERR19                     ; 6B02  da3567       below 0: error 19
 	push bc                         ; 6B05  c5
 	call PCR                        ; 6B06  cd5758       pen to the far left
 	pop bc                          ; 6B09  c1
@@ -7029,25 +7151,25 @@ MARGINCHK:
 	sla e                           ; 6B4E  cb23
 	rl d                            ; 6B50  cb12
 	ld b, 0x00                      ; 6B52  0600
-L6B54:
+.count_chars:
 	inc b                           ; 6B54  04           count the characters
 	and a                           ; 6B55  a7
 	sbc hl, de                      ; 6B56  ed52
-	jr nc, L6B54                    ; 6B58  30fa
+	jr nc, .count_chars             ; 6B58  30fa
 	ld a, b                         ; 6B5A  78
 	cp 0x04                         ; 6B5B  fe04         fewer than 4?
-	jp c, L6735                     ; 6B5D  da3567       yes: error 19
+	jp c, ERR19                     ; 6B5D  da3567       yes: error 19
 	ld (0xF185), a                  ; 6B60  3285f1       width F185H
 	ld a, 0x01                      ; 6B63  3e01         zone position F194H := 1
 	ld (0xF194), a                  ; 6B65  3294f1
 	ld a, 0x14                      ; 6B68  3e14         zone F9F7H := 20 ...
 	ld (0xF9F7), a                  ; 6B6A  32f7f9
 	cp b                            ; 6B6D  b8           ... width 20 or less?
-	jr c, L6B75                     ; 6B6E  3805
+	jr c, .ret_nc                   ; 6B6E  3805
 	ld a, b                         ; 6B70  78
 	ld (0xF9F7), a                  ; 6B71  32f7f9       yes: zone := width, NC
 	ret                             ; 6B74  c9
-L6B75:
+.ret_nc:
 	ccf                             ; 6B75  3f           NC
 	ret                             ; 6B76  c9
 
@@ -7064,13 +7186,13 @@ L6B75:
 CHARGEOMS:
 	ld hl, 0xF9F5                   ; 6B77  21f5f9
 	bit 5, (hl)                     ; 6B7A  cb6e         b5 already set?
-	jr nz, L6B89                    ; 6B7C  200b
+	jr nz, .already_set             ; 6B7C  200b
 	set 5, (hl)                     ; 6B7E  cbee         no: set it for the call ...
 	call CHARGEOM                   ; 6B80  cd0858
 	ld hl, 0xF9F5                   ; 6B83  21f5f9
 	res 5, (hl)                     ; 6B86  cbae         ... and clear it again
 	ret                             ; 6B88  c9
-L6B89:
+.already_set:
 	jp CHARGEOM                     ; 6B89  c30858
 
 
@@ -7097,22 +7219,22 @@ PIOCS19:
 	pop de                          ; 6B9F  d1
 	and a                           ; 6BA0  a7
 	sbc hl, de                      ; 6BA1  ed52         - cell width
-	jr c, L6BBA                     ; 6BA3  3815         not even one: A = 0
+	jr c, .no_room                  ; 6BA3  3815         not even one: A = 0
 	ld a, (0xF182)                  ; 6BA5  3a82f1       DE = 2 x F182H (steps per character)
 	ld e, a                         ; 6BA8  5f
 	ld d, 0x00                      ; 6BA9  1600
 	sla e                           ; 6BAB  cb23
 	rl d                            ; 6BAD  cb12
 	ld b, 0x00                      ; 6BAF  0600
-L6BB1:
+.count_chars:
 	inc b                           ; 6BB1  04           count the characters
 	and a                           ; 6BB2  a7
 	sbc hl, de                      ; 6BB3  ed52
-	jr nc, L6BB1                    ; 6BB5  30fa
+	jr nc, .count_chars             ; 6BB5  30fa
 	ccf                             ; 6BB7  3f           NC
 	ld a, b                         ; 6BB8  78
 	ret                             ; 6BB9  c9
-L6BBA:
+.no_room:
 	xor a                           ; 6BBA  af           A = 0, NC
 	ret                             ; 6BBB  c9
 
@@ -7173,30 +7295,30 @@ PCUP:
 	pop bc                          ; 6BDA  c1
 	xor a                           ; 6BDB  af
 	cp h                            ; 6BDC  bc           none possible?
-	jr nz, L6BE2                    ; 6BDD  2003
+	jr nz, .limit_count             ; 6BDD  2003
 	cp l                            ; 6BDF  bd
-	jr z, L6C27                     ; 6BE0  2845         yes: B = n, NC
-L6BE2:
+	jr z, PCMOVE_NONE               ; 6BE0  2845         yes: B = n, NC
+.limit_count:
 	ld d, h                         ; 6BE2  54
 	ld e, l                         ; 6BE3  5d
 	ld h, b                         ; 6BE4  60
 	ld l, c                         ; 6BE5  69
 	scf                             ; 6BE6  37
 	sbc hl, de                      ; 6BE7  ed52         n - possible - 1
-	jr c, L6BEF                     ; 6BE9  3804         n fits?
+	jr c, .fits                     ; 6BE9  3804         n fits?
 	ld b, e                         ; 6BEB  43           no: B = possible, HL = n - possible
 	inc hl                          ; 6BEC  23
-	jr L6BF3                        ; 6BED  1804
-L6BEF:
+	jr .start                       ; 6BED  1804
+.fits:
 	ld b, c                         ; 6BEF  41           yes: B = n, HL = 0
 	ld hl, 0x0000                   ; 6BF0  210000
-L6BF3:
+.start:
 	push hl                         ; 6BF3  e5           lines left over, for the return
-L6BF4:
+.next_line:
 	push bc                         ; 6BF4  c5
 	ld a, (0xF183)                  ; 6BF5  3a83f1       F183H dots per line
 	ld b, a                         ; 6BF8  47
-L6BF9:
+.next_dot:
 	ld hl, 0x0001                   ; 6BF9  210100       one dot
 	nop                             ; 6BFC  00           *** three NOPs (patched out code?)
 	nop                             ; 6BFD  00
@@ -7208,31 +7330,54 @@ L6BF9:
 	ld a, 0x00                      ; 6C08  3e00         BREAK allowed
 	call PKANAMODE                  ; 6C0A  cd3b6f
 	pop af                          ; 6C0D  f1
-	jp c, L6C22                     ; 6C0E  da226c       error: B = left over, CY
+	jp c, PCMOVE_ERR                ; 6C0E  da226c       error: B = left over, CY
 	ld a, l                         ; 6C11  7d           L <> 0 only on a graphics clip: dead here ***
 	cp 0x00                         ; 6C12  fe00
-	jr nz, L6C1D                    ; 6C14  2007         yes: stop
-	djnz L6BF9                      ; 6C16  10e1         next dot of the line
+	jr nz, PCMOVE_CLIPPED           ; 6C14  2007         yes: stop
+	djnz .next_dot                  ; 6C16  10e1         next dot of the line
 	pop bc                          ; 6C18  c1
-	djnz L6BF4                      ; 6C19  10d9         next line
-	jr L6C1E                        ; 6C1B  1801
+	djnz .next_line                 ; 6C19  10d9         next line
+	jr PCMOVE_DONE                  ; 6C1B  1801
 
-; Common exits of PCUP..PCRIGHT: B := the count cut off by the limit (what was
+
+
+;------------------------------------------------------------------------------
+; 6C1DH - Common exit of PCUP..PCRIGHT out of the dot loop: NC
+; The common exits return B := the count cut off by the limit (what was
 ; pushed before the loop, not the steps missed on an error), NC / CY.
-L6C1D:
+;------------------------------------------------------------------------------
+PCMOVE_CLIPPED:
 	pop bc                          ; 6C1D  c1
-L6C1E:
+
+
+
+;------------------------------------------------------------------------------
+; 6C1EH - Common exit of PCUP..PCRIGHT when all steps are done: NC
+;------------------------------------------------------------------------------
+PCMOVE_DONE:
 	pop hl                          ; 6C1E  e1
 	ld b, l                         ; 6C1F  45           B = steps left over, NC
 	and a                           ; 6C20  a7
 	ret                             ; 6C21  c9
-L6C22:
+
+
+
+;------------------------------------------------------------------------------
+; 6C22H - Common error exit of PCUP..PCRIGHT: CY, A = error code
+;------------------------------------------------------------------------------
+PCMOVE_ERR:
 	pop bc                          ; 6C22  c1
 	pop hl                          ; 6C23  e1
 	ld b, l                         ; 6C24  45           B = steps left over, CY
 	scf                             ; 6C25  37
 	ret                             ; 6C26  c9
-L6C27:
+
+
+
+;------------------------------------------------------------------------------
+; 6C27H - Common exit of PCUP and PCDOWN when no line is possible: B = n, NC
+;------------------------------------------------------------------------------
+PCMOVE_NONE:
 	ld b, c                         ; 6C27  41           nothing possible: B = n, NC
 	and a                           ; 6C28  a7
 	ret                             ; 6C29  c9
@@ -7259,30 +7404,30 @@ PCDOWN:
 	pop bc                          ; 6C36  c1
 	xor a                           ; 6C37  af
 	cp h                            ; 6C38  bc           none possible?
-	jr nz, L6C3E                    ; 6C39  2003
+	jr nz, .limit_count             ; 6C39  2003
 	cp l                            ; 6C3B  bd
-	jr z, L6C27                     ; 6C3C  28e9         yes: B = n, NC
-L6C3E:
+	jr z, PCMOVE_NONE               ; 6C3C  28e9         yes: B = n, NC
+.limit_count:
 	ld d, h                         ; 6C3E  54
 	ld e, l                         ; 6C3F  5d
 	ld h, b                         ; 6C40  60
 	ld l, c                         ; 6C41  69
 	scf                             ; 6C42  37
 	sbc hl, de                      ; 6C43  ed52         n - possible - 1
-	jr c, L6C4B                     ; 6C45  3804         n fits?
+	jr c, .fits                     ; 6C45  3804         n fits?
 	ld b, e                         ; 6C47  43           no: B = possible, HL = n - possible
 	inc hl                          ; 6C48  23
-	jr L6C4F                        ; 6C49  1804
-L6C4B:
+	jr .start                       ; 6C49  1804
+.fits:
 	ld b, c                         ; 6C4B  41           yes: B = n, HL = 0
 	ld hl, 0x0000                   ; 6C4C  210000
-L6C4F:
+.start:
 	push hl                         ; 6C4F  e5
-L6C50:
+.next_line:
 	push bc                         ; 6C50  c5
 	ld a, (0xF183)                  ; 6C51  3a83f1       F183H dots per line
 	ld b, a                         ; 6C54  47
-L6C55:
+.next_dot:
 	ld hl, 0x0001                   ; 6C55  210100
 	ld a, 0x01                      ; 6C58  3e01         no BREAK
 	call PKANAMODE                  ; 6C5A  cd3b6f
@@ -7291,14 +7436,14 @@ L6C55:
 	xor a                           ; 6C61  af           BREAK allowed
 	call PKANAMODE                  ; 6C62  cd3b6f
 	pop af                          ; 6C65  f1
-	jp c, L6C22                     ; 6C66  da226c       error: B = left over, CY
+	jp c, PCMOVE_ERR                ; 6C66  da226c       error: B = left over, CY
 	ld a, l                         ; 6C69  7d           L <> 0 only on a graphics clip: dead here ***
 	cp 0x00                         ; 6C6A  fe00
-	jr nz, L6C1D                    ; 6C6C  20af
-	djnz L6C55                      ; 6C6E  10e5         next dot of the line
+	jr nz, PCMOVE_CLIPPED           ; 6C6C  20af
+	djnz .next_dot                  ; 6C6E  10e5         next dot of the line
 	pop bc                          ; 6C70  c1
-	djnz L6C50                      ; 6C71  10dd         next line
-	jr L6C1E                        ; 6C73  18a9
+	djnz .next_line                 ; 6C71  10dd         next line
+	jr PCMOVE_DONE                  ; 6C73  18a9
 
 
 
@@ -7323,21 +7468,21 @@ PCLEFT:
 	ld a, b                         ; 6C82  78
 	scf                             ; 6C83  37
 	sbc a, c                        ; 6C84  99           n - column - 1
-	jr c, L6C8E                     ; 6C85  3807         n fits?
+	jr c, .fits                     ; 6C85  3807         n fits?
 	ld h, 0x00                      ; 6C87  2600         no: B = column, HL = n - column
 	ld l, a                         ; 6C89  6f
 	inc hl                          ; 6C8A  23
 	ld b, c                         ; 6C8B  41
-	jr L6C91                        ; 6C8C  1803
-L6C8E:
+	jr .start                       ; 6C8C  1803
+.fits:
 	ld hl, 0x0000                   ; 6C8E  210000       yes: B = n, HL = 0
-L6C91:
+.start:
 	push hl                         ; 6C91  e5
-L6C92:
+.next_char:
 	push bc                         ; 6C92  c5
 	ld a, (0xF182)                  ; 6C93  3a82f1       F182H dots per character
 	ld b, a                         ; 6C96  47
-L6C97:
+.next_dot:
 	ld hl, 0x0001                   ; 6C97  210100
 	ld a, 0x01                      ; 6C9A  3e01         no BREAK
 	call PKANAMODE                  ; 6C9C  cd3b6f
@@ -7346,16 +7491,16 @@ L6C97:
 	xor a                           ; 6CA3  af           BREAK allowed
 	call PKANAMODE                  ; 6CA4  cd3b6f
 	pop af                          ; 6CA7  f1
-	jp c, L6C22                     ; 6CA8  da226c       error: B = left over, CY
+	jp c, PCMOVE_ERR                ; 6CA8  da226c       error: B = left over, CY
 	ld a, l                         ; 6CAB  7d           L <> 0 only on a graphics clip: dead here ***
 	cp 0x00                         ; 6CAC  fe00
-	jp nz, L6C1D                    ; 6CAE  c21d6c
-	djnz L6C97                      ; 6CB1  10e4         next dot
+	jp nz, PCMOVE_CLIPPED           ; 6CAE  c21d6c
+	djnz .next_dot                  ; 6CB1  10e4         next dot
 	pop bc                          ; 6CB3  c1
 	ld hl, 0xF186                   ; 6CB4  2186f1       column F186H - 1
 	dec (hl)                        ; 6CB7  35
-	djnz L6C92                      ; 6CB8  10d8         next character
-	jp L6C1E                        ; 6CBA  c31e6c
+	djnz .next_char                 ; 6CB8  10d8         next character
+	jp PCMOVE_DONE                  ; 6CBA  c31e6c
 
 
 
@@ -7382,21 +7527,21 @@ PCRIGHT:
 	ld a, b                         ; 6CCF  78
 	scf                             ; 6CD0  37
 	sbc a, c                        ; 6CD1  99           n - room - 1
-	jr c, L6CDB                     ; 6CD2  3807         n fits?
+	jr c, .fits                     ; 6CD2  3807         n fits?
 	ld h, 0x00                      ; 6CD4  2600         no: B = room, HL = n - room
 	ld l, a                         ; 6CD6  6f
 	inc hl                          ; 6CD7  23
 	ld b, c                         ; 6CD8  41
-	jr L6CDE                        ; 6CD9  1803
-L6CDB:
+	jr .start                       ; 6CD9  1803
+.fits:
 	ld hl, 0x0000                   ; 6CDB  210000       yes: B = n, HL = 0
-L6CDE:
+.start:
 	push hl                         ; 6CDE  e5
-L6CDF:
+.next_char:
 	push bc                         ; 6CDF  c5
 	ld a, (0xF182)                  ; 6CE0  3a82f1       F182H dots per character
 	ld b, a                         ; 6CE3  47
-L6CE4:
+.next_dot:
 	ld hl, 0x0001                   ; 6CE4  210100
 	ld a, 0x01                      ; 6CE7  3e01         no BREAK
 	call PKANAMODE                  ; 6CE9  cd3b6f
@@ -7405,16 +7550,16 @@ L6CE4:
 	xor a                           ; 6CF0  af           BREAK allowed
 	call PKANAMODE                  ; 6CF1  cd3b6f
 	pop af                          ; 6CF4  f1
-	jp c, L6C22                     ; 6CF5  da226c       error: B = left over, CY
+	jp c, PCMOVE_ERR                ; 6CF5  da226c       error: B = left over, CY
 	ld a, l                         ; 6CF8  7d           L <> 0 only on a graphics clip: dead here ***
 	cp 0x00                         ; 6CF9  fe00
-	jp nz, L6C1D                    ; 6CFB  c21d6c
-	djnz L6CE4                      ; 6CFE  10e4         next dot
+	jp nz, PCMOVE_CLIPPED           ; 6CFB  c21d6c
+	djnz .next_dot                  ; 6CFE  10e4         next dot
 	pop bc                          ; 6D00  c1
 	ld hl, 0xF186                   ; 6D01  2186f1       column F186H + 1
 	inc (hl)                        ; 6D04  34
-	djnz L6CDF                      ; 6D05  10d8         next character
-	jp L6C1E                        ; 6D07  c31e6c
+	djnz .next_char                 ; 6D05  10d8         next character
+	jp PCMOVE_DONE                  ; 6D07  c31e6c
 
 
 
@@ -7621,38 +7766,38 @@ NEGCOPY:
 ;------------------------------------------------------------------------------
 PTEST:
 	call PGRAPH                     ; 6DA4  cde166       graphics mode
-	jr c, L6DE3                     ; 6DA7  383a
+	jr c, .abort                    ; 6DA7  383a
 	ld hl, 0x0050                   ; 6DA9  215000       80 dots down
 	call PGDOWN                     ; 6DAC  cd3e59
-	jr c, L6DE3                     ; 6DAF  3832
+	jr c, .abort                    ; 6DAF  3832
 	ld bc, 0x0400                   ; 6DB1  010004       B = 4 colours, C = colour 0
-L6DB4:
+.next_colour:
 	ld a, c                         ; 6DB4  79
 	push bc                         ; 6DB5  c5
 	call PCOLOR                     ; 6DB6  cd2767       select colour C
-	jr c, L6DE2                     ; 6DB9  3827
+	jr c, .pop_abort                ; 6DB9  3827
 	call TESTBOX                    ; 6DBB  cde96d       its square
-	jr c, L6DE2                     ; 6DBE  3822
+	jr c, .pop_abort                ; 6DBE  3822
 	ld hl, 0x0028                   ; 6DC0  212800       40 dots right
 	call PGRIGHT                    ; 6DC3  cd9d59
-	jr c, L6DE2                     ; 6DC6  381a
+	jr c, .pop_abort                ; 6DC6  381a
 	pop bc                          ; 6DC8  c1
 	inc c                           ; 6DC9  0c           next colour
 	call PBREAKCHK                  ; 6DCA  cd8857       BREAK?
-	jr c, L6DE3                     ; 6DCD  3814
-	djnz L6DB4                      ; 6DCF  10e3
+	jr c, .abort                    ; 6DCD  3814
+	djnz .next_colour               ; 6DCF  10e3
 	xor a                           ; 6DD1  af           colour 0 again
 	call PCOLOR                     ; 6DD2  cd2767
-	jr c, L6DE3                     ; 6DD5  380c
+	jr c, .abort                    ; 6DD5  380c
 	ld hl, 0x0050                   ; 6DD7  215000       80 dots down
 	call PGDOWN                     ; 6DDA  cd3e59
-	jr c, L6DE3                     ; 6DDD  3804
+	jr c, .abort                    ; 6DDD  3804
 	jp PTEXT                        ; 6DDF  c3ad66       text mode, done
 
 ; Error or BREAK: text mode, the error is kept.
-L6DE2:
+.pop_abort:
 	pop bc                          ; 6DE2  c1
-L6DE3:
+.abort:
 	push af                         ; 6DE3  f5
 	call PTEXT                      ; 6DE4  cdad66       text mode, CY and A kept
 	pop af                          ; 6DE7  f1
@@ -7702,21 +7847,21 @@ PMYFD:
 	ret c                           ; 6E10  d8
 	ld a, (0xF9EF)                  ; 6E11  3aeff9
 	bit 1, a                        ; 6E14  cb4f         roll paper?
-	jr z, L6E1C                     ; 6E16  2804
+	jr z, .cut_sheet                ; 6E16  2804
 	ld hl, 0xFFFF                   ; 6E18  21ffff       yes: unlimited
 	ret                             ; 6E1B  c9
-L6E1C:
+.cut_sheet:
 	ld hl, (0xF188)                 ; 6E1C  2a88f1       DE = paper position F188H
 	ld d, h                         ; 6E1F  54
 	ld e, l                         ; 6E20  5d
 	ld hl, (0xF9E6)                 ; 6E21  2ae6f9       HL = -Y limit F9E6H
 	bit 7, d                        ; 6E24  cb7a         position negative?
-	jr z, L6E30                     ; 6E26  2808
+	jr z, .add_position             ; 6E26  2808
 	call NEGDE4                     ; 6E28  cd7962       yes: limit - |position|
 	and a                           ; 6E2B  a7
 	sbc hl, de                      ; 6E2C  ed52
 	jr TABPOS                       ; 6E2E  1801         negative: CY makes TABPOS return FFFFH ***
-L6E30:
+.add_position:
 	add hl, de                      ; 6E30  19           no: limit + position
 
 
@@ -7739,13 +7884,13 @@ TABPOS:
 	rl d                            ; 6E3A  cb12
 	pop af                          ; 6E3C  f1
 	ld bc, 0x0000                   ; 6E3D  010000       BC = count + 1
-L6E40:
-	jr c, L6E48                     ; 6E40  3806         negative now?
+.next_line:
+	jr c, .counted                  ; 6E40  3806         negative now?
 	inc bc                          ; 6E42  03
 	and a                           ; 6E43  a7
 	sbc hl, de                      ; 6E44  ed52         one line off the room
-	jr L6E40                        ; 6E46  18f8
-L6E48:
+	jr .next_line                   ; 6E46  18f8
+.counted:
 	ld h, b                         ; 6E48  60
 	ld l, c                         ; 6E49  69
 	dec hl                          ; 6E4A  2b           HL = whole lines
@@ -7771,23 +7916,23 @@ PPYFD:
 	ld e, l                         ; 6E55  5d
 	ld hl, (0xF9E8)                 ; 6E56  2ae8f9       HL = +Y limit F9E8H
 	bit 7, d                        ; 6E59  cb7a         position negative?
-	jr z, L6E63                     ; 6E5B  2806
+	jr z, .subtract                 ; 6E5B  2806
 	call NEGDE4                     ; 6E5D  cd7962       yes: limit + |position|
 	add hl, de                      ; 6E60  19
-	jr L6E66                        ; 6E61  1803
-L6E63:
+	jr .minus_char                  ; 6E61  1803
+.subtract:
 	and a                           ; 6E63  a7           no: limit - position
 	sbc hl, de                      ; 6E64  ed52
-L6E66:
+.minus_char:
 	push hl                         ; 6E66  e5
 	ld a, (0xF9F5)                  ; 6E67  3af5f9
 	bit 7, a                        ; 6E6A  cb7f         kanji cell?
-	jr nz, L6E72                    ; 6E6C  2004
+	jr nz, .kanji_cell              ; 6E6C  2004
 	ld b, 0x18                      ; 6E6E  0618         no: 24
-	jr L6E74                        ; 6E70  1802
-L6E72:
+	jr .times_csize                 ; 6E70  1802
+.kanji_cell:
 	ld b, 0x24                      ; 6E72  0624         yes: 36
-L6E74:
+.times_csize:
 	and 0x0F                        ; 6E74  e60f         x CSIZE: character height
 	call MULBC8                     ; 6E76  cdba63
 	ld d, h                         ; 6E79  54
@@ -7795,7 +7940,7 @@ L6E74:
 	pop hl                          ; 6E7B  e1
 	and a                           ; 6E7C  a7
 	sbc hl, de                      ; 6E7D  ed52         room - character height
-	jr c, L6E8D                     ; 6E7F  380c         negative: none
+	jr c, .no_room                  ; 6E7F  380c         negative: none
 	call TABPOS                     ; 6E81  cd316e       HL = whole lines
 	push hl                         ; 6E84  e5
 	ld de, 0x0000                   ; 6E85  110000       Z when 0, NC
@@ -7803,7 +7948,7 @@ L6E74:
 	sbc hl, de                      ; 6E89  ed52
 	pop hl                          ; 6E8B  e1
 	ret                             ; 6E8C  c9
-L6E8D:
+.no_room:
 	ld hl, 0x0000                   ; 6E8D  210000       none: HL = 0, NC
 	ccf                             ; 6E90  3f           NC (Z flag left from the SBC: NZ)
 	ret                             ; 6E91  c9
@@ -7843,7 +7988,7 @@ PTAB:
 	ld a, (0xF185)                  ; 6E9D  3a85f1       width F185H - 1
 	dec a                           ; 6EA0  3d
 	cp b                            ; 6EA1  b8           column beyond it?
-	jp c, L6735                     ; 6EA2  da3567       yes: error 19
+	jp c, ERR19                     ; 6EA2  da3567       yes: error 19
 	ld hl, (0xF191)                 ; 6EA5  2a91f1       left margin F191H in dots
 	sra h                           ; 6EA8  cb2c
 	rr l                            ; 6EAA  cb1d
@@ -7852,13 +7997,13 @@ PTAB:
 	ld d, 0x00                      ; 6EB0  1600
 	ld a, d                         ; 6EB2  7a           column 0?
 	cp b                            ; 6EB3  b8
-	jr z, L6EBB                     ; 6EB4  2805
+	jr z, .have_target              ; 6EB4  2805
 	push bc                         ; 6EB6  c5
-L6EB7:
+.add_pitch:
 	add hl, de                      ; 6EB7  19           + column x pitch
-	djnz L6EB7                      ; 6EB8  10fd
+	djnz .add_pitch                 ; 6EB8  10fd
 	pop bc                          ; 6EBA  c1
-L6EBB:
+.have_target:
 	ld d, h                         ; 6EBB  54           DE = target X in dots
 	ld e, l                         ; 6EBC  5d
 	ld hl, (0xF9E0)                 ; 6EBD  2ae0f9       pen X F9E0H in dots
@@ -7866,7 +8011,7 @@ L6EBB:
 	rr l                            ; 6EC2  cb1d
 	and a                           ; 6EC4  a7
 	sbc hl, de                      ; 6EC5  ed52         pen right of the target?
-	jr c, L6EDA                     ; 6EC7  3811         no: move right
+	jr c, .move_right               ; 6EC7  3811         no: move right
 	push bc                         ; 6EC9  c5
 	ld a, 0x01                      ; 6ECA  3e01         no BREAK
 	call PKANAMODE                  ; 6ECC  cd3b6f
@@ -7875,8 +8020,8 @@ L6EBB:
 	xor a                           ; 6ED3  af           BREAK allowed
 	call PKANAMODE                  ; 6ED4  cd3b6f
 	pop af                          ; 6ED7  f1
-	jr L6EF6                        ; 6ED8  181c
-L6EDA:
+	jr .moved                       ; 6ED8  181c
+.move_right:
 	ld h, d                         ; 6EDA  62           HL = target - pen X
 	ld l, e                         ; 6EDB  6b
 	ld de, (0xF9E0)                 ; 6EDC  ed5be0f9
@@ -7892,7 +8037,7 @@ L6EDA:
 	xor a                           ; 6EF1  af           BREAK allowed
 	call PKANAMODE                  ; 6EF2  cd3b6f
 	pop af                          ; 6EF5  f1
-L6EF6:
+.moved:
 	pop bc                          ; 6EF6  c1
 	ret c                           ; 6EF7  d8           error: CY
 	ld a, b                         ; 6EF8  78
@@ -7900,9 +8045,9 @@ L6EF6:
 	ld a, (0xF9F7)                  ; 6EFC  3af7f9       zone F9F7H
 	ld c, a                         ; 6EFF  4f
 	ld a, b                         ; 6F00  78
-L6F01:
+.mod_zone:
 	sub c                           ; 6F01  91           n mod zone
-	jr nc, L6F01                    ; 6F02  30fd
+	jr nc, .mod_zone                ; 6F02  30fd
 	add a, c                        ; 6F04  81
 	inc a                           ; 6F05  3c           + 1
 	ld (0xF194), a                  ; 6F06  3294f1       zone position F194H
@@ -7931,15 +8076,15 @@ PCHGPEN:
 	ld a, b                         ; 6F15  78
 	cp 0x00                         ; 6F16  fe00         0?
 	ld hl, 0xF9EF                   ; 6F18  21eff9
-	jr nz, L6F2B                    ; 6F1B  200e         no: back
+	jr nz, .move_back               ; 6F1B  200e         no: back
 	bit 6, (hl)                     ; 6F1D  cb76         already at the pen change?
-	jr nz, L6F38                    ; 6F1F  2017         yes: next colour
+	jr nz, .next_colour             ; 6F1F  2017         yes: next colour
 	call PMOVEMID                   ; 6F21  cd8c7e       carriage to the middle
 	ret c                           ; 6F24  d8
 	ld hl, 0xF9EF                   ; 6F25  21eff9
 	set 6, (hl)                     ; 6F28  cbf6         pen-change position
 	ret                             ; 6F2A  c9
-L6F2B:
+.move_back:
 	bit 6, (hl)                     ; 6F2B  cb76         at the pen change?
 	ret z                           ; 6F2D  c8           no: nothing
 	call PMOVEX                     ; 6F2E  cd877e       carriage back to X = F191H
@@ -7947,7 +8092,7 @@ L6F2B:
 	ld hl, 0xF9EF                   ; 6F32  21eff9
 	res 6, (hl)                     ; 6F35  cbb6         pen-change position left
 	ret                             ; 6F37  c9
-L6F38:
+.next_colour:
 	jp NEXTCOLOR                    ; 6F38  c3037f       turn the drum one colour on
 
 
@@ -7963,12 +8108,12 @@ L6F38:
 PKANAMODE:
 	cp 0x01                         ; 6F3B  fe01         forbid?
 	ld a, (0xF9EF)                  ; 6F3D  3aeff9
-	jr z, L6F46                     ; 6F40  2804
+	jr z, .forbid                   ; 6F40  2804
 	res 3, a                        ; 6F42  cb9f         no: BREAK allowed
-	jr L6F48                        ; 6F44  1802
-L6F46:
+	jr .store                       ; 6F44  1802
+.forbid:
 	set 3, a                        ; 6F46  cbdf         BREAK forbidden
-L6F48:
+.store:
 	ld (0xF9EF), a                  ; 6F48  32eff9
 	ret                             ; 6F4B  c9
 
@@ -7989,9 +8134,9 @@ POUTCHR:
 	ret c                           ; 6F4F  d8
 	ld hl, 0xF9F5                   ; 6F50  21f5f9
 	bit 7, (hl)                     ; 6F53  cb7e         kanji cell?
-	jr z, L6F75                     ; 6F55  281e         no: PLOTFONT
+	jr z, POUTFONT                  ; 6F55  281e         no: PLOTFONT
 	call HASKANJI4                  ; 6F57  cdd06f       JAPAN ROM?
-	jr z, L6F73                     ; 6F5A  2817         no: a space
+	jr z, POUTSPC                   ; 6F5A  2817         no: a space
 	call PLOTCHR                    ; 6F5C  cdf85c       JAPAN-ROM vector font
 	ret c                           ; 6F5F  d8
 	jp PBREAKCHK                    ; 6F60  c38857       BREAK?
@@ -8016,16 +8161,32 @@ POUT_I:
 	ld e, a                         ; 6F6B  5f           E = A
 	ret                             ; 6F6C  c9
 
-; PKOUT without kanji cell or JAPAN ROM: two spaces (a kanji is two wide).
-L6F6D:
+
+
+;------------------------------------------------------------------------------
+; 6F6DH - Prints two spaces in place of a kanji
+; PKOUT without kanji cell or JAPAN ROM: a kanji is two wide.
+;------------------------------------------------------------------------------
+POUT2SPC:
 	ld a, 0x20                      ; 6F6D  3e20         first space
 	call PLOTCHRG                   ; 6F6F  cd3c5d
 	ret c                           ; 6F72  d8
-L6F73:
+
+
+
+;------------------------------------------------------------------------------
+; 6F73H - Prints a space from PLOTFONT
+;------------------------------------------------------------------------------
+POUTSPC:
 	ld a, 0x20                      ; 6F73  3e20         (second) space
 
-; PLOTFONT character; port 31H is saved and restored around it.
-L6F75:
+
+
+;------------------------------------------------------------------------------
+; 6F75H - Prints the PLOTFONT character A, then tests BREAK
+; Port 31H is saved and restored around it.
+;------------------------------------------------------------------------------
+POUTFONT:
 	push af                         ; 6F75  f5
 	in a, (P_BANK)                  ; 6F76  db31         B = port 31H
 	ld b, a                         ; 6F78  47
@@ -8063,9 +8224,9 @@ POUTKANA:
 	bit 7, a                        ; 6F93  cb7f
 	ld a, b                         ; 6F95  78
 	pop bc                          ; 6F96  c1
-	jr z, L6F6D                     ; 6F97  28d4         no: two spaces
+	jr z, POUT2SPC                  ; 6F97  28d4         no: two spaces
 	call HASKANJI4                  ; 6F99  cdd06f       JAPAN ROM?
-	jr z, L6F6D                     ; 6F9C  28cf         no: two spaces
+	jr z, POUT2SPC                  ; 6F9C  28cf         no: two spaces
 	call PLOTKANJI                  ; 6F9E  cd8b5d       kanji DE from the JAPAN ROM
 	ret c                           ; 6FA1  d8
 	jp PBREAKCHK                    ; 6FA2  c38857       BREAK?
@@ -8073,7 +8234,7 @@ POUTKANA:
 
 
 ;------------------------------------------------------------------------------
-; 6FA5H - (4026H) PKOUT entry: keeps BC and HL, the result A also in E.
+; 6FA5H - (4026H) PKOUT entry: keeps BC and HL, the result A also in E
 ;
 ;   Entry parameters: DE = Shift-JIS code (the TRM says E ?)
 ; Modified registers: all but BC, HL; E = A
@@ -8108,17 +8269,17 @@ PCHEK_I:
 	ld c, a                         ; 6FB5  4f           C = F9EEH
 	xor a                           ; 6FB6  af
 	bit 5, b                        ; 6FB7  cb68         fault latched?
-	jr z, L6FBD                     ; 6FB9  2802
+	jr z, .test_pen_change          ; 6FB9  2802
 	set 0, a                        ; 6FBB  cbc7         b0
-L6FBD:
+.test_pen_change:
 	bit 6, b                        ; 6FBD  cb70         pen-change position?
-	jr z, L6FC3                     ; 6FBF  2802
+	jr z, .test_key_lock            ; 6FBF  2802
 	set 1, a                        ; 6FC1  cbcf         b1
-L6FC3:
+.test_key_lock:
 	bit 5, c                        ; 6FC3  cb69         key lock (F9EEH b5)?
-	jr z, L6FC9                     ; 6FC5  2802
+	jr z, .test_init                ; 6FC5  2802
 	set 2, a                        ; 6FC7  cbd7         b2
-L6FC9:
+.test_init:
 	bit 7, b                        ; 6FC9  cb78         hardware initialised?
 	ret nz                          ; 6FCB  c0           yes: NC
 	set 4, a                        ; 6FCC  cbe7         no: b4, NC
@@ -8139,13 +8300,18 @@ HASKANJI4:
 	pop hl                          ; 6FD6  e1
 	ret                             ; 6FD7  c9
 
+
+
+;------------------------------------------------------------------------------
+; 6FD8H - PLOTCHR with a JAPAN ROM: B4's own strokes or those of the ROM
 ; From PLOTCHR (JAPAN-ROM path when the ROM byte 8001H is 30H): code 0 returns
-; Z (nothing plotted); otherwise SPECCHAR, back into PLOTCHR at L5D1A.
-L6FD8:
+; Z (nothing plotted); otherwise SPECCHAR, back into PLOTCHR at PLOTCHR_SPEC.
+;------------------------------------------------------------------------------
+PLOTCHR_JAPAN:
 	and a                           ; 6FD8  a7           code 0?
 	ret z                           ; 6FD9  c8           yes: done
 	call SPECCHAR                   ; 6FDA  cdf35b       B4's own strokes for A?
-	jp L5D1A                        ; 6FDD  c31a5d       Z: plot them, NZ: from the ROM
+	jp PLOTCHR_SPEC                 ; 6FDD  c31a5d       Z: plot them, NZ: from the ROM
 
 
 
@@ -8199,11 +8365,16 @@ BCBINSXX:
 BCBINSHL:
 	jp BCBINS                       ; 6FF0  c34102       tail jump into the ROM
 
-; LLIST, continued from 798EH (DE = start address from FB66H, B = its block
-; from FB68H): read the first word of the area to list. A word 0000H marks
-; the end of a block (as in LINSRH2): the start moves to 8000H of block + 1
-; (FB66H / FB68H). Then back into LLIST at L7991 (clears the '*' flag F18EH b0).
-L6FF3:
+
+
+;------------------------------------------------------------------------------
+; 6FF3H - LLIST: reads the first word of the area to list
+; Continued from 798EH (DE = start address from FB66H, B = its block
+; from FB68H). A word 0000H marks the end of a block (as in LINSRH2): the
+; start moves to 8000H of block + 1 (FB66H / FB68H). Then back into LLIST
+; at K_LLIST4.parse_args (clears the '*' flag F18EH b0).
+;------------------------------------------------------------------------------
+LLIST_FIRST:
 	in a, (P_BANK)                  ; 6FF3  db31         keep the bank port
 	push af                         ; 6FF5  f5
 	ld h, d                         ; 6FF6  62           HL -> start of the area
@@ -8217,15 +8388,15 @@ L6FF3:
 	out (P_BANK), a                 ; 7000  d331         bank port back
 	ld a, d                         ; 7002  7a           word = 0?
 	or e                            ; 7003  b3
-	jr nz, L7011                    ; 7004  200b
+	jr nz, .back_to_llist           ; 7004  200b
 	ld a, b                         ; 7006  78           yes: FB68H := bank + 1
 	inc a                           ; 7007  3c
 	ld (0xFB68), a                  ; 7008  3268fb
 	ld hl, 0x8000                   ; 700B  210080       start := 8000H
 	ld (0xFB66), hl                 ; 700E  2266fb
-L7011:
+.back_to_llist:
 	ld hl, 0xF18E                   ; 7011  218ef1       F18EH b0 ('*' flag) is cleared there
-	jp L7991                        ; 7014  c39179       the text pointer is popped there
+	jp K_LLIST4.parse_args          ; 7014  c39179       the text pointer is popped there
 
 
 
@@ -8243,7 +8414,7 @@ LPCHR:
 	ld l, (hl)                      ; 701A  6e           -> L
 	push hl                         ; 701B  e5
 	call POUTCHR                    ; 701C  cd4c6f       print A
-	jr L7029                        ; 701F  1808
+	jr LPCHR_END                    ; 701F  1808
 
 
 
@@ -8257,7 +8428,13 @@ LPCHRK:
 	ld l, (hl)                      ; 7024  6e
 	push hl                         ; 7025  e5
 	call POUTKANA                   ; 7026  cd886f       print DE
-L7029:
+
+
+
+;------------------------------------------------------------------------------
+; 7029H - Common end of LPCHR and LPCHRK: restores the zone column F194H
+;------------------------------------------------------------------------------
+LPCHR_END:
 	pop hl                          ; 7029  e1           L = the saved column (both entries)
 	push af                         ; 702A  f5
 	ld a, l                         ; 702B  7d           F194H := saved column, flags kept
@@ -8270,7 +8447,7 @@ L7029:
 ;------------------------------------------------------------------------------
 ; 7031H - Evaluate an unsigned integer expression -> DE
 ; 0..65535 (BCDBIN of XX). Errors: 17 string, 19 out of range (these two
-; leave through the common error exit L70B6: motors off, PPOWERON).
+; leave through the common error exit STMT_ERR4: motors off, PPOWERON).
 ;
 ;   Entry parameters: HL -> expression
 ; Modified registers: AF, BC, DE = value, HL -> past the expression
@@ -8280,11 +8457,11 @@ GETNUM4:
 	call EXPRESS                    ; 7031  cd7402
 	ret c                           ; 7034  d8
 	call ISSTRING                   ; 7035  cd5d70       string?
-	jp nc, L70C6                    ; 7038  d2c670       yes: error 17
+	jp nc, STMT_ERR4_17             ; 7038  d2c670       yes: error 17
 	push hl                         ; 703B  e5
 	ld hl, XX                       ; 703C  2100fa       BCD in XX -> DE
 	call BCDBINHL                   ; 703F  cdea6f
-	jr L7059                        ; 7042  1815         CY: error 19
+	jr GETNUM_END                   ; 7042  1815         CY: error 19
 
 
 
@@ -8295,7 +8472,7 @@ GETNUM4:
 ;------------------------------------------------------------------------------
 GETNUMX:
 	call EXPREX                     ; 7044  cd7702
-	jr L704C                        ; 7047  1803
+	jr GETSNUM_XX                   ; 7047  1803
 
 
 
@@ -8309,16 +8486,28 @@ GETNUMX:
 ;------------------------------------------------------------------------------
 GETSNUM4:
 	call EXPRESS                    ; 7049  cd7402
-L704C:
+
+
+
+;------------------------------------------------------------------------------
+; 704CH - Converts the evaluated expression in XX to a signed integer DE
+;------------------------------------------------------------------------------
+GETSNUM_XX:
 	ret c                           ; 704C  d8
 	call ISSTRING                   ; 704D  cd5d70       string?
-	jr nc, L70C6                    ; 7050  3074         yes: error 17
+	jr nc, STMT_ERR4_17             ; 7050  3074         yes: error 17
 	push hl                         ; 7052  e5
 	ld hl, XX                       ; 7053  2100fa       BCD in XX -> signed DE
 	call BCBINSHL                   ; 7056  cdf06f
-L7059:
+
+
+
+;------------------------------------------------------------------------------
+; 7059H - Common end of GETNUM4 and GETSNUM4: CY = out of range, error 19
+;------------------------------------------------------------------------------
+GETNUM_END:
 	pop hl                          ; 7059  e1
-	jr c, L70CA                     ; 705A  386e         out of range: error 19
+	jr c, STMT_ERR4_19              ; 705A  386e         out of range: error 19
 	ret                             ; 705C  c9
 
 
@@ -8335,10 +8524,10 @@ ISSTRING:
 
 
 ;------------------------------------------------------------------------------
-; 7063H - Unread the last element, evaluate an expression, copy XX to (BC) (unreferenced)
-; *** The old title ("parse (x of a coordinate pair") does not match the
-; code: TOKCHK4 steps back over the element in B / DE, EXPRESS, then the
-; 8 bytes of XX go to (BC).
+; 7063H - Unread the last element, evaluate an expression, copy XX to (BC)
+; Unreferenced. *** The old title ("parse (x of a coordinate pair") does not
+; match the code: TOKCHK4 steps back over the element in B / DE, EXPRESS,
+; then the 8 bytes of XX go to (BC).
 ;------------------------------------------------------------------------------
 GETXYARG:
 	call TOKCHK4                    ; 7063  cdfa73       step back over the element just read
@@ -8372,7 +8561,7 @@ GETBYTE4:
 	ret c                           ; 707E  d8
 	xor a                           ; 707F  af           high byte 0?
 	cp d                            ; 7080  ba
-	jr nz, L70CA                    ; 7081  2047         no: error 19
+	jr nz, STMT_ERR4_19             ; 7081  2047         no: error 19
 	ld a, e                         ; 7083  7b           A := value, NC
 	ret                             ; 7084  c9
 
@@ -8393,66 +8582,127 @@ ISEOS:
 	push de                         ; 7088  d5
 	call EOSCHK                     ; 7089  cd6e02       a statement end?
 	pop de                          ; 708C  d1
-	jr z, L7091                     ; 708D  2802         yes: CY
+	jr z, .ret_cy                   ; 708D  2802         yes: CY
 	and a                           ; 708F  a7           no: NC
 	ret                             ; 7090  c9
-L7091:
+.ret_cy:
 	scf                             ; 7091  37
 	ret                             ; 7092  c9
 
-; Common exits of the keyword handlers:
-; L7093 the statement must end here (else error 1), no battery check;
-; L709A the same with the battery check (L70A4); L70AB PROCPTR := HL, motors
-; off, panel key interrupts back on (PPOWERON), NC.
-L7093:
-	call ISEOS                      ; 7093  cd8570       end of the statement?
-	jr nc, L70C2                    ; 7096  302a         no: error 1
-	jr L70AB                        ; 7098  1811
-L709A:
-	call ISEOS                      ; 709A  cd8570       end of the statement?
-	jr nc, L70C2                    ; 709D  3023         no: error 1
-	jr L70A4                        ; 709F  1803
 
-; BREAK (A = 0 at L70B6): skip the rest of the statement and end without
-; an error.
-L70A1:
+
+;------------------------------------------------------------------------------
+; 7093H - Common exit of the keyword handlers: the statement must end here
+; STMT_END4 the statement must end here (else error 1), no battery check;
+; STMT_END4_BAT the same with the battery check (STMT_OK4_BAT); STMT_OK4 PROCPTR := HL, motors
+; off, panel key interrupts back on (PPOWERON), NC.
+;------------------------------------------------------------------------------
+STMT_END4:
+	call ISEOS                      ; 7093  cd8570       end of the statement?
+	jr nc, STMT_ERR4_1              ; 7096  302a         no: error 1
+	jr STMT_OK4                     ; 7098  1811
+
+
+
+;------------------------------------------------------------------------------
+; 709AH - Common exit: the statement must end here, with battery check
+;------------------------------------------------------------------------------
+STMT_END4_BAT:
+	call ISEOS                      ; 709A  cd8570       end of the statement?
+	jr nc, STMT_ERR4_1              ; 709D  3023         no: error 1
+	jr STMT_OK4_BAT                 ; 709F  1803
+
+
+
+;------------------------------------------------------------------------------
+; 70A1H - BREAK: skips the rest of the statement and ends without an error
+; Reached with A = 0 at STMT_ERR4.
+;------------------------------------------------------------------------------
+STMT_BREAK4:
 	call DATSKP                     ; 70A1  cd6202       skip the rest (DATSKP)
-L70A4:
+
+
+
+;------------------------------------------------------------------------------
+; 70A4H - Common exit: statement done, with battery check (error 80)
+;------------------------------------------------------------------------------
+STMT_OK4_BAT:
 	push hl                         ; 70A4  e5
 	call PBATTCHK                   ; 70A5  cd3d57       battery low?
 	pop hl                          ; 70A8  e1
-	jr c, L70B6                     ; 70A9  380b         yes: error 80
-L70AB:
+	jr c, STMT_ERR4                 ; 70A9  380b         yes: error 80
+
+
+
+;------------------------------------------------------------------------------
+; 70ABH - Common exit: statement done, PROCPTR := HL, motors off, NC
+;------------------------------------------------------------------------------
+STMT_OK4:
 	ld (PROCPTR), hl                ; 70AB  2200fe       PROCPTR := end of the statement
 	call ALLOFF                     ; 70AE  cde056       motors off
 	call PPOWERON                   ; 70B1  cd7767       panel key interrupts on (port 80H b0-2 := 1)
 	and a                           ; 70B4  a7
 	ret                             ; 70B5  c9
 
-; Error exit: A = error code. A = 0 (BREAK) is no error (L70A1); any other
-; code: motors off, PPOWERON, CY. L70C2 / L70C6 / L70CA / L70CE load the
+
+
+;------------------------------------------------------------------------------
+; 70B6H - Common error exit of the keyword handlers: A = error code
+; A = 0 (BREAK) is no error (STMT_BREAK4); any other
+; code: motors off, PPOWERON, CY. STMT_ERR4_1 / STMT_ERR4_17 / STMT_ERR4_19 / STMT_ERR4_74 load the
 ; errors 1 / 17 / 19 / 74.
-L70B6:
+;------------------------------------------------------------------------------
+STMT_ERR4:
 	cp 0x00                         ; 70B6  fe00         A = 0: BREAK?
-	jr z, L70A1                     ; 70B8  28e7         yes: skip the statement, no error
+	jr z, STMT_BREAK4               ; 70B8  28e7         yes: skip the statement, no error
 	call ALLOFF                     ; 70BA  cde056       motors off
 	call PPOWERON                   ; 70BD  cd7767       panel key interrupts on (port 80H b0-2 := 1)
 	scf                             ; 70C0  37           error: CY, A = code
 	ret                             ; 70C1  c9
-L70C2:
+
+
+
+;------------------------------------------------------------------------------
+; 70C2H - Error exit with error 1 (syntax)
+;------------------------------------------------------------------------------
+STMT_ERR4_1:
 	ld a, 0x01                      ; 70C2  3e01         error 1 (syntax)
-	jr L70D0                        ; 70C4  180a
-L70C6:
+	jr STMT_ERR4_CY                 ; 70C4  180a
+
+
+
+;------------------------------------------------------------------------------
+; 70C6H - Error exit with error 17 (string where a number is needed)
+;------------------------------------------------------------------------------
+STMT_ERR4_17:
 	ld a, 0x11                      ; 70C6  3e11         error 17 (string where a number is needed)
-	jr L70D0                        ; 70C8  1806
-L70CA:
+	jr STMT_ERR4_CY                 ; 70C8  1806
+
+
+
+;------------------------------------------------------------------------------
+; 70CAH - Error exit with error 19 (out of range)
+;------------------------------------------------------------------------------
+STMT_ERR4_19:
 	ld a, 0x13                      ; 70CA  3e13         error 19 (out of range)
-	jr L70D0                        ; 70CC  1802
-L70CE:
+	jr STMT_ERR4_CY                 ; 70CC  1802
+
+
+
+;------------------------------------------------------------------------------
+; 70CEH - Error exit with error 74 (more than 6 LLINE / RLINE points)
+;------------------------------------------------------------------------------
+STMT_ERR4_74:
 	ld a, 0x4A                      ; 70CE  3e4a         error 74 (more than 6 LLINE / RLINE points)
-L70D0:
+
+
+
+;------------------------------------------------------------------------------
+; 70D0H - Sets CY and leaves through the common error exit
+;------------------------------------------------------------------------------
+STMT_ERR4_CY:
 	scf                             ; 70D0  37
-	jr L70B6                        ; 70D1  18e3
+	jr STMT_ERR4                    ; 70D1  18e3
 
 
 
@@ -8463,10 +8713,10 @@ L70D0:
 ;------------------------------------------------------------------------------
 K_COLOR4:
 	call GETBYTE4                   ; 70D3  cd7b70       n
-	jr c, L70B6                     ; 70D6  38de
+	jr c, STMT_ERR4                 ; 70D6  38de
 	push hl                         ; 70D8  e5
 	call PCOLOR                     ; 70D9  cd2767       turn the colour drum to pen n
-	jr L7137                        ; 70DC  1859         end of the statement, battery check
+	jr POP_END4_BAT                 ; 70DC  1859         end of the statement, battery check
 
 
 
@@ -8481,50 +8731,50 @@ K_COLOR4:
 ;------------------------------------------------------------------------------
 K_ROTATE4:
 	call NEEDGRAPH                  ; 70DE  cd396a       graphics mode?
-	jr c, L70B6                     ; 70E1  38d3         no: error 73
+	jr c, STMT_ERR4                 ; 70E1  38d3         no: error 73
 	call GETBYTE4                   ; 70E3  cd7b70       n
-	jr c, L70B6                     ; 70E6  38ce
+	jr c, STMT_ERR4                 ; 70E6  38ce
 	ld c, a                         ; 70E8  4f           keep n in C
 	push bc                         ; 70E9  c5
 	push hl                         ; 70EA  e5
 	call PROTATE                    ; 70EB  cd0c6a       F9F4H high nibble := n (n > 3: error 19)
 	pop hl                          ; 70EE  e1
 	pop bc                          ; 70EF  c1
-	jr c, L70B6                     ; 70F0  38c4
+	jr c, STMT_ERR4                 ; 70F0  38c4
 	call ISEOS                      ; 70F2  cd8570       end of the statement?
-	jr nc, L7101                    ; 70F5  300a         no: ,m follows
+	jr nc, .direction_arg           ; 70F5  300a         no: ,m follows
 	push hl                         ; 70F7  e5
 	ld hl, 0xF9EF                   ; 70F8  21eff9       vertical writing (F9EFH b2)?
 	bit 2, (hl)                     ; 70FB  cb56
-	jr z, L711E                     ; 70FD  281f         no: direction := n
-	jr L7125                        ; 70FF  1824         yes: direction := n + 1
-L7101:
+	jr z, .horizontal               ; 70FD  281f         no: direction := n
+	jr .vertical                    ; 70FF  1824         yes: direction := n + 1
+.direction_arg:
 	call F187B0T                    ; 7101  cd9e66       PC-1600 character set (F187H b0)?
-	jr nz, L70C2                    ; 7104  20bc         yes: no ,m: error 1
+	jr nz, STMT_ERR4_1              ; 7104  20bc         yes: no ,m: error 1
 	call ISCOMMA                    ; 7106  cddd75
-	jr nc, L70C2                    ; 7109  30b7         no: error 1
+	jr nc, STMT_ERR4_1              ; 7109  30b7         no: error 1
 	call GETBYTE4                   ; 710B  cd7b70       m
-	jr c, L70B6                     ; 710E  38a6
+	jr c, STMT_ERR4                 ; 710E  38a6
 	cp 0x02                         ; 7110  fe02         m > 1?
-	jr nc, L70CA                    ; 7112  30b6         yes: error 19
+	jr nc, STMT_ERR4_19             ; 7112  30b6         yes: error 19
 	push hl                         ; 7114  e5
 	ld hl, 0xF9EF                   ; 7115  21eff9
 	set 2, (hl)                     ; 7118  cbd6         vertical writing on
 	cp 0x01                         ; 711A  fe01         m = 1?
-	jr z, L7125                     ; 711C  2807         yes: vertical
-L711E:
+	jr z, .vertical                 ; 711C  2807         yes: vertical
+.horizontal:
 	res 2, (hl)                     ; 711E  cb96         m = 0: vertical writing off
 	call COLORNOW                   ; 7120  cd6864       ROTATE direction -> A
-	jr L712E                        ; 7123  1809
-L7125:
+	jr .set_direction               ; 7123  1809
+.vertical:
 	call COLORNOW                   ; 7125  cd6864       ROTATE direction + 1 ...
 	inc a                           ; 7128  3c
 	cp 0x04                         ; 7129  fe04         ... modulo 4
-	jr nz, L712E                    ; 712B  2001
+	jr nz, .set_direction           ; 712B  2001
 	xor a                           ; 712D  af
-L712E:
+.set_direction:
 	call PDIRC                      ; 712E  cdbc6a       character direction (F9F4H low nibble)
-	jr L7178                        ; 7131  1845
+	jr POP_END4                     ; 7131  1845
 
 
 
@@ -8536,12 +8786,16 @@ K_TEXT4:
 	push hl                         ; 7133  e5
 	call PTEXT                      ; 7134  cdad66       leave graphics mode, pen to the left end
 
-; Common tail: pop the text pointer, CY -> error exit, else the statement
-; must end (battery check).
-L7137:
+
+
+;------------------------------------------------------------------------------
+; 7137H - Common tail: pops the text pointer, then error or statement end
+; CY -> error exit, else the statement must end (battery check).
+;------------------------------------------------------------------------------
+POP_END4_BAT:
 	pop hl                          ; 7137  e1
-	jp c, L70B6                     ; 7138  dab670
-	jp L709A                        ; 713B  c39a70       end of the statement, battery check
+	jp c, STMT_ERR4                 ; 7138  dab670
+	jp STMT_END4_BAT                ; 713B  c39a70       end of the statement, battery check
 
 
 
@@ -8552,7 +8806,7 @@ L7137:
 K_GRAPH4:
 	push hl                         ; 713E  e5
 	call PGRAPH                     ; 713F  cde166       text mode first, then F9EFH b0 := 1
-	jr L7137                        ; 7142  18f3
+	jr POP_END4_BAT                 ; 7142  18f3
 
 
 
@@ -8563,7 +8817,7 @@ K_GRAPH4:
 K_TEST4:
 	push hl                         ; 7144  e5
 	call PTEST                      ; 7145  cda46d       test pattern
-	jr L7137                        ; 7148  18ed
+	jr POP_END4_BAT                 ; 7148  18ed
 
 
 
@@ -8575,7 +8829,7 @@ K_TEST4:
 K_SORGN4:
 	push hl                         ; 714A  e5
 	call PSORGN                     ; 714B  cd466a       origin := pen position
-	jr L7178                        ; 714E  1828
+	jr POP_END4                     ; 714E  1828
 
 
 
@@ -8591,27 +8845,33 @@ K_PZONE4:
 	ld e, l                         ; 7151  5d
 	push de                         ; 7152  d5
 	call GETDEVSTR                  ; 7153  cd7f71       device string
-	jr c, L71B3                     ; 7156  385b         bad expression: error 102
-	jr nz, L71B3                    ; 7158  2059         not "LPT1:": error 102
+	jr c, STMT_ERR4_102             ; 7156  385b         bad expression: error 102
+	jr nz, STMT_ERR4_102            ; 7158  2059         not "LPT1:": error 102
 	pop de                          ; 715A  d1           drop the saved pointer
 	call ISEOS                      ; 715B  cd8570       end of the statement?
-	jr nc, L7163                    ; 715E  3003         no: ,n follows
+	jr nc, .zone_arg                ; 715E  3003         no: ,n follows
 	xor a                           ; 7160  af           A = 0: default zone (20)
-	jr L7174                        ; 7161  1811
-L7163:
+	jr .set_zone                    ; 7161  1811
+.zone_arg:
 	call ISCOMMA                    ; 7163  cddd75
-	jp nc, L70C2                    ; 7166  d2c270       no: error 1
+	jp nc, STMT_ERR4_1              ; 7166  d2c270       no: error 1
 	call GETBYTE4                   ; 7169  cd7b70       n
-	jp c, L70B6                     ; 716C  dab670
+	jp c, STMT_ERR4                 ; 716C  dab670
 	cp 0x08                         ; 716F  fe08         n < 8?
-	jp c, L70CA                     ; 7171  daca70       yes: error 19
-L7174:
+	jp c, STMT_ERR4_19              ; 7171  daca70       yes: error 19
+.set_zone:
 	push hl                         ; 7174  e5
 	call PZONE                      ; 7175  cdc769       zone length (n > 80: error 19)
-L7178:
+
+
+
+;------------------------------------------------------------------------------
+; 7178H - Common tail: pops the text pointer, then error or end, no battery check
+;------------------------------------------------------------------------------
+POP_END4:
 	pop hl                          ; 7178  e1           shared tail: pop the text pointer
-	jp c, L70B6                     ; 7179  dab670
-	jp L7093                        ; 717C  c39370
+	jp c, STMT_ERR4                 ; 7179  dab670
+	jp STMT_END4                    ; 717C  c39370
 
 
 
@@ -8667,9 +8927,14 @@ ISLPT:
 	cp 0x3A                         ; 71B0  fe3a         ':'? Z = yes
 	ret                             ; 71B2  c9
 
-; Bad device string (PZONE / PCONSOLE): HL := the saved text pointer
-; (error position), error 102, CY. No motors-off exit here.
-L71B3:
+
+
+;------------------------------------------------------------------------------
+; 71B3H - Bad device string (PZONE / PCONSOLE): error 102
+; HL := the saved text pointer (error position), CY. No motors-off exit
+; here.
+;------------------------------------------------------------------------------
+STMT_ERR4_102:
 	pop hl                          ; 71B3  e1           HL := saved text pointer (error position)
 	ld a, 0x66                      ; 71B4  3e66         error 102
 	scf                             ; 71B6  37
@@ -8691,8 +8956,8 @@ K_PCONSOLE4:
 	ld e, l                         ; 71B9  5d
 	push de                         ; 71BA  d5
 	call GETDEVSTR                  ; 71BB  cd7f71       device string
-	jr c, L71B3                     ; 71BE  38f3         bad expression: error 102
-	jr nz, L71B3                    ; 71C0  20f1         not "LPT1:": error 102
+	jr c, STMT_ERR4_102             ; 71BE  38f3         bad expression: error 102
+	jr nz, STMT_ERR4_102            ; 71C0  20f1         not "LPT1:": error 102
 	push hl                         ; 71C2  e5
 	ld hl, CASHDR                   ; 71C3  2160fb       FB60H..FB65H := 0 (all operands 0)
 	xor a                           ; 71C6  af
@@ -8710,96 +8975,96 @@ K_PCONSOLE4:
 	pop hl                          ; 71D2  e1
 	pop de                          ; 71D3  d1           drop the saved pointer
 	call ISEOS                      ; 71D4  cd8570       end of the statement?
-	jr c, L7253                     ; 71D7  387a         yes: apply the zeros
+	jr c, .apply                    ; 71D7  387a         yes: apply the zeros
 	call ISCOMMA                    ; 71D9  cddd75
-	jp nc, L70C2                    ; 71DC  d2c270       no: error 1
+	jp nc, STMT_ERR4_1              ; 71DC  d2c270       no: error 1
 	ld a, 0xFF                      ; 71DF  3eff         FB65H := FFH: all left out so far
 	ld (0xFB65), a                  ; 71E1  3265fb
 	call GETCDI                     ; 71E4  cd7d02
 	call ISCOMMA                    ; 71E7  cddd75       ',': w left out
-	jr c, L7210                     ; 71EA  3824
+	jr c, .cr_action_arg            ; 71EA  3824
 	call TOKCHK4                    ; 71EC  cdfa73
 	call GETNUM4                    ; 71EF  cd3170       w
-	jr c, L721E                     ; 71F2  382a
+	jr c, .check_cr_action          ; 71F2  382a
 	call DEISZERO                   ; 71F4  cd8c69       w = 0?
-	jp z, L70CA                     ; 71F7  caca70       yes: error 19
+	jp z, STMT_ERR4_19              ; 71F7  caca70       yes: error 19
 	ld (CASHDR), de                 ; 71FA  ed5360fb     CASHDR := w
 	push hl                         ; 71FE  e5
 	ld hl, 0xFB65                   ; 71FF  2165fb
 	res 0, (hl)                     ; 7202  cb86         w given
 	pop hl                          ; 7204  e1
 	call ISEOS                      ; 7205  cd8570       end of the statement?
-	jr c, L7253                     ; 7208  3849
+	jr c, .apply                    ; 7208  3849
 	call ISCOMMA                    ; 720A  cddd75
-	jp nc, L70C2                    ; 720D  d2c270       no: error 1
-L7210:
+	jp nc, STMT_ERR4_1              ; 720D  d2c270       no: error 1
+.cr_action_arg:
 	call GETCDI                     ; 7210  cd7d02
 	call ISCOMMA                    ; 7213  cddd75       ',': e left out
-	jr c, L723C                     ; 7216  3824
+	jr c, .margin_arg               ; 7216  3824
 	call TOKCHK4                    ; 7218  cdfa73
 	call GETBYTE4                   ; 721B  cd7b70       e
-L721E:
-	jp c, L70B6                     ; 721E  dab670
+.check_cr_action:
+	jp c, STMT_ERR4                 ; 721E  dab670
 	cp 0x03                         ; 7221  fe03         e > 2?
-	jp nc, L70CA                    ; 7223  d2ca70       yes: error 19
+	jp nc, STMT_ERR4_19             ; 7223  d2ca70       yes: error 19
 	ld (0xFB62), a                  ; 7226  3262fb       FB62H := e
 	push hl                         ; 7229  e5
 	ld hl, 0xFB65                   ; 722A  2165fb
 	res 1, (hl)                     ; 722D  cb8e         e given
 	pop hl                          ; 722F  e1
 	call ISEOS                      ; 7230  cd8570       end of the statement?
-	jp c, L7253                     ; 7233  da5372
+	jp c, .apply                    ; 7233  da5372
 	call ISCOMMA                    ; 7236  cddd75
-	jp nc, L70C2                    ; 7239  d2c270       no: error 1
-L723C:
+	jp nc, STMT_ERR4_1              ; 7239  d2c270       no: error 1
+.margin_arg:
 	call GETNUM4                    ; 723C  cd3170       m
-	jp c, L70B6                     ; 723F  dab670
+	jp c, STMT_ERR4                 ; 723F  dab670
 	ld (0xFB63), de                 ; 7242  ed5363fb     FB63H := m
 	push hl                         ; 7246  e5
 	ld hl, 0xFB65                   ; 7247  2165fb
 	res 2, (hl)                     ; 724A  cb96         m given
 	pop hl                          ; 724C  e1
 	call ISEOS                      ; 724D  cd8570       the statement must end here
-	jp nc, L70C2                    ; 7250  d2c270       no: error 1
+	jp nc, STMT_ERR4_1              ; 7250  d2c270       no: error 1
 
 ; Apply the given values: left margin, width, CR action.
-L7253:
+.apply:
 	push hl                         ; 7253  e5
 	ld a, (0xFB65)                  ; 7254  3a65fb       m given?
 	bit 2, a                        ; 7257  cb57
-	jr nz, L7269                    ; 7259  200e
+	jr nz, .apply_width             ; 7259  200e
 	ld de, (0xFB63)                 ; 725B  ed5b63fb
 	xor a                           ; 725F  af           m > 255?
 	cp d                            ; 7260  ba
-	jr nz, L728F                    ; 7261  202c         yes: error 19
+	jr nz, .error_19                ; 7261  202c         yes: error 19
 	ld a, e                         ; 7263  7b
 	call PLEFTM                     ; 7264  cde46a       left margin := m
-	jr c, L7291                     ; 7267  3828
-L7269:
+	jr c, .pop_error                ; 7267  3828
+.apply_width:
 	ld a, (0xFB65)                  ; 7269  3a65fb       w given?
 	bit 0, a                        ; 726C  cb47
-	jr nz, L727E                    ; 726E  200e
+	jr nz, .apply_cr_action         ; 726E  200e
 	ld de, (CASHDR)                 ; 7270  ed5b60fb     w
 	xor a                           ; 7274  af           w > 255?
 	cp d                            ; 7275  ba
-	jr nz, L728F                    ; 7276  2017         yes: error 19
+	jr nz, .error_19                ; 7276  2017         yes: error 19
 	ld a, e                         ; 7278  7b
 	call PWIDTH                     ; 7279  cdf067       characters per line := w
-	jr c, L7291                     ; 727C  3813
-L727E:
+	jr c, .pop_error                ; 727C  3813
+.apply_cr_action:
 	ld a, (0xFB65)                  ; 727E  3a65fb       e given?
 	bit 1, a                        ; 7281  cb4f
-	jr nz, L728B                    ; 7283  2006
+	jr nz, .done                    ; 7283  2006
 	ld a, (0xFB62)                  ; 7285  3a62fb       e
 	call PEOL                       ; 7288  cd9b69       action on CR := e (always NC)
-L728B:
+.done:
 	pop hl                          ; 728B  e1
-	jp L70A4                        ; 728C  c3a470       battery check, statement end
-L728F:
+	jp STMT_OK4_BAT                 ; 728C  c3a470       battery check, statement end
+.error_19:
 	ld a, 0x13                      ; 728F  3e13         error 19
-L7291:
+.pop_error:
 	pop hl                          ; 7291  e1
-	jp L70B6                        ; 7292  c3b670
+	jp STMT_ERR4                    ; 7292  c3b670
 
 
 
@@ -8812,30 +9077,30 @@ L7291:
 ;------------------------------------------------------------------------------
 K_CSIZE4:
 	call GETBYTE4                   ; 7295  cd7b70       n
-	jp c, L70B6                     ; 7298  dab670
+	jp c, STMT_ERR4                 ; 7298  dab670
 	push hl                         ; 729B  e5
 	call PCSIZE                     ; 729C  cdef66       size n
 	pop hl                          ; 729F  e1
-	jp c, L70B6                     ; 72A0  dab670
+	jp c, STMT_ERR4                 ; 72A0  dab670
 	call ISEOS                      ; 72A3  cd8570       end of the statement?
-	jp c, L70A4                     ; 72A6  daa470       yes: battery check, done
+	jp c, STMT_OK4_BAT              ; 72A6  daa470       yes: battery check, done
 	call ISCOMMA                    ; 72A9  cddd75
-	jp nc, L70C2                    ; 72AC  d2c270       no: error 1
+	jp nc, STMT_ERR4_1              ; 72AC  d2c270       no: error 1
 	call GETCDI                     ; 72AF  cd7d02
 	bit 0, b                        ; 72B2  cb40
-	jp z, L70C2                     ; 72B4  cac270       no: error 1
+	jp z, STMT_ERR4_1               ; 72B4  cac270       no: error 1
 	cp 0x41                         ; 72B7  fe41         'A'?
-	jp z, L72C5                     ; 72B9  cac572       yes: A := 0
+	jp z, .normal_cell              ; 72B9  cac572       yes: A := 0
 	cp 0x4B                         ; 72BC  fe4b         'K'?
-	jp nz, L70C2                    ; 72BE  c2c270       neither: error 1
+	jp nz, STMT_ERR4_1              ; 72BE  c2c270       neither: error 1
 	ld a, 0x01                      ; 72C1  3e01         A := 1: kanji cell
-	jr L72C6                        ; 72C3  1801
-L72C5:
+	jr .select_cell                 ; 72C3  1801
+.normal_cell:
 	xor a                           ; 72C5  af
-L72C6:
+.select_cell:
 	push hl                         ; 72C6  e5
 	call PIOCS05                    ; 72C7  cdb067       select the cell (CY: error 1)
-	jp L7137                        ; 72CA  c33771
+	jp POP_END4_BAT                 ; 72CA  c33771
 
 
 
@@ -8849,75 +9114,75 @@ L72C6:
 ;------------------------------------------------------------------------------
 K_LF4:
 	call NEEDTEXT                   ; 72CD  cd0a6d       text mode?
-	jp c, L70B6                     ; 72D0  dab670       no: error 73
+	jp c, STMT_ERR4                 ; 72D0  dab670       no: error 73
 	call ISEOS                      ; 72D3  cd8570       end of the statement?
 	ld de, 0x0001                   ; 72D6  110100       n := 1 (flags kept)
-	jr c, L72EC                     ; 72D9  3811         yes: n = 1
+	jr c, .feed                     ; 72D9  3811         yes: n = 1
 	call TOKCHK4                    ; 72DB  cdfa73
 	call GETSNUM4                   ; 72DE  cd4970       n (signed)
-	jp c, L70B6                     ; 72E1  dab670
+	jp c, STMT_ERR4                 ; 72E1  dab670
 	xor a                           ; 72E4  af           n = 0?
 	cp e                            ; 72E5  bb
-	jr nz, L72EC                    ; 72E6  2004
+	jr nz, .feed                    ; 72E6  2004
 	cp d                            ; 72E8  ba
-	jp z, L70A4                     ; 72E9  caa470       yes: done, no statement-end test ***
-L72EC:
+	jp z, STMT_OK4_BAT              ; 72E9  caa470       yes: done, no statement-end test ***
+.feed:
 	push hl                         ; 72EC  e5
 	bit 7, d                        ; 72ED  cb7a         n < 0?
-	jr nz, L7316                    ; 72EF  2025         yes: lines the other way
+	jr nz, .feed_back               ; 72EF  2025         yes: lines the other way
 	push de                         ; 72F1  d5
 	call PMYFD                      ; 72F2  cd0d6e       HL := lines possible (PMYFD)
 	pop de                          ; 72F5  d1
 	and a                           ; 72F6  a7
 	sbc hl, de                      ; 72F7  ed52         room for n lines?
-	jr c, L733E                     ; 72F9  3843         no: error 71
-L72FB:
+	jr c, .no_room                  ; 72F9  3843         no: error 71
+.next_down:
 	ld a, 0x01                      ; 72FB  3e01
 	push de                         ; 72FD  d5
 	call PCDOWN                     ; 72FE  cd2a6c       pen down one line
 	pop de                          ; 7301  d1
-	jr c, L7340                     ; 7302  383c
+	jr c, .pop_error                ; 7302  383c
 	push de                         ; 7304  d5
 	call PBREAKCHK                  ; 7305  cd8857       BREAK?
 	pop de                          ; 7308  d1
-	jr c, L7340                     ; 7309  3835         yes: CY, A = 0
+	jr c, .pop_error                ; 7309  3835         yes: CY, A = 0
 	dec de                          ; 730B  1b           n - 1 lines left
 	xor a                           ; 730C  af
 	cp d                            ; 730D  ba
-	jr nz, L72FB                    ; 730E  20eb
+	jr nz, .next_down               ; 730E  20eb
 	cp e                            ; 7310  bb           all done?
-	jr nz, L72FB                    ; 7311  20e8
-	jp L7137                        ; 7313  c33771
-L7316:
+	jr nz, .next_down               ; 7311  20e8
+	jp POP_END4_BAT                 ; 7313  c33771
+.feed_back:
 	push de                         ; 7316  d5
 	call PPYFD                      ; 7317  cd4d6e       HL := lines possible (PPYFD)
 	pop de                          ; 731A  d1
 	call NEGDE4                     ; 731B  cd7962       DE := -n
 	and a                           ; 731E  a7
 	sbc hl, de                      ; 731F  ed52         room for -n lines?
-	jr c, L733E                     ; 7321  381b         no: error 71
-L7323:
+	jr c, .no_room                  ; 7321  381b         no: error 71
+.next_up:
 	ld a, 0x01                      ; 7323  3e01
 	push de                         ; 7325  d5
 	call PCUP                       ; 7326  cdce6b       pen up one line
 	pop de                          ; 7329  d1
-	jr c, L7340                     ; 732A  3814
+	jr c, .pop_error                ; 732A  3814
 	push de                         ; 732C  d5
 	call PBREAKCHK                  ; 732D  cd8857       BREAK?
 	pop de                          ; 7330  d1
-	jr c, L7340                     ; 7331  380d
+	jr c, .pop_error                ; 7331  380d
 	dec de                          ; 7333  1b
 	xor a                           ; 7334  af
 	cp d                            ; 7335  ba
-	jr nz, L7323                    ; 7336  20eb
+	jr nz, .next_up                 ; 7336  20eb
 	cp e                            ; 7338  bb
-	jr nz, L7323                    ; 7339  20e8
-	jp L7137                        ; 733B  c33771
-L733E:
+	jr nz, .next_up                 ; 7339  20e8
+	jp POP_END4_BAT                 ; 733B  c33771
+.no_room:
 	ld a, 0x47                      ; 733E  3e47         error 71
-L7340:
+.pop_error:
 	pop hl                          ; 7340  e1           drop the text pointer, error exit
-	jp L70B6                        ; 7341  c3b670
+	jp STMT_ERR4                    ; 7341  c3b670
 
 
 
@@ -8928,10 +9193,10 @@ L7340:
 ;------------------------------------------------------------------------------
 K_LCURSOR4:
 	call GETBYTE4                   ; 7344  cd7b70       n
-	jp c, L70B6                     ; 7347  dab670
+	jp c, STMT_ERR4                 ; 7347  dab670
 	push hl                         ; 734A  e5
 	call PTAB                       ; 734B  cd966e       pen to column n
-	jp L7137                        ; 734E  c33771
+	jp POP_END4_BAT                 ; 734E  c33771
 
 
 
@@ -8958,12 +9223,12 @@ TABSTMT:
 K_GLCURSOR4:
 	ld bc, CASHDR                   ; 735B  0160fb       (x,y) -> CASHDR (FB60H / FB62H)
 	call GETXYPAIR                  ; 735E  cd7073
-	jp c, L70B6                     ; 7361  dab670
+	jp c, STMT_ERR4                 ; 7361  dab670
 	push hl                         ; 7364  e5
 	ld hl, CASHDR                   ; 7365  2160fb       the point
 	ld b, 0x01                      ; 7368  0601         one point
 	call PAMVUP                     ; 736A  cd646a       move there, pen up
-	jp L7137                        ; 736D  c33771
+	jp POP_END4_BAT                 ; 736D  c33771
 
 
 
@@ -8980,9 +9245,9 @@ GETXYPAIR:
 	push bc                         ; 7370  c5
 	call GETCDI                     ; 7371  cd7d02
 	bit 0, b                        ; 7374  cb40
-	jr z, L73A0                     ; 7376  2828         no: error 1
+	jr z, .pop_syntax_error         ; 7376  2828         no: error 1
 	cp 0x28                         ; 7378  fe28         '('?
-	jr nz, L73A0                    ; 737A  2024         no: error 1
+	jr nz, .pop_syntax_error        ; 737A  2024         no: error 1
 	call GETSNUM4                   ; 737C  cd4970       x
 	pop bc                          ; 737F  c1
 	ret c                           ; 7380  d8
@@ -8991,7 +9256,7 @@ GETXYPAIR:
 	push bc                         ; 7385  c5
 	call GETCDI                     ; 7386  cd7d02
 	call ISCOMMA                    ; 7389  cddd75
-	jr nc, L73A0                    ; 738C  3012         no: error 1
+	jr nc, .pop_syntax_error        ; 738C  3012         no: error 1
 	call GETNUMX                    ; 738E  cd4470       y (EXPREX)
 	pop bc                          ; 7391  c1
 	ret c                           ; 7392  d8
@@ -8999,14 +9264,20 @@ GETXYPAIR:
 	ret c                           ; 7396  d8
 	ld a, (hl)                      ; 7397  7e           ')'?
 	cp 0x29                         ; 7398  fe29
-	jr nz, L73A1                    ; 739A  2005         no: error 1
+	jr nz, RET_ERR4_1               ; 739A  2005         no: error 1
 	inc hl                          ; 739C  23           past ')', NC
 	scf                             ; 739D  37
 	ccf                             ; 739E  3f
 	ret                             ; 739F  c9
-L73A0:
+.pop_syntax_error:
 	pop bc                          ; 73A0  c1
-L73A1:
+
+
+
+;------------------------------------------------------------------------------
+; 73A1H - Returns error 1 (syntax): A = 1, CY
+;------------------------------------------------------------------------------
+RET_ERR4_1:
 	ld a, 0x01                      ; 73A1  3e01         error 1
 	scf                             ; 73A3  37
 	ret                             ; 73A4  c9
@@ -9024,16 +9295,16 @@ L73A1:
 ;------------------------------------------------------------------------------
 COORDCHK:
 	bit 7, d                        ; 73A5  cb7a         negative?
-	jr nz, L73B0                    ; 73A7  2007
+	jr nz, .negative                ; 73A7  2007
 	ld a, 0x07                      ; 73A9  3e07         high byte above 07H?
 	cp d                            ; 73AB  ba
-	jr c, L73BC                     ; 73AC  380e         yes: error 70
-	jr L73B5                        ; 73AE  1805
-L73B0:
+	jr c, .error_70                 ; 73AC  380e         yes: error 70
+	jr .store                       ; 73AE  1805
+.negative:
 	ld a, d                         ; 73B0  7a
 	cp 0xF8                         ; 73B1  fef8         high byte below F8H?
-	jr c, L73BC                     ; 73B3  3807         yes: error 70
-L73B5:
+	jr c, .error_70                 ; 73B3  3807         yes: error 70
+.store:
 	ld a, e                         ; 73B5  7b           (BC) := DE
 	ld (bc), a                      ; 73B6  02
 	inc bc                          ; 73B7  03
@@ -9041,7 +9312,7 @@ L73B5:
 	ld (bc), a                      ; 73B9  02
 	inc bc                          ; 73BA  03
 	ret                             ; 73BB  c9
-L73BC:
+.error_70:
 	ld a, 0x46                      ; 73BC  3e46         error 70 (CY from the compare)
 	ret                             ; 73BE  c9
 
@@ -9057,31 +9328,31 @@ L73BC:
 K_PAPER4:
 	call GETCDI                     ; 73BF  cd7d02
 	bit 0, b                        ; 73C2  cb40
-	jp z, L70C2                     ; 73C4  cac270       no: error 1
+	jp z, STMT_ERR4_1               ; 73C4  cac270       no: error 1
 	cp 0x43                         ; 73C7  fe43         'C'?
-	jp z, L73D3                     ; 73C9  cad373
+	jp z, .cut_sheet                ; 73C9  cad373
 	cp 0x52                         ; 73CC  fe52         'R'?
-	jp nz, L70C2                    ; 73CE  c2c270       neither: error 1
-	jr L73D7                        ; 73D1  1804
-L73D3:
+	jp nz, STMT_ERR4_1              ; 73CE  c2c270       neither: error 1
+	jr .roll_paper                  ; 73D1  1804
+.cut_sheet:
 	ld a, 0x00                      ; 73D3  3e00         C: A := 0
-	jr L73D9                        ; 73D5  1802
-L73D7:
+	jr .set_paper                   ; 73D5  1802
+.roll_paper:
 	ld a, 0x01                      ; 73D7  3e01         R: A := 1
-L73D9:
+.set_paper:
 	push hl                         ; 73D9  e5
 	call PPAPER                     ; 73DA  cde268       paper type (no error possible)
 	pop hl                          ; 73DD  e1
 	call ISEOS                      ; 73DE  cd8570       end of the statement?
-	jp c, L70AB                     ; 73E1  daab70       yes: done (no battery check)
+	jp c, STMT_OK4                  ; 73E1  daab70       yes: done (no battery check)
 	call ISCOMMA                    ; 73E4  cddd75
-	jp nc, L70C2                    ; 73E7  d2c270       no: error 1
+	jp nc, STMT_ERR4_1              ; 73E7  d2c270       no: error 1
 	call LLINEARGS                  ; 73EA  cd4f74       [a][,b] -> FB60H / FB62H
-	jp c, L70B6                     ; 73ED  dab670
+	jp c, STMT_ERR4                 ; 73ED  dab670
 	push hl                         ; 73F0  e5
 	ld hl, CASHDR                   ; 73F1  2160fb
 	call PSCRL                      ; 73F4  cd1f69       Y print area from a, b
-	jp L7178                        ; 73F7  c37871
+	jp POP_END4                     ; 73F7  c37871
 
 
 
@@ -9103,18 +9374,18 @@ TOKCHK4:
 	pop hl                          ; 7401  e1
 	ret z                           ; 7402  c8           yes: HL stays, Z
 	bit 2, b                        ; 7403  cb50         line number (B b2)?
-	jr nz, L740E                    ; 7405  2007
+	jr nz, .back_4                  ; 7405  2007
 	bit 0, b                        ; 7407  cb40         plain character (B b0)?
-	jr nz, L740C                    ; 7409  2001
-L740B:
+	jr nz, .back_1                  ; 7409  2001
+.back_2:
 	dec hl                          ; 740B  2b           token: back 2
-L740C:
+.back_1:
 	dec hl                          ; 740C  2b           character: back 1
 	ret                             ; 740D  c9
-L740E:
+.back_4:
 	dec hl                          ; 740E  2b           line number: back 4
 	dec hl                          ; 740F  2b
-	jr L740B                        ; 7410  18f9
+	jr .back_2                      ; 7410  18f9
 
 
 
@@ -9129,23 +9400,23 @@ L740E:
 K_PITCH4:
 	call LLINECLR                   ; 7412  cd4374       FB60H..FB63H := 0
 	call ISEOS                      ; 7415  cd8570       end of the statement?
-	jr c, L7439                     ; 7418  381f         yes: PPITCH with zeros
+	jr c, .set_pitch                ; 7418  381f         yes: PPITCH with zeros
 	call TOKCHK4                    ; 741A  cdfa73
 	call LLINEARGS                  ; 741D  cd4f74       [a][,b] -> FB60H / FB62H
-	jp c, L70B6                     ; 7420  dab670
+	jp c, STMT_ERR4                 ; 7420  dab670
 	ld a, (0xFB61)                  ; 7423  3a61fb       a > 255?
 	cp 0x00                         ; 7426  fe00
-	jp nz, L70CA                    ; 7428  c2ca70       yes: error 19
+	jp nz, STMT_ERR4_19             ; 7428  c2ca70       yes: error 19
 	ld a, (0xFB63)                  ; 742B  3a63fb       b > 255?
 	cp 0x00                         ; 742E  fe00
-	jp nz, L70CA                    ; 7430  c2ca70       yes: error 19
+	jp nz, STMT_ERR4_19             ; 7430  c2ca70       yes: error 19
 	ld a, (0xFB62)                  ; 7433  3a62fb       FB61H := b (bytes a, b)
 	ld (0xFB61), a                  ; 7436  3261fb
-L7439:
+.set_pitch:
 	push hl                         ; 7439  e5
 	ld hl, CASHDR                   ; 743A  2160fb
 	call PPITCH                     ; 743D  cd4c68       pitch and line height
-	jp L7178                        ; 7440  c37871
+	jp POP_END4                     ; 7440  c37871
 
 
 
@@ -9175,30 +9446,30 @@ LLINEARGS:
 	call LLINECLR                   ; 744F  cd4374       both words := 0
 	ld a, (hl)                      ; 7452  7e           ',' first: a left out
 	cp 0x2C                         ; 7453  fe2c
-	jr nz, L745A                    ; 7455  2003
+	jr nz, .first_number            ; 7455  2003
 	inc hl                          ; 7457  23
-	jr L7472                        ; 7458  1818
-L745A:
+	jr .second_number               ; 7458  1818
+.first_number:
 	call GETNUM4                    ; 745A  cd3170       a
 	ret c                           ; 745D  d8
 	call DEISZERO                   ; 745E  cd8c69       a = 0?
-	jr z, L7482                     ; 7461  281f         yes: error 19
+	jr z, .error_19                 ; 7461  281f         yes: error 19
 	ld (CASHDR), de                 ; 7463  ed5360fb     FB60H := a
 	call ISEOS                      ; 7467  cd8570       end of the statement?
-	jr c, L7480                     ; 746A  3814         yes: NC
+	jr c, .ret_nc                   ; 746A  3814         yes: NC
 	call ISCOMMA                    ; 746C  cddd75
-	jp nc, L73A1                    ; 746F  d2a173       no: error 1
-L7472:
+	jp nc, RET_ERR4_1               ; 746F  d2a173       no: error 1
+.second_number:
 	call GETNUM4                    ; 7472  cd3170       b
 	ret c                           ; 7475  d8
 	call DEISZERO                   ; 7476  cd8c69       b = 0?
-	jr z, L7482                     ; 7479  2807         yes: error 19
+	jr z, .error_19                 ; 7479  2807         yes: error 19
 	ld (0xFB62), de                 ; 747B  ed5362fb     FB62H := b
 	scf                             ; 747F  37
-L7480:
+.ret_nc:
 	ccf                             ; 7480  3f
 	ret                             ; 7481  c9
-L7482:
+.error_19:
 	ld a, 0x13                      ; 7482  3e13         error 19
 	scf                             ; 7484  37
 	ret                             ; 7485  c9
@@ -9215,7 +9486,7 @@ L7482:
 ;------------------------------------------------------------------------------
 K_LLINE4:
 	ld a, 0x00                      ; 7486  3e00         A := 0: absolute
-	jr L748C                        ; 7488  1802
+	jr LINE_STMT4                   ; 7488  1802
 
 
 
@@ -9231,9 +9502,15 @@ K_LLINE4:
 ;------------------------------------------------------------------------------
 K_RLINE4:
 	ld a, 0x01                      ; 748A  3e01         A := 1: relative
-L748C:
+
+
+
+;------------------------------------------------------------------------------
+; 748CH - Common body of LLINE (A = 0) and RLINE (A = 1)
+;------------------------------------------------------------------------------
+LINE_STMT4:
 	call NEEDGRAPH                  ; 748C  cd396a       graphics mode?
-	jp c, L70B6                     ; 748F  dab670       no: error 73
+	jp c, STMT_ERR4                 ; 748F  dab670       no: error 73
 	push hl                         ; 7492  e5
 	ld hl, CASHDR                   ; 7493  2160fb       FB60H := 0 LLINE / 1 RLINE
 	ld (hl), a                      ; 7496  77
@@ -9249,7 +9526,7 @@ L748C:
 	ld (0xFB6A), hl                 ; 74A9  226afb
 	ld a, (CASHDR)                  ; 74AC  3a60fb
 	cp 0x00                         ; 74AF  fe00         LLINE?
-	jr nz, L74C7                    ; 74B1  2014         no: start stays 0,0
+	jr nz, .start_point             ; 74B1  2014         no: start stays 0,0
 	ld hl, (0xF9EA)                 ; 74B3  2aeaf9       graphics X / 2 -> start x
 	sra h                           ; 74B6  cb2c
 	rr l                            ; 74B8  cb1d
@@ -9258,142 +9535,142 @@ L748C:
 	sra h                           ; 74C0  cb2c
 	rr l                            ; 74C2  cb1d
 	ld (0xFB6A), hl                 ; 74C4  226afb
-L74C7:
+.start_point:
 	pop hl                          ; 74C7  e1
 	call GETCDI                     ; 74C8  cd7d02
 	bit 0, b                        ; 74CB  cb40
-	jp z, L7569                     ; 74CD  ca6975       no: error 1
+	jp z, .check_box                ; 74CD  ca6975       no: error 1
 	cp 0x2D                         ; 74D0  fe2d         '-': no start point
-	jr z, L74EC                     ; 74D2  2818
+	jr z, .other_points             ; 74D2  2818
 	call TOKCHK4                    ; 74D4  cdfa73
 	ld bc, 0xFB68                   ; 74D7  0168fb       (x0,y0) -> FB68H
 	call GETXYPAIR                  ; 74DA  cd7073
-	jr c, L754F                     ; 74DD  3870
+	jr c, .check_error              ; 74DD  3870
 	call GETCDI                     ; 74DF  cd7d02
 	bit 0, b                        ; 74E2  cb40
-	jp z, L7569                     ; 74E4  ca6975
+	jp z, .check_box                ; 74E4  ca6975
 	cp 0x2D                         ; 74E7  fe2d         '-'?
-	jp nz, L70C2                    ; 74E9  c2c270       no: error 1
-L74EC:
+	jp nz, STMT_ERR4_1              ; 74E9  c2c270       no: error 1
+.other_points:
 	ld bc, 0xFB6C                   ; 74EC  016cfb       the other points from FB6CH
-L74EF:
+.next_point:
 	call GETXYPAIR                  ; 74EF  cd7073       next point -> (BC)
-	jr c, L754F                     ; 74F2  385b
+	jr c, .check_error              ; 74F2  385b
 	ld a, (0xFB64)                  ; 74F4  3a64fb
 	inc a                           ; 74F7  3c
 	cp 0x07                         ; 74F8  fe07         7 or more?
-	jp nc, L70CE                    ; 74FA  d2ce70       yes: error 74
+	jp nc, STMT_ERR4_74             ; 74FA  d2ce70       yes: error 74
 	ld (0xFB64), a                  ; 74FD  3264fb
 	push bc                         ; 7500  c5
 	call ISEOS                      ; 7501  cd8570       end of the statement?
 	pop bc                          ; 7504  c1
-	jp c, L757C                     ; 7505  da7c75
+	jp c, .draw                     ; 7505  da7c75
 	bit 0, b                        ; 7508  cb40
-	jr z, L7569                     ; 750A  285d         no: error 1
+	jr z, .check_box                ; 750A  285d         no: error 1
 	cp 0x2D                         ; 750C  fe2d         '-': another point
-	jr z, L74EF                     ; 750E  28df
+	jr z, .next_point               ; 750E  28df
 	cp 0x2C                         ; 7510  fe2c
-	jp nz, L70C2                    ; 7512  c2c270       no: error 1
+	jp nz, STMT_ERR4_1              ; 7512  c2c270       no: error 1
 	call GETCDI                     ; 7515  cd7d02
 	call ISCOMMA                    ; 7518  cddd75       ',': t left out
-	jp c, L7541                     ; 751B  da4175
+	jp c, .colour_arg               ; 751B  da4175
 	call TOKCHK4                    ; 751E  cdfa73
 	call GETBYTE4                   ; 7521  cd7b70       t
-	jr c, L754F                     ; 7524  3829
+	jr c, .check_error              ; 7524  3829
 	push hl                         ; 7526  e5
 	cp 0x14                         ; 7527  fe14         t = 20?
-	jr nz, L7531                    ; 7529  2006
+	jr nz, .set_line_type           ; 7529  2006
 	ld hl, 0xF9F8                   ; 752B  21f8f9       yes: F9F8H b1 := 1 (pen stays down) ...
 	set 1, (hl)                     ; 752E  cbce         set now: a later parse error leaves it ***
 	xor a                           ; 7530  af           ... with line type 0
-L7531:
+.set_line_type:
 	call PLTYPE                     ; 7531  cd226a       line type (0..9, else error 19)
 	pop hl                          ; 7534  e1
-	jr c, L754F                     ; 7535  3818
+	jr c, .check_error              ; 7535  3818
 	call ISEOS                      ; 7537  cd8570       end of the statement?
-	jr c, L757C                     ; 753A  3840
+	jr c, .draw                     ; 753A  3840
 	call ISCOMMA                    ; 753C  cddd75
-	jr nc, L7579                    ; 753F  3038         no: error 1
-L7541:
+	jr nc, .check_end               ; 753F  3038         no: error 1
+.colour_arg:
 	call GETCDI                     ; 7541  cd7d02
 	call ISCOMMA                    ; 7544  cddd75       ',': c left out
-	jr c, L7564                     ; 7547  381b
+	jr c, .box_arg                  ; 7547  381b
 	call TOKCHK4                    ; 7549  cdfa73
 	call GETBYTE4                   ; 754C  cd7b70       c
-L754F:
-	jp c, L70B6                     ; 754F  dab670       error exit (shared)
+.check_error:
+	jp c, STMT_ERR4                 ; 754F  dab670       error exit (shared)
 	push hl                         ; 7552  e5
 	call PCOLOR                     ; 7553  cd2767       pen colour c
 	pop hl                          ; 7556  e1
-	jr c, L754F                     ; 7557  38f6
+	jr c, .check_error              ; 7557  38f6
 	call ISEOS                      ; 7559  cd8570       end of the statement?
-	jp c, L757C                     ; 755C  da7c75
+	jp c, .draw                     ; 755C  da7c75
 	call ISCOMMA                    ; 755F  cddd75
-	jr nc, L7579                    ; 7562  3015         no: error 1
-L7564:
+	jr nc, .check_end               ; 7562  3015         no: error 1
+.box_arg:
 	call GETCDI                     ; 7564  cd7d02
 	bit 0, b                        ; 7567  cb40
-L7569:
-	jp z, L70C2                     ; 7569  cac270       no: error 1 (shared)
+.check_box:
+	jp z, STMT_ERR4_1               ; 7569  cac270       no: error 1 (shared)
 	cp 0x42                         ; 756C  fe42         'B'?
-	jp nz, L70C2                    ; 756E  c2c270       no: error 1
+	jp nz, STMT_ERR4_1              ; 756E  c2c270       no: error 1
 	ld a, 0x01                      ; 7571  3e01         FB63H := 1: box
 	ld (0xFB63), a                  ; 7573  3263fb
 	call ISEOS                      ; 7576  cd8570       the statement must end here
-L7579:
-	jp nc, L70C2                    ; 7579  d2c270       no: error 1 (shared)
+.check_end:
+	jp nc, STMT_ERR4_1              ; 7579  d2c270       no: error 1 (shared)
 
 ; Draw: LLINE polyline / box, or RLINE start move then polyline / box.
-L757C:
+.draw:
 	ld a, (CASHDR)                  ; 757C  3a60fb       LLINE?
 	cp 0x00                         ; 757F  fe00
-	jr nz, L75A2                    ; 7581  201f         no: RLINE
+	jr nz, .relative                ; 7581  201f         no: RLINE
 	ld a, (0xFB63)                  ; 7583  3a63fb       box?
 	cp 0x00                         ; 7586  fe00
-	jr nz, L7597                    ; 7588  200d
+	jr nz, .absolute_box            ; 7588  200d
 	ld a, (0xFB64)                  ; 758A  3a64fb       B := points
 	ld b, a                         ; 758D  47
 	push hl                         ; 758E  e5
 	ld hl, 0xFB68                   ; 758F  2168fb       from the start point
 	call PAMVDN                     ; 7592  cd566a       absolute lines, pen down
-	jr L75CC                        ; 7595  1835
-L7597:
+	jr .drawn                       ; 7595  1835
+.absolute_box:
 	ld b, 0x02                      ; 7597  0602         box over 2 corners
 	push hl                         ; 7599  e5
 	ld hl, 0xFB68                   ; 759A  2168fb
 	call PBOXA                      ; 759D  cd156d       absolute box
-	jr L75CC                        ; 75A0  182a
-L75A2:
+	jr .drawn                       ; 75A0  182a
+.relative:
 	ld b, 0x01                      ; 75A2  0601         RLINE: one point
 	push hl                         ; 75A4  e5
 	ld hl, 0xFB68                   ; 75A5  2168fb       the start point
 	call PRMVUP                     ; 75A8  cd8f6a       relative move, pen up
 	pop hl                          ; 75AB  e1
-	jr c, L754F                     ; 75AC  38a1
+	jr c, .check_error              ; 75AC  38a1
 	ld a, (0xFB63)                  ; 75AE  3a63fb       box?
 	cp 0x00                         ; 75B1  fe00
-	jr nz, L75C3                    ; 75B3  200e
+	jr nz, .relative_box            ; 75B3  200e
 	ld a, (0xFB64)                  ; 75B5  3a64fb       B := points - 1
 	dec a                           ; 75B8  3d
 	ld b, a                         ; 75B9  47
 	push hl                         ; 75BA  e5
 	ld hl, 0xFB6C                   ; 75BB  216cfb       from FB6CH
 	call PRMVDN                     ; 75BE  cd9a6a       relative lines, pen down
-	jr L75CC                        ; 75C1  1809
-L75C3:
+	jr .drawn                       ; 75C1  1809
+.relative_box:
 	ld b, 0x01                      ; 75C3  0601         one corner
 	push hl                         ; 75C5  e5
 	ld hl, 0xFB6C                   ; 75C6  216cfb
 	call PBOXR                      ; 75C9  cd456d       relative box
-L75CC:
+.drawn:
 	ld hl, 0xF9F8                   ; 75CC  21f8f9       F9F8H b1 (t = 20)?
 	bit 1, (hl)                     ; 75CF  cb4e
 	res 1, (hl)                     ; 75D1  cb8e         cleared, flags kept
-	jr c, L75DA                     ; 75D3  3805         drawing error: exit
-	jr nz, L75DA                    ; 75D5  2003         t = 20: pen stays down
+	jr c, .exit                     ; 75D3  3805         drawing error: exit
+	jr nz, .exit                    ; 75D5  2003         t = 20: pen stays down
 	call PPENUP                     ; 75D7  cdec69       raise the pen (A as the draw left it ***?)
-L75DA:
-	jp L7137                        ; 75DA  c33771
+.exit:
+	jp POP_END4_BAT                 ; 75DA  c33771
 
 
 
@@ -9403,12 +9680,12 @@ L75DA:
 ;------------------------------------------------------------------------------
 ISCOMMA:
 	bit 0, b                        ; 75DD  cb40
-	jr z, L75E7                     ; 75DF  2806
+	jr z, .ret_nc                   ; 75DF  2806
 	cp 0x2C                         ; 75E1  fe2c
-	jr nz, L75E7                    ; 75E3  2002
+	jr nz, .ret_nc                  ; 75E3  2002
 	scf                             ; 75E5  37           yes: CY
 	ret                             ; 75E6  c9
-L75E7:
+.ret_nc:
 	scf                             ; 75E7  37           no: NC
 	ccf                             ; 75E8  3f
 	ret                             ; 75E9  c9
@@ -9430,65 +9707,65 @@ K_LPRINT4:
 	call PPOWERCHK                  ; 75EA  cd7e67       panel key interrupts off (port 80H b0-2 := 0)
 	xor a                           ; 75ED  af           FB64H := 0
 	ld (0xFB64), a                  ; 75EE  3264fb
-L75F1:
+.next_element:
 	call ISEOS                      ; 75F1  cd8570       end of the statement?
-	jp c, L76BC                     ; 75F4  dabc76       yes: line end handling
+	jp c, .statement_end            ; 75F4  dabc76       yes: line end handling
 	bit 0, b                        ; 75F7  cb40
-	jr z, L761C                     ; 75F9  2821         no: a token or an item
+	jr z, .test_token               ; 75F9  2821         no: a token or an item
 	cp 0x3B                         ; 75FB  fe3b         ';'?
-	jr nz, L7609                    ; 75FD  200a
+	jr nz, .test_comma              ; 75FD  200a
 	ld a, (0xFB64)                  ; 75FF  3a64fb
 	set 0, a                        ; 7602  cbc7         b0: ';' seen
 	ld (0xFB64), a                  ; 7604  3264fb
-	jr L75F1                        ; 7607  18e8
-L7609:
+	jr .next_element                ; 7607  18e8
+.test_comma:
 	cp 0x2C                         ; 7609  fe2c
-	jr nz, L761C                    ; 760B  200f
+	jr nz, .test_token              ; 760B  200f
 	ld a, (0xFB64)                  ; 760D  3a64fb
 	set 1, a                        ; 7610  cbcf         b1: ',' seen
 	ld (0xFB64), a                  ; 7612  3264fb
 	call LPZONE                     ; 7615  cddb76       to the next zone
-	jr c, L765D                     ; 7618  3843
-	jr L75F1                        ; 761A  18d5
-L761C:
+	jr c, .check_error              ; 7618  3843
+	jr .next_element                ; 761A  18d5
+.test_token:
 	bit 1, b                        ; 761C  cb48         a token?
-	jr z, L7657                     ; 761E  2837         no: an item
+	jr z, .eval_item                ; 761E  2837         no: an item
 	push hl                         ; 7620  e5
 	ld hl, 0xF0BB                   ; 7621  21bbf0       TAB (F0BBH)?
 	and a                           ; 7624  a7
 	sbc hl, de                      ; 7625  ed52
 	pop hl                          ; 7627  e1
-	jr nz, L7639                    ; 7628  200f
+	jr nz, .test_using              ; 7628  200f
 	call TABSTMT                    ; 762A  cd5173       TAB n
-	jr c, L765D                     ; 762D  382e
+	jr c, .check_error              ; 762D  382e
 	ld a, (0xFB64)                  ; 762F  3a64fb
 	set 3, a                        ; 7632  cbdf         b3: after TAB
 	ld (0xFB64), a                  ; 7634  3264fb
-	jr L7648                        ; 7637  180f
-L7639:
+	jr .need_semicolon              ; 7637  180f
+.test_using:
 	push hl                         ; 7639  e5
 	ld hl, 0xF085                   ; 763A  2185f0       USING (F085H)?
 	and a                           ; 763D  a7
 	sbc hl, de                      ; 763E  ed52
 	pop hl                          ; 7640  e1
-	jr nz, L7657                    ; 7641  2014         no: an item
+	jr nz, .eval_item               ; 7641  2014         no: an item
 	call SUSING                     ; 7643  cd9802       USING format
-	jr c, L765D                     ; 7646  3815
-L7648:
+	jr c, .check_error              ; 7646  3815
+.need_semicolon:
 	call GETCDI                     ; 7648  cd7d02
 	bit 0, b                        ; 764B  cb40
-	jp z, L70C2                     ; 764D  cac270       no: error 1
+	jp z, STMT_ERR4_1               ; 764D  cac270       no: error 1
 	cp 0x3B                         ; 7650  fe3b         ';'?
-	jp nz, L70C2                    ; 7652  c2c270       no: error 1
-	jr L75F1                        ; 7655  189a
-L7657:
+	jp nz, STMT_ERR4_1              ; 7652  c2c270       no: error 1
+	jr .next_element                ; 7655  189a
+.eval_item:
 	call TOKCHK4                    ; 7657  cdfa73
 	call EXPRESS                    ; 765A  cd7402       the item -> XX
-L765D:
-	jp c, L70B6                     ; 765D  dab670       error exit (shared)
+.check_error:
+	jp c, STMT_ERR4                 ; 765D  dab670       error exit (shared)
 	ld a, (0xFB64)                  ; 7660  3a64fb
 	bit 2, a                        ; 7663  cb57         an item printed already (b2)?
-	jr nz, L76AD                    ; 7665  2046         yes: print it
+	jr nz, .print_item              ; 7665  2046         yes: print it
 
 ; First item of the statement only: peek at the separator behind it. A ','
 ; first moves to a zone start (graphics: LPZONE) or, PC-1500 set in text
@@ -9499,66 +9776,66 @@ L765D:
 	ld (0xFB64), a                  ; 7669  3264fb
 	call GETCDI                     ; 766C  cd7d02
 	bit 0, b                        ; 766F  cb40
-	jr z, L76AA                     ; 7671  2837         no: step back, print
+	jr z, .step_back                ; 7671  2837         no: step back, print
 	cp 0x2C                         ; 7673  fe2c
-	jr nz, L769E                    ; 7675  2027
+	jr nz, .test_semicolon          ; 7675  2027
 	push bc                         ; 7677  c5
 	push hl                         ; 7678  e5
 	ld a, (0xF9EF)                  ; 7679  3aeff9       graphics mode (F9EFH b0)?
 	bit 0, a                        ; 767C  cb47
-	jr z, L7685                     ; 767E  2805         no: text mode
+	jr z, .text_mode                ; 767E  2805         no: text mode
 	call LPZONE                     ; 7680  cddb76       next zone
-	jr L7693                        ; 7683  180e
-L7685:
+	jr .comma_follows               ; 7683  180e
+.text_mode:
 	call XREMAIN                    ; 7685  cd2b78       pen right of the left margin (F191H)?
-	jr nc, L7693                    ; 7688  3009
+	jr nc, .comma_follows           ; 7688  3009
 	ccf                             ; 768A  3f
 	call LCDWK1B2T                  ; 768B  cd9866       PC-1500 set (LCDWK1 b2)?
-	jr z, L7693                     ; 768E  2803
+	jr z, .comma_follows            ; 768E  2803
 	call PCRLF                      ; 7690  cd4258       yes: new line first
-L7693:
+.comma_follows:
 	pop hl                          ; 7693  e1
 	pop bc                          ; 7694  c1
-	jr c, L765D                     ; 7695  38c6
+	jr c, .check_error              ; 7695  38c6
 	ld a, (0xFB64)                  ; 7697  3a64fb
 	set 1, a                        ; 769A  cbcf         b1: ',' follows
-	jr L76A7                        ; 769C  1809
-L769E:
+	jr .store_state                 ; 769C  1809
+.test_semicolon:
 	cp 0x3B                         ; 769E  fe3b         ';'?
-	jr nz, L76AD                    ; 76A0  200b
+	jr nz, .print_item              ; 76A0  200b
 	ld a, (0xFB64)                  ; 76A2  3a64fb
 	set 0, a                        ; 76A5  cbc7         b0: ';' follows
-L76A7:
+.store_state:
 	ld (0xFB64), a                  ; 76A7  3264fb
-L76AA:
+.step_back:
 	call TOKCHK4                    ; 76AA  cdfa73       step back over the separator
-L76AD:
+.print_item:
 	push hl                         ; 76AD  e5
 	call LPITEM                     ; 76AE  cd6577       print the item in XX
 	pop hl                          ; 76B1  e1
-	jr c, L765D                     ; 76B2  38a9
+	jr c, .check_error              ; 76B2  38a9
 	ld a, 0x04                      ; 76B4  3e04         FB64H := b2 only
 	ld (0xFB64), a                  ; 76B6  3264fb
-	jp L75F1                        ; 76B9  c3f175
+	jp .next_element                ; 76B9  c3f175
 
 ; End of the statement: the last separator decides. After a trailing ','
 ; the loop has already run LPZONE (column 1), so the call here only repeats
 ; the wrap check.
-L76BC:
+.statement_end:
 	and a                           ; 76BC  a7
 	ld a, (0xFB64)                  ; 76BD  3a64fb
 	bit 1, a                        ; 76C0  cb4f         last ','?
-	jp z, L76CB                     ; 76C2  cacb76
+	jp z, .no_comma                 ; 76C2  cacb76
 	call LPZONE                     ; 76C5  cddb76       wrap check again; its CY is ignored ***
-	jp L70A4                        ; 76C8  c3a470       battery check, done
-L76CB:
+	jp STMT_OK4_BAT                 ; 76C8  c3a470       battery check, done
+.no_comma:
 	bit 0, a                        ; 76CB  cb47         last ';'?
-	jp nz, L70A4                    ; 76CD  c2a470       yes: stay on the line
+	jp nz, STMT_OK4_BAT             ; 76CD  c2a470       yes: stay on the line
 	push hl                         ; 76D0  e5
 	call PCRLF                      ; 76D1  cd4258       CR + LF
 	pop hl                          ; 76D4  e1
-	jp c, L70B6                     ; 76D5  dab670
-	jp L709A                        ; 76D8  c39a70       statement end, battery check
+	jp c, STMT_ERR4                 ; 76D5  dab670
+	jp STMT_END4_BAT                ; 76D8  c39a70       statement end, battery check
 
 
 
@@ -9573,13 +9850,13 @@ L76CB:
 LPZONE:
 	ld a, (0xF194)                  ; 76DB  3a94f1       zone column
 	cp 0x01                         ; 76DE  fe01         at the zone start?
-	jr z, L76FA                     ; 76E0  2818         yes: only the wrap check
+	jr z, .wrap_check               ; 76E0  2818         yes: only the wrap check
 	ld d, a                         ; 76E2  57
 	ld a, (0xF9F7)                  ; 76E3  3af7f9       zone length + 1 - column
 	inc a                           ; 76E6  3c
 	sub d                           ; 76E7  92
 	cp 0x00                         ; 76E8  fe00         nothing to fill?
-	jr z, L76FA                     ; 76EA  280e
+	jr z, .wrap_check               ; 76EA  280e
 	ld b, a                         ; 76EC  47           B := spaces to the zone end
 	push hl                         ; 76ED  e5
 	push bc                         ; 76EE  c5
@@ -9589,7 +9866,7 @@ LPZONE:
 	ret c                           ; 76F4  d8
 	ld a, 0x01                      ; 76F5  3e01         column := 1
 	ld (0xF194), a                  ; 76F7  3294f1
-L76FA:
+.wrap_check:
 	call LPWRAPCHK                  ; 76FA  cd5c78       new line if needed
 	ret c                           ; 76FD  d8
 	ld a, 0x01                      ; 76FE  3e01         column := 1
@@ -9623,22 +9900,22 @@ STRADDR:
 NUM2STR:
 	ld a, (0xFA04)                  ; 770E  3a04fa       XX type byte
 	cp 0xB3                         ; 7711  feb3         string?
-	jr nc, L772F                    ; 7713  301a
+	jr nc, .string                  ; 7713  301a
 	cp 0xB2                         ; 7715  feb2         integer (B2H)?
-	jr nz, L7721                    ; 7717  2008
+	jr nz, .format_number           ; 7717  2008
 	ld hl, (0xFA05)                 ; 7719  2a05fa       its value, bytes swapped -> DE
 	ld d, l                         ; 771C  55
 	ld e, h                         ; 771D  5c
 	call BI2BCD                     ; 771E  cd4a02       -> BCD in XX
-L7721:
+.format_number:
 	call USGCNT2                    ; 7721  cd9e02       number -> text (USING)
-	jr c, L7762                     ; 7724  383c         error 36
+	jr c, .error_36                 ; 7724  383c         error 36
 	ld b, a                         ; 7726  47           B := length
 	ld hl, YY                       ; 7727  2110fa       text in YY
 	ld a, 0x01                      ; 772A  3e01         A := 1: number
 	ld c, 0x00                      ; 772C  0e00
 	ret                             ; 772E  c9
-L772F:
+.string:
 	call STRADDR                    ; 772F  cd0477       string: HL -> text, A = length
 	ld b, a                         ; 7732  47
 	ld a, (0xF897)                  ; 7733  3a97f8       USING width
@@ -9646,13 +9923,13 @@ L772F:
 	cp 0x00                         ; 7737  fe00         none: as it is (A = 0)
 	ret z                           ; 7739  c8
 	cp b                            ; 773A  b8           width below the length?
-	jr nc, L7742                    ; 773B  3005
+	jr nc, .pad                     ; 773B  3005
 	ccf                             ; 773D  3f
 	ld b, a                         ; 773E  47           yes: cut to the width
 	xor a                           ; 773F  af
 	ld c, a                         ; 7740  4f
 	ret                             ; 7741  c9
-L7742:
+.pad:
 	sub b                           ; 7742  90           C := spaces to add
 	ld c, a                         ; 7743  4f
 	ld d, 0x00                      ; 7744  1600         HL -> behind the string
@@ -9660,23 +9937,23 @@ L7742:
 	add hl, de                      ; 7747  19
 	ld a, c                         ; 7748  79
 	cp 0x00                         ; 7749  fe00         none?
-	jr z, L7756                     ; 774B  2809
+	jr z, .padded                   ; 774B  2809
 	push bc                         ; 774D  c5
 	ld b, a                         ; 774E  47
 	ld a, 0x20                      ; 774F  3e20         pad with spaces in place ***
-L7751:
+.next_space:
 	ld (hl), a                      ; 7751  77
 	inc hl                          ; 7752  23
-	djnz L7751                      ; 7753  10fc
+	djnz .next_space                ; 7753  10fc
 	pop bc                          ; 7755  c1
-L7756:
+.padded:
 	ld hl, (0xFA05)                 ; 7756  2a05fa       HL -> the string again
 	call SWAPB15                    ; 7759  cdc17a
 	ld a, (0xF897)                  ; 775C  3a97f8       B := width
 	ld b, a                         ; 775F  47           A := 0: string, NC
 	xor a                           ; 7760  af
 	ret                             ; 7761  c9
-L7762:
+.error_36:
 	ld a, 0x24                      ; 7762  3e24         error 36 (CY from USGCNT2)
 	ret                             ; 7764  c9
 
@@ -9698,43 +9975,43 @@ L7762:
 ;------------------------------------------------------------------------------
 LPITEM:
 	call NUM2STR                    ; 7765  cd0e77       item -> text at HL, length B
-	jp c, L70B6                     ; 7768  dab670       error 36: L70B6 runs, returns to K_LPRINT4
+	jp c, STMT_ERR4                 ; 7768  dab670       error 36: STMT_ERR4, returns to K_LPRINT4
 	cp 0x00                         ; 776B  fe00         a number?
-	jr nz, L7787                    ; 776D  2018
+	jr nz, .number                  ; 776D  2018
 	ld a, (0xFB64)                  ; 776F  3a64fb
 	bit 1, a                        ; 7772  cb4f         ',' follows?
-	jr z, L7785                     ; 7774  280f
+	jr z, .print_string             ; 7774  280f
 	ld a, (LCDWK1)                  ; 7776  3a5df0
 	bit 2, a                        ; 7779  cb57         PC-1500 set (LCDWK1 b2)?
-	jr z, L7785                     ; 777B  2808
+	jr z, .print_string             ; 777B  2808
 	ld a, (0xF9F7)                  ; 777D  3af7f9       zone length
 	ld c, a                         ; 7780  4f
 	cp b                            ; 7781  b8           string longer than the zone?
-	jr nc, L7785                    ; 7782  3001
+	jr nc, .print_string            ; 7782  3001
 	ld b, c                         ; 7784  41           yes: cut to the zone length
-L7785:
-	jr L77D8                        ; 7785  1851
-L7787:
+.print_string:
+	jr .next_char                   ; 7785  1851
+.number:
 	ld a, (0xFB64)                  ; 7787  3a64fb
 	bit 1, a                        ; 778A  cb4f         ',' follows?
-	jr nz, L77A7                    ; 778C  2019         yes: right-align
+	jr nz, .right_align             ; 778C  2019         yes: right-align
 	bit 0, a                        ; 778E  cb47         ';' follows?
-	jr nz, L77D8                    ; 7790  2046
+	jr nz, .next_char               ; 7790  2046
 	ld a, (0xF9EF)                  ; 7792  3aeff9
 	bit 0, a                        ; 7795  cb47         graphics mode?
-	jr nz, L77D8                    ; 7797  203f
+	jr nz, .next_char               ; 7797  203f
 	ld a, (0xF194)                  ; 7799  3a94f1
 	cp 0x01                         ; 779C  fe01         at a zone start?
-	jr nz, L77D8                    ; 779E  2038
+	jr nz, .next_char               ; 779E  2038
 	ld a, (0xFB64)                  ; 77A0  3a64fb
 	bit 3, a                        ; 77A3  cb5f         after TAB?
-	jr nz, L77D8                    ; 77A5  2031
-L77A7:
+	jr nz, .next_char               ; 77A5  2031
+.right_align:
 	ld d, 0xFE                      ; 77A7  16fe         D := FEH: no line limit (graphics)
 	ld a, (0xF9EF)                  ; 77A9  3aeff9
 	bit 0, a                        ; 77AC  cb47
-	jr nz, L77BF                    ; 77AE  200f         graphics: no fit test
-L77B0:
+	jr nz, .find_field              ; 77AE  200f         graphics: no fit test
+.test_fit:
 	push hl                         ; 77B0  e5
 	push bc                         ; 77B1  c5
 	call PIOCS19                    ; 77B2  cd8c6b       A := characters that still fit (PIOCS19)
@@ -9742,26 +10019,26 @@ L77B0:
 	pop hl                          ; 77B6  e1
 	ld d, a                         ; 77B7  57           D := cells left
 	sub b                           ; 77B8  90           does the number fit?
-	jr nc, L77BF                    ; 77B9  3004
+	jr nc, .find_field              ; 77B9  3004
 	ccf                             ; 77BB  3f
 	push bc                         ; 77BC  c5
-	jr L780A                        ; 77BD  184b         no: new line or error 76
+	jr .new_line                    ; 77BD  184b         no: new line or error 76
 
 ; Right-align: the field is the smallest multiple of the zone length that
 ; holds the number; it must fit in the D characters left (FEH in graphics).
-L77BF:
+.find_field:
 	push bc                         ; 77BF  c5
 	ld c, 0x00                      ; 77C0  0e00         C := field width
 	inc d                           ; 77C2  14
-L77C3:
+.add_zone:
 	ld a, (0xF9F7)                  ; 77C3  3af7f9       one more zone
 	add a, c                        ; 77C6  81
 	ld c, a                         ; 77C7  4f
 	cp d                            ; 77C8  ba           field beyond the line?
-	jp nc, L780A                    ; 77C9  d20a78       yes: new line or error 76
+	jp nc, .new_line                ; 77C9  d20a78       yes: new line or error 76
 	ld a, c                         ; 77CC  79
 	sub b                           ; 77CD  90           field >= length?
-	jr c, L77C3                     ; 77CE  38f3         no: one more zone
+	jr c, .add_zone                 ; 77CE  38f3         no: one more zone
 	ld b, a                         ; 77D0  47           B := spaces in front
 	push hl                         ; 77D1  e5
 	call LPSPACES4                  ; 77D2  cddf7a
@@ -9770,53 +10047,53 @@ L77C3:
 	ret c                           ; 77D7  d8
 
 ; Print the B characters at HL.
-L77D8:
+.next_char:
 	ld a, b                         ; 77D8  78           characters left
 	cp 0x00                         ; 77D9  fe00         none?
-	jr z, L7803                     ; 77DB  2826         yes: done, NC
+	jr z, .ret_nc                   ; 77DB  2826         yes: done, NC
 	cp 0x01                         ; 77DD  fe01         the last one?
-	jr nz, L77EA                    ; 77DF  2009
+	jr nz, .test_kanji              ; 77DF  2009
 	call ISKANJILEAD4               ; 77E1  cd1978       A := char, HL + 1; kanji lead?
-	jr c, L77F8                     ; 77E4  3812
+	jr c, .one_byte                 ; 77E4  3812
 	ld a, 0x20                      ; 77E6  3e20         lone lead byte: a space
-	jr L77F8                        ; 77E8  180e
-L77EA:
+	jr .one_byte                    ; 77E8  180e
+.test_kanji:
 	call ISKANJILEAD4               ; 77EA  cd1978       A := char, HL + 1; kanji lead?
-	jr c, L77F8                     ; 77ED  3809
+	jr c, .one_byte                 ; 77ED  3809
 	ld d, a                         ; 77EF  57           DE := lead / second byte
 	ld e, (hl)                      ; 77F0  5e
 	inc hl                          ; 77F1  23
 	dec b                           ; 77F2  05           one character less
 	push bc                         ; 77F3  c5
 	ld b, 0x08                      ; 77F4  0608         B := 08H: two-byte character
-	jr L77FB                        ; 77F6  1803
-L77F8:
+	jr .print_char                  ; 77F6  1803
+.one_byte:
 	push bc                         ; 77F8  c5
 	ld b, 0x01                      ; 77F9  0601         B := 1: one character
-L77FB:
+.print_char:
 	and a                           ; 77FB  a7
 	call LPOUTB                     ; 77FC  cd3a78       print it (LPCHR / LPCHRK)
 	pop bc                          ; 77FF  c1
 	ret c                           ; 7800  d8
-	djnz L77D8                      ; 7801  10d5
-L7803:
+	djnz .next_char                 ; 7801  10d5
+.ret_nc:
 	and a                           ; 7803  a7
 	ret                             ; 7804  c9
-L7805:
+.error_76:
 	pop bc                          ; 7805  c1
 	ld a, 0x4C                      ; 7806  3e4c         error 76: item longer than the line
 	scf                             ; 7808  37
 	ret                             ; 7809  c9
-L780A:
+.new_line:
 	call XREMAIN                    ; 780A  cd2b78       pen right of the left margin (F191H)?
-	jr nc, L7805                    ; 780D  30f6         no: at the margin, error 76
+	jr nc, .error_76                ; 780D  30f6         no: at the margin, error 76
 	ccf                             ; 780F  3f
 	push hl                         ; 7810  e5
 	call PCRLF                      ; 7811  cd4258       new line
 	pop hl                          ; 7814  e1
 	pop bc                          ; 7815  c1
 	ret c                           ; 7816  d8
-	jr L77B0                        ; 7817  1897         try again
+	jr .test_fit                    ; 7817  1897         try again
 
 
 
@@ -9882,31 +10159,31 @@ LPOUTB:
 	push hl                         ; 783A  e5
 	ld c, a                         ; 783B  4f           C = code
 	bit 3, b                        ; 783C  cb58         two-byte character (B b3)?
-	jr nz, L784D                    ; 783E  200d
+	jr nz, .two_byte                ; 783E  200d
 	push bc                         ; 7840  c5
 	call LPWRAPCHK                  ; 7841  cd5c78       count the column, new line at a zone start?
 	pop bc                          ; 7844  c1
-	jr c, L785A                     ; 7845  3813         error
+	jr c, .ret                      ; 7845  3813         error
 	ld a, c                         ; 7847  79
 	call LPCHR                      ; 7848  cd1770       print the code A
-	jr L7857                        ; 784B  180a
-L784D:
+	jr .printed                     ; 784B  180a
+.two_byte:
 	push de                         ; 784D  d5
 	call LPWRAPCHK2                 ; 784E  cd7878       two columns, new line at a zone start?
 	pop de                          ; 7851  d1
-	jr c, L785A                     ; 7852  3806         error
+	jr c, .ret                      ; 7852  3806         error
 	call LPCHRK                     ; 7854  cd2170       print the two-byte character DE
-L7857:
-	jr c, L785A                     ; 7857  3801         print error: CY
+.printed:
+	jr c, .ret                      ; 7857  3801         print error: CY
 	and a                           ; 7859  a7
-L785A:
+.ret:
 	pop hl                          ; 785A  e1
 	ret                             ; 785B  c9
 
 
 
 ;------------------------------------------------------------------------------
-; 785CH - LPRINT: count one column of the print zone (F194H); new line at a zone start
+; 785CH - LPRINT: count one column of the print zone; new line at a zone start
 ; F194H is the column inside the PZONE (1..F9F7H, wraps to 1). At a zone start
 ; (column 1) or past the zone, F194H := 2, and when a ',' follows (FB64H b1) a
 ; new line (PCRLF) is started when less than one zone (PIOCS19) is left.
@@ -9923,18 +10200,18 @@ LPWRAPCHK:
 	push hl                         ; 785F  e5
 	push de                         ; 7860  d5
 	cp 0x01                         ; 7861  fe01         at a zone start?
-	jr z, L7898                     ; 7863  2833         yes: F194H := 2, zone check
+	jr z, LPWRAPCHK2.zone_start     ; 7863  2833         yes: F194H := 2, zone check
 	ld c, a                         ; 7865  4f
 	ld a, (0xF9F7)                  ; 7866  3af7f9       zone length - column
 	sub c                           ; 7869  91
-	jr c, L7898                     ; 786A  382c         past the zone: as a zone start (CY kept ***)
-	jr nz, L7870                    ; 786C  2002         last column of the zone?
+	jr c, LPWRAPCHK2.zone_start     ; 786A  382c         past the zone: as a zone start (CY kept ***)
+	jr nz, .next_column             ; 786C  2002         last column of the zone?
 	ld c, 0x00                      ; 786E  0e00         yes: wrap to column 1
-L7870:
+.next_column:
 	inc c                           ; 7870  0c           next column
 	ld a, c                         ; 7871  79
 	ld (0xF194), a                  ; 7872  3294f1
-L7875:
+.ret:
 	pop de                          ; 7875  d1
 	pop hl                          ; 7876  e1
 	ret                             ; 7877  c9
@@ -9942,7 +10219,8 @@ L7875:
 
 
 ;------------------------------------------------------------------------------
-; 7878H - LPRINT: count two columns of the print zone (F194H) for a two-byte character
+; 7878H - LPRINT: count two columns of the print zone for a two-byte character
+; The zone column is F194H.
 ; As LPWRAPCHK: at a zone start F194H := 3, on the last column (the character
 ; straddles two zones) F194H := 2, both with the zone check of 789AH.
 ;
@@ -9954,40 +10232,40 @@ LPWRAPCHK2:
 	push hl                         ; 787B  e5
 	push de                         ; 787C  d5
 	cp 0x01                         ; 787D  fe01         at a zone start?
-	jr z, L7894                     ; 787F  2813         yes: F194H := 3, zone check
+	jr z, .zone_start_two           ; 787F  2813         yes: F194H := 3, zone check
 	ld c, a                         ; 7881  4f
 	ld a, (0xF9F7)                  ; 7882  3af7f9
 	ld b, a                         ; 7885  47
 	sub c                           ; 7886  91           last column of the zone?
-	jr z, L7898                     ; 7887  280f         yes: straddles the zone, F194H := 2
+	jr z, .zone_start               ; 7887  280f         yes: straddles the zone, F194H := 2
 	ld a, b                         ; 7889  78
 	dec a                           ; 788A  3d           next to last column?
 	sub c                           ; 788B  91
-	jr nz, L7890                    ; 788C  2002
+	jr nz, .add_two                 ; 788C  2002
 	ld c, 0xFF                      ; 788E  0eff         yes: wraps to column 1 (FFH + 2)
-L7890:
+.add_two:
 	and a                           ; 7890  a7
 	inc c                           ; 7891  0c           column + 2
-	jr L7870                        ; 7892  18dc
-L7894:
+	jr LPWRAPCHK.next_column        ; 7892  18dc
+.zone_start_two:
 	ld a, 0x03                      ; 7894  3e03         2-byte item at a zone start: column 3
-	jr L789A                        ; 7896  1802
-L7898:
+	jr .check_zone                  ; 7896  1802
+.zone_start:
 	ld a, 0x02                      ; 7898  3e02         zone start: column 2
-L789A:
+.check_zone:
 	ld (0xF194), a                  ; 789A  3294f1
 	push hl                         ; 789D  e5
 	ld hl, 0xFB64                   ; 789E  2164fb
 	bit 1, (hl)                     ; 78A1  cb4e         a ',' follows (FB64H b1)?
 	pop hl                          ; 78A3  e1
-	jr z, L7875                     ; 78A4  28cf         no: done
+	jr z, LPWRAPCHK.ret             ; 78A4  28cf         no: done
 	call PIOCS19                    ; 78A6  cd8c6b       A = characters left on the line
 	ld e, a                         ; 78A9  5f
 	ld a, (0xF9F7)                  ; 78AA  3af7f9       D = zone length
 	ld d, a                         ; 78AD  57
 	ld a, e                         ; 78AE  7b
 	sub d                           ; 78AF  92           a whole zone left?
-	jr nc, L7875                    ; 78B0  30c3         yes: done
+	jr nc, LPWRAPCHK.ret            ; 78B0  30c3         yes: done
 	ld a, (0xF194)                  ; 78B2  3a94f1
 	ld d, a                         ; 78B5  57
 	push de                         ; 78B6  d5
@@ -9995,7 +10273,7 @@ L789A:
 	pop de                          ; 78BA  d1
 	ld a, d                         ; 78BB  7a           *** A := column: PCRLF's error code is lost
 	ld (0xF194), a                  ; 78BC  3294f1
-	jr L7875                        ; 78BF  18b4
+	jr LPWRAPCHK.ret                ; 78BF  18b4
 
 
 
@@ -10067,7 +10345,7 @@ K_LLIST4:
 	call PASWPTST                   ; 78DF  cdf102       TITLE slot protected?
 	pop hl                          ; 78E2  e1
 	ld a, 0x18                      ; 78E3  3e18         yes: error 24
-	jp c, L70B6                     ; 78E5  dab670
+	jp c, STMT_ERR4                 ; 78E5  dab670
 	call PPOWERCHK                  ; 78E8  cd7e67       port 80H b0-2 := 0, interrupt mask limited
 	in a, (P_BANK)                  ; 78EB  db31         B = port 31H (restored at the end)
 	ld b, a                         ; 78ED  47
@@ -10076,7 +10354,7 @@ K_LLIST4:
 	push bc                         ; 78F2  c5
 	push hl                         ; 78F3  e5
 	call PTEXT                      ; 78F4  cdad66       text mode
-	jr c, L7910                     ; 78F7  3817
+	jr c, .check_error              ; 78F7  3817
 	pop hl                          ; 78F9  e1
 	pop bc                          ; 78FA  c1
 	ld a, c                         ; 78FB  79           A = old CSIZE
@@ -10085,65 +10363,65 @@ K_LLIST4:
 	push hl                         ; 78FF  e5
 	ld hl, 0xF9F8                   ; 7900  21f8f9
 	bit 0, (hl)                     ; 7903  cb46         F9F8H b0: keep the size?
-	jr nz, L790D                    ; 7905  2006
+	jr nz, .set_size                ; 7905  2006
 	cp 0x01                         ; 7907  fe01         size 1?
-	jr z, L790D                     ; 7909  2802         yes: keep it
+	jr z, .set_size                 ; 7909  2802         yes: keep it
 	ld a, 0x02                      ; 790B  3e02         otherwise CSIZE 2
-L790D:
+.set_size:
 	call PCSIZE                     ; 790D  cdef66
-L7910:
-	jp c, L7A94                     ; 7910  da947a       error exit (A = code)
+.check_error:
+	jp c, .pop_error                ; 7910  da947a       error exit (A = code)
 	call MARGINCHK                  ; 7913  cd356b       A = zone length (characters per line, max 20)
 	cp 0x12                         ; 7916  fe12         at least 18? (CY of MARGINCHK lost ***)
-	jr nc, L791E                    ; 7918  3004
+	jr nc, .default_range           ; 7918  3004
 	ld a, 0x4C                      ; 791A  3e4c         no: error 76
-	jr L7910                        ; 791C  18f2
+	jr .check_error                 ; 791C  18f2
 
 ; *** MARGINCHK's own error 19 (13H) passes the test above and is lost.
-L791E:
+.default_range:
 	call PCRLF                      ; 791E  cd4258       new line
-	jr c, L7910                     ; 7921  38ed
+	jr c, .check_error              ; 7921  38ed
 
 ; Default range: the whole program of the TITLE slot. Start address and block
 ; from PRGSTART / PRGBANKS (slot 0), F019H / F01BH (1), F023H / F025H (2).
 	ld a, (TITLE)                   ; 7923  3ad5f1       TITLE slot
 	cp 0x02                         ; 7926  fe02
-	jr z, L7941                     ; 7928  2817
+	jr z, .start_slot_2             ; 7928  2817
 	cp 0x01                         ; 792A  fe01
-	jr z, L7939                     ; 792C  280b
+	jr z, .start_slot_1             ; 792C  280b
 	ld hl, (PRGSTART)               ; 792E  2a65f8       slot 0: program start
 	call SWAPB15                    ; 7931  cdc17a
 	ld a, (PRGBANKS)                ; 7934  3a2bf0
-	jr L7947                        ; 7937  180e
-L7939:
+	jr .store_start                 ; 7937  180e
+.start_slot_1:
 	ld hl, (0xF019)                 ; 7939  2a19f0
 	ld a, (0xF01B)                  ; 793C  3a1bf0
-	jr L7947                        ; 793F  1806
-L7941:
+	jr .store_start                 ; 793F  1806
+.start_slot_2:
 	ld hl, (0xF023)                 ; 7941  2a23f0
 	ld a, (0xF025)                  ; 7944  3a25f0
-L7947:
+.store_start:
 	ld (0xFB68), a                  ; 7947  3268fb       FB68H := start block
 	ld (0xFB66), hl                 ; 794A  2266fb       FB66H := start address
 
 ; End address and block: PRGEND / PRGBANKE, F01CH / F01EH, F026H / F028H.
 	ld a, (TITLE)                   ; 794D  3ad5f1
 	cp 0x02                         ; 7950  fe02
-	jr z, L796B                     ; 7952  2817
+	jr z, .end_slot_2               ; 7952  2817
 	cp 0x01                         ; 7954  fe01
-	jr z, L7963                     ; 7956  280b
+	jr z, .end_slot_1               ; 7956  280b
 	ld hl, (PRGEND)                 ; 7958  2a67f8       slot 0: program end
 	call SWAPB15                    ; 795B  cdc17a
 	ld a, (PRGBANKE)                ; 795E  3a2cf0
-	jr L7971                        ; 7961  180e
-L7963:
+	jr .store_end                   ; 7961  180e
+.end_slot_1:
 	ld hl, (0xF01C)                 ; 7963  2a1cf0
 	ld a, (0xF01E)                  ; 7966  3a1ef0
-	jr L7971                        ; 7969  1806
-L796B:
+	jr .store_end                   ; 7969  1806
+.end_slot_2:
 	ld hl, (0xF026)                 ; 796B  2a26f0
 	ld a, (0xF028)                  ; 796E  3a28f0
-L7971:
+.store_end:
 	ld (0xFB6B), a                  ; 7971  326bfb       FB6BH := end block
 	ld (0xFB69), hl                 ; 7974  2269fb       FB69H := end address
 
@@ -10154,55 +10432,55 @@ L7971:
 	sbc hl, de                      ; 797F  ed52         end - start
 	ld a, (0xFB68)                  ; 7981  3a68fb
 	ld b, a                         ; 7984  47
-	jr nz, L798E                    ; 7985  2007         addresses differ: go on
+	jr nz, .first_line              ; 7985  2007         addresses differ: go on
 	ld a, (0xFB6B)                  ; 7987  3a6bfb
 	cp b                            ; 798A  b8           same block too?
-	jp z, L7A8C                     ; 798B  ca8c7a       yes: nothing to list
-L798E:
-	jp L6FF3                        ; 798E  c3f36f       first line (6FF3H), back at 7991H
+	jp z, .done                     ; 798B  ca8c7a       yes: nothing to list
+.first_line:
+	jp LLIST_FIRST                  ; 798E  c3f36f       first line (6FF3H), back at 7991H
 
 ; Arguments: F18EH b0 := 0 (normal listing), then '*', start and ',' end.
-L7991:
+.parse_args:
 	res 0, (hl)                     ; 7991  cb86         F18EH b0 := 0 (HL = F18EH from 7011H)
 	pop hl                          ; 7993  e1           HL -> text
-L7994:
+.next_arg:
 	call ISEOS                      ; 7994  cd8570       next element; end of the statement?
-	jp c, L7A63                     ; 7997  da637a       yes: list the whole range
+	jp c, .list_range               ; 7997  da637a       yes: list the whole range
 	bit 0, b                        ; 799A  cb40         plain character?
-	jr z, L79B0                     ; 799C  2812
+	jr z, .start_arg                ; 799C  2812
 	cp 0x2A                         ; 799E  fe2a         '*'?
-	jr nz, L79AC                    ; 79A0  200a
+	jr nz, .test_comma              ; 79A0  200a
 	ld a, (0xF18E)                  ; 79A2  3a8ef1       yes: F18EH b0 := 1 (apostrophe lines only)
 	set 0, a                        ; 79A5  cbc7
 	ld (0xF18E), a                  ; 79A7  328ef1
-	jr L7994                        ; 79AA  18e8
-L79AC:
+	jr .next_arg                    ; 79AA  18e8
+.test_comma:
 	cp 0x2C                         ; 79AC  fe2c         ','?
-	jr z, L7A15                     ; 79AE  2865         yes: no start, parse the end
-L79B0:
+	jr z, .end_arg                  ; 79AE  2865         yes: no start, parse the end
+.start_arg:
 	call TOKCHK4                    ; 79B0  cdfa73       back to the element
 	call EXPRESS                    ; 79B3  cd7402       start expression
-	jr c, L7A18                     ; 79B6  3860
+	jr c, .check_end_arg            ; 79B6  3860
 	ld a, (0xFA04)                  ; 79B8  3a04fa       string (FA04H >= B3H)?
 	cp 0xB3                         ; 79BB  feb3
-	jr nc, L79D2                    ; 79BD  3013         yes: a label
+	jr nc, .start_label             ; 79BD  3013         yes: a label
 	push hl                         ; 79BF  e5
 	call BCDBINXX                   ; 79C0  cde76f       DE = line number
 	pop hl                          ; 79C3  e1
-	jp c, L7AA8                     ; 79C4  daa87a       bad: error 19
+	jp c, .error_19                 ; 79C4  daa87a       bad: error 19
 	xor a                           ; 79C7  af
 	ld (0xFB65), a                  ; 79C8  3265fb       FB65H := 0: start was a number
 	call LINSRH                     ; 79CB  cd8c02       find line DE (or the next higher)
-	jr c, L7A4B                     ; 79CE  387b         not found: error 11
-	jr L79DC                        ; 79D0  180a
-L79D2:
+	jr c, .check_found              ; 79CE  387b         not found: error 11
+	jr .start_found                 ; 79D0  180a
+.start_label:
 	ld a, 0xFF                      ; 79D2  3eff         FB65H := FFH: start was a label
 	ld (0xFB65), a                  ; 79D4  3265fb
 	call LINESEARCH                 ; 79D7  cdb57a       find the label
-	jr c, L7A4B                     ; 79DA  386f         not found: error 11
+	jr c, .check_found              ; 79DA  386f         not found: error 11
 
 ; The line found becomes the start (FB66H / FB68H).
-L79DC:
+.start_found:
 	push hl                         ; 79DC  e5
 	ld hl, (SRCHADR)                ; 79DD  2aa6f8       SRCHADR: bytes swapped, b15 back
 	call SWAPB15                    ; 79E0  cdc17a
@@ -10211,7 +10489,7 @@ L79DC:
 	ld a, (LBFOUND)                 ; 79E7  3ac3f1
 	ld (0xFB68), a                  ; 79EA  3268fb
 	call ISEOS                      ; 79ED  cd8570       end of the statement?
-	jr nc, L7A03                    ; 79F0  3011         no: ',' must follow
+	jr nc, .need_comma              ; 79F0  3011         no: ',' must follow
 
 ; LLIST n: the end is the start line itself.
 	ccf                             ; 79F2  3f
@@ -10219,32 +10497,32 @@ L79DC:
 	ld (0xFB69), de                 ; 79F7  ed5369fb
 	ld a, (0xFB68)                  ; 79FB  3a68fb
 	ld (0xFB6B), a                  ; 79FE  326bfb
-	jr L7A63                        ; 7A01  1860
-L7A03:
+	jr .list_range                  ; 7A01  1860
+.need_comma:
 	bit 0, b                        ; 7A03  cb40         not a character: error 1
-	jp z, L7AA1                     ; 7A05  caa17a
+	jp z, .syntax_error             ; 7A05  caa17a
 	cp 0x2C                         ; 7A08  fe2c         ','?
-	jp nz, L7AA1                    ; 7A0A  c2a17a       no: error 1
+	jp nz, .syntax_error            ; 7A0A  c2a17a       no: error 1
 	call ISEOS                      ; 7A0D  cd8570       nothing after ','?
-	jr c, L7A63                     ; 7A10  3851         yes: from n to the end
+	jr c, .list_range               ; 7A10  3851         yes: from n to the end
 	call TOKCHK4                    ; 7A12  cdfa73
 
 ; End expression: a line number (searched from the start line when the start was
 ; a label) or a label. *** FB65H is not set when the start was left out (?).
-L7A15:
+.end_arg:
 	call EXPRESS                    ; 7A15  cd7402       end expression
-L7A18:
-	jp c, L7A9A                     ; 7A18  da9a7a       error exit
+.check_end_arg:
+	jp c, .error_exit               ; 7A18  da9a7a       error exit
 	ld a, (0xFA04)                  ; 7A1B  3a04fa
 	cp 0xB3                         ; 7A1E  feb3
-	jr nc, L7A48                    ; 7A20  3026
+	jr nc, .end_label               ; 7A20  3026
 	push hl                         ; 7A22  e5
 	call BCDBINXX                   ; 7A23  cde76f       DE = line number
 	pop hl                          ; 7A26  e1
-	jp c, L7AA8                     ; 7A27  daa87a       bad: error 19
+	jp c, .error_19                 ; 7A27  daa87a       bad: error 19
 	ld a, (0xFB65)                  ; 7A2A  3a65fb       start was a number (FB65H = 0)?
 	cp 0x00                         ; 7A2D  fe00
-	jr z, L7A42                     ; 7A2F  2811
+	jr z, .search_program           ; 7A2F  2811
 	ld b, d                         ; 7A31  42           no: BC = line number
 	ld c, e                         ; 7A32  4b
 	ld de, (0xFB66)                 ; 7A33  ed5b66fb     DE = start line, L = its block
@@ -10253,16 +10531,16 @@ L7A18:
 	ld l, a                         ; 7A3B  6f
 	call LINSRH2                    ; 7A3C  cdc502       find line BC from the start label's line
 	pop hl                          ; 7A3F  e1
-	jr L7A4D                        ; 7A40  180b
-L7A42:
+	jr .end_found                   ; 7A40  180b
+.search_program:
 	xor a                           ; 7A42  af
 	call LINSRH                     ; 7A43  cd8c02       find line DE in the program
-	jr L7A4D                        ; 7A46  1805
-L7A48:
+	jr .end_found                   ; 7A46  1805
+.end_label:
 	call LINESEARCH                 ; 7A48  cdb57a       find the label
-L7A4B:
-	jr c, L7A97                     ; 7A4B  384a         not found: error 11
-L7A4D:
+.check_found:
+	jr c, .not_found                ; 7A4B  384a         not found: error 11
+.end_found:
 	push hl                         ; 7A4D  e5
 	ld hl, (SRCHADR)                ; 7A4E  2aa6f8       SRCHADR: bytes swapped, b15 back
 	call SWAPB15                    ; 7A51  cdc17a
@@ -10271,11 +10549,11 @@ L7A4D:
 	ld a, (LBFOUND)                 ; 7A58  3ac3f1
 	ld (0xFB6B), a                  ; 7A5B  326bfb
 	call ISEOS                      ; 7A5E  cd8570       more text: error 1
-	jr nc, L7AA1                    ; 7A61  303e
+	jr nc, .syntax_error            ; 7A61  303e
 
 ; List the range: FE22H / FE24H := start line, FE2AH / FE2CH := end line (for
 ; NEXTLINEB), map the start block, then one LLISTLINE per line.
-L7A63:
+.list_range:
 	push hl                         ; 7A63  e5           keep the text pointer
 	ld hl, (0xFB69)                 ; 7A64  2a69fb
 	ld (0xFE2A), hl                 ; 7A67  222afe       FE2AH := end address
@@ -10286,43 +10564,43 @@ L7A63:
 	ld a, (0xFB68)                  ; 7A76  3a68fb
 	ld (0xFE24), a                  ; 7A79  3224fe
 	call MAPBLOCK                   ; 7A7C  cdcd78       map it, HL -> first line
-L7A7F:
+.next_line:
 	push hl                         ; 7A7F  e5
 	call LLISTLINE                  ; 7A80  cdfe7a       print the line
 	pop hl                          ; 7A83  e1
-	jr c, L7A94                     ; 7A84  380e
+	jr c, .pop_error                ; 7A84  380e
 	call LLISTBANK                  ; 7A86  cdc178       next line, mapped
-	jr nc, L7A7F                    ; 7A89  30f4         more: loop
+	jr nc, .next_line               ; 7A89  30f4         more: loop
 	ccf                             ; 7A8B  3f           end of the range: NC
 
 ; Normal end: port 31H back, then the common keyword end (70A4H: battery check,
 ; PROCPTR, motors off). *** Only B is used: the CSIZE saved in C is not set back.
-L7A8C:
+.done:
 	pop hl                          ; 7A8C  e1
 	pop bc                          ; 7A8D  c1           B = saved port 31H
 	call PORT31SET                  ; 7A8E  cdaf7a
-	jp L70A4                        ; 7A91  c3a470       normal end (70A4H)
+	jp STMT_OK4_BAT                 ; 7A91  c3a470       normal end (70A4H)
 
 ; Error exits: port 31H back, then the keyword error ends 70B6H (A = code),
 ; 70C2H (error 1) and 70CAH (error 19); 7A97H gives error 11.
-L7A94:
+.pop_error:
 	pop hl                          ; 7A94  e1
-	jr L7A9A                        ; 7A95  1803
-L7A97:
+	jr .error_exit                  ; 7A95  1803
+.not_found:
 	ld a, 0x0B                      ; 7A97  3e0b         error 11: line or label not found
 	scf                             ; 7A99  37
-L7A9A:
+.error_exit:
 	pop bc                          ; 7A9A  c1
 	call PORT31SET                  ; 7A9B  cdaf7a
-	jp L70B6                        ; 7A9E  c3b670       error end with A (70B6H)
-L7AA1:
+	jp STMT_ERR4                    ; 7A9E  c3b670       error end with A (70B6H)
+.syntax_error:
 	pop bc                          ; 7AA1  c1
 	call PORT31SET                  ; 7AA2  cdaf7a
-	jp L70C2                        ; 7AA5  c3c270       error 1 (70C2H)
-L7AA8:
+	jp STMT_ERR4_1                  ; 7AA5  c3c270       error 1 (70C2H)
+.error_19:
 	pop bc                          ; 7AA8  c1
 	call PORT31SET                  ; 7AA9  cdaf7a
-	jp L70CA                        ; 7AAC  c3ca70       error 19 (70CAH)
+	jp STMT_ERR4_19                 ; 7AAC  c3ca70       error 19 (70CAH)
 
 
 
@@ -10370,9 +10648,9 @@ SWAPB15:
 	ld l, e                         ; 7AC5  6b
 	bit 7, h                        ; 7AC6  cb7c         b15 set?
 	res 7, h                        ; 7AC8  cbbc         yes: clear it
-	jr nz, L7ACE                    ; 7ACA  2002
+	jr nz, .ret                     ; 7ACA  2002
 	set 7, h                        ; 7ACC  cbfc         no: set it
-L7ACE:
+.ret:
 	pop de                          ; 7ACE  d1
 	ret                             ; 7ACF  c9
 
@@ -10408,20 +10686,21 @@ LPSPACES4:
 	xor a                           ; 7ADF  af
 	cp b                            ; 7AE0  b8           none?
 	ret z                           ; 7AE1  c8
-L7AE2:
+.next_space:
 	ld a, 0x20                      ; 7AE2  3e20
 	push bc                         ; 7AE4  c5
 	ld b, 0x01                      ; 7AE5  0601
 	call LPOUTB                     ; 7AE7  cd3a78
 	pop bc                          ; 7AEA  c1
 	ret c                           ; 7AEB  d8
-	djnz L7AE2                      ; 7AEC  10f4
+	djnz .next_space                ; 7AEC  10f4
 	ret                             ; 7AEE  c9
 
 
 
 ;------------------------------------------------------------------------------
-; 7AEFH - Print B one-byte characters from HL (LPCODE: new line when the line is full)
+; 7AEFH - Print B one-byte characters from HL, new line when the line is full
+; Through LPCODE.
 ;
 ;   Entry parameters: HL -> text, B = length (not 0)
 ; Modified registers: AF, B, DE (POUTCHR), HL -> past the text
@@ -10464,7 +10743,7 @@ LLISTLINE:
 	pop hl                          ; 7B02  e1
 	ld a, (0xF18E)                  ; 7B03  3a8ef1
 	bit 0, a                        ; 7B06  cb47         LLIST * (F18EH b0)?
-	jp z, L7B17                     ; 7B08  ca177b       no: with the line number
+	jp z, .line_number              ; 7B08  ca177b       no: with the line number
 	inc hl                          ; 7B0B  23           skip number and length
 	inc hl                          ; 7B0C  23
 	inc hl                          ; 7B0D  23
@@ -10472,12 +10751,12 @@ LLISTLINE:
 	inc hl                          ; 7B0F  23
 	dec b                           ; 7B10  05
 	cp 0x27                         ; 7B11  fe27         apostrophe?
-	jr z, L7B61                     ; 7B13  284c         yes: print the rest without number
+	jr z, LLIST_TEXT                ; 7B13  284c         yes: print the rest without number
 	and a                           ; 7B15  a7           no: line not listed, NC
 	ret                             ; 7B16  c9
 
 ; The line number, right-aligned in 5 columns, and ':'.
-L7B17:
+.line_number:
 	ld a, (hl)                      ; 7B17  7e           DE = line number (high byte first)
 	ld d, a                         ; 7B18  57
 	inc hl                          ; 7B19  23
@@ -10496,7 +10775,7 @@ L7B17:
 	ld hl, 0xFB6F                   ; 7B2A  216ffb
 	ld a, 0x05                      ; 7B2D  3e05         5 - digits
 	sub b                           ; 7B2F  90
-	jr z, L7B3E                     ; 7B30  280c         5 digits: no padding
+	jr z, .print_digits             ; 7B30  280c         5 digits: no padding
 	push bc                         ; 7B32  c5
 	push hl                         ; 7B33  e5
 	ld c, b                         ; 7B34  48
@@ -10504,18 +10783,18 @@ L7B17:
 	call LPSPACES4                  ; 7B36  cddf7a       leading blanks
 	pop hl                          ; 7B39  e1
 	pop bc                          ; 7B3A  c1
-	jp c, L7C14                     ; 7B3B  da147c
-L7B3E:
+	jp c, LLIST_TEXT.pop_error      ; 7B3B  da147c
+.print_digits:
 	call LPSTR                      ; 7B3E  cdef7a       the digits
-	jp c, L7C14                     ; 7B41  da147c
+	jp c, LLIST_TEXT.pop_error      ; 7B41  da147c
 	ld a, 0x3A                      ; 7B44  3e3a         ':'
 	ld b, 0x01                      ; 7B46  0601
 	call LPOUTB                     ; 7B48  cd3a78
-	jp c, L7C14                     ; 7B4B  da147c
+	jp c, LLIST_TEXT.pop_error      ; 7B4B  da147c
 	pop hl                          ; 7B4E  e1           HL -> text, B = length
 	pop bc                          ; 7B4F  c1
 	xor a                           ; 7B50  af           F18EH := 0: indent continuation lines
-	jr L7B63                        ; 7B51  1810
+	jr LLIST_TEXT.set_mode          ; 7B51  1810
 
 
 
@@ -10526,7 +10805,7 @@ L7B3E:
 LLSTQUOTE:
 	ld a, (hl)                      ; 7B53  7e
 	cp 0x27                         ; 7B54  fe27         apostrophe?
-	jr nz, L7B61                    ; 7B56  2009
+	jr nz, LLIST_TEXT               ; 7B56  2009
 	dec b                           ; 7B58  05
 	inc hl                          ; 7B59  23
 	push hl                         ; 7B5A  e5
@@ -10534,49 +10813,54 @@ LLSTQUOTE:
 	set 7, (hl)                     ; 7B5E  cbfe         yes: F187H b7 := 1
 	pop hl                          ; 7B60  e1
 
+
+
+;------------------------------------------------------------------------------
+; 7B61H - LLIST: prints the text of a line, one element per pass
 ; Line loop (shared with LLISTLINE and PEOLRESET): F18EH := A (1 = no indent,
 ; ';' at the end suppresses the new line), then one text element per pass.
-L7B61:
+;------------------------------------------------------------------------------
+LLIST_TEXT:
 	ld a, 0x01                      ; 7B61  3e01         F18EH := 1
-L7B63:
+.set_mode:
 	ld (0xF18E), a                  ; 7B63  328ef1
 	dec b                           ; 7B66  05           B = bytes left
-L7B67:
+.next_element:
 	ld a, (hl)                      ; 7B67  7e           CR?
 	cp 0x0D                         ; 7B68  fe0d
-	jp z, L7C0E                     ; 7B6A  ca0e7c       yes: new line, done
+	jp z, .line_end                 ; 7B6A  ca0e7c       yes: new line, done
 	ld a, b                         ; 7B6D  78
 	cp 0x00                         ; 7B6E  fe00         no bytes left?
-	jp z, L7C0E                     ; 7B70  ca0e7c
+	jp z, .line_end                 ; 7B70  ca0e7c
 	push hl                         ; 7B73  e5
 	ld hl, 0xF18E                   ; 7B74  218ef1
 	bit 0, (hl)                     ; 7B77  cb46         F18EH b0 (no-indent mode)?
 	pop hl                          ; 7B79  e1
-	jr z, L7B93                     ; 7B7A  2817         no: just print the element
+	jr z, .fetch                    ; 7B7A  2817         no: just print the element
 	cp 0x01                         ; 7B7C  fe01         last byte?
-	jr z, L7B87                     ; 7B7E  2807
+	jr z, .last_element             ; 7B7E  2807
 	inc hl                          ; 7B80  23           does a CR follow the element?
 	ld a, (hl)                      ; 7B81  7e
 	dec hl                          ; 7B82  2b
 	cp 0x0D                         ; 7B83  fe0d
-	jr nz, L7B93                    ; 7B85  200c
+	jr nz, .fetch                   ; 7B85  200c
 
 ; Last element in F18EH b0 mode: a final ';' ends the line without a new line.
-L7B87:
+.last_element:
 	push bc                         ; 7B87  c5
 	call LPSKIP                     ; 7B88  cd457c       fetch the element
 	cp 0x3B                         ; 7B8B  fe3b         ';'?
-	jr nz, L7B97                    ; 7B8D  2008         no: print it
+	jr nz, .print_element           ; 7B8D  2008         no: print it
 	pop bc                          ; 7B8F  c1
-	jp L7C12                        ; 7B90  c3127c       yes: NC, no new line
-L7B93:
+	jp .ret_nc                      ; 7B90  c3127c       yes: NC, no new line
+.fetch:
 	push bc                         ; 7B93  c5
 	call LPSKIP                     ; 7B94  cd457c       fetch the element: B = GETCDI attribute
-L7B97:
+.print_element:
 	bit 1, b                        ; 7B97  cb48         token (b1)?
-	jr nz, L7BC5                    ; 7B99  202a
+	jr nz, .keyword                 ; 7B99  202a
 	bit 2, b                        ; 7B9B  cb50         line number (b2)?
-	jr z, L7BB5                     ; 7B9D  2816         no: a character
+	jr z, .character                ; 7B9D  2816         no: a character
 
 ; Line-number operand (1FH, high, low, x): converted to text, 4 bytes counted.
 	push hl                         ; 7B9F  e5
@@ -10591,76 +10875,76 @@ L7B97:
 	ret c                           ; 7BB0  d8
 	dec b                           ; 7BB1  05           4 bytes (2 + 7BC1H / 7BC2H)
 	dec b                           ; 7BB2  05
-	jr L7BC1                        ; 7BB3  180c
+	jr .count_2                     ; 7BB3  180c
 
 ; Character: one byte, or a two-byte character in DE (b3).
-L7BB5:
+.character:
 	push bc                         ; 7BB5  c5
 	call LPCODE                     ; 7BB6  cd537c       print it
 	pop bc                          ; 7BB9  c1
-	jr c, L7C15                     ; 7BBA  3859         error
+	jr c, .pop_error_1              ; 7BBA  3859         error
 	bit 3, b                        ; 7BBC  cb58         two-byte (b3)?
 	pop bc                          ; 7BBE  c1
-	jr z, L7BC2                     ; 7BBF  2801         no: count 1
-L7BC1:
+	jr z, .count_1                  ; 7BBF  2801         no: count 1
+.count_2:
 	dec b                           ; 7BC1  05           2 bytes
-L7BC2:
+.count_1:
 	dec b                           ; 7BC2  05
-	jr L7B67                        ; 7BC3  18a2
+	jr .next_element                ; 7BC3  18a2
 
 ; Keyword: ELSE (F283H) is stepped over by one byte more (GETCDI stops on it).
-L7BC5:
+.keyword:
 	push hl                         ; 7BC5  e5
 	ld hl, 0xF283                   ; 7BC6  2183f2       ELSE?
 	and a                           ; 7BC9  a7
 	sbc hl, de                      ; 7BCA  ed52
 	pop hl                          ; 7BCC  e1
-	jr nz, L7BD0                    ; 7BCD  2001
+	jr nz, .detokenize              ; 7BCD  2001
 	inc hl                          ; 7BCF  23           yes: past its second byte
-L7BD0:
+.detokenize:
 	push hl                         ; 7BD0  e5
 	call DETOKEN                    ; 7BD1  cdd07a       keyword text -> FB74H, B = length
-	jr c, L7C00                     ; 7BD4  382a         unknown token: '~'
+	jr c, .unknown_token            ; 7BD4  382a         unknown token: '~'
 	push hl                         ; 7BD6  e5
 	push bc                         ; 7BD7  c5
 	call PIOCS19                    ; 7BD8  cd8c6b       A = characters left on the line
 	pop bc                          ; 7BDB  c1
 	pop hl                          ; 7BDC  e1
 	cp b                            ; 7BDD  b8           fills the line exactly?
-	jr z, L7BF8                     ; 7BDE  2818         yes: no blank after it
+	jr z, .fills_line               ; 7BDE  2818         yes: no blank after it
 	call c, LPNEWLINE4              ; 7BE0  dc247c       does not fit: new line, indent
-	jp c, L7C14                     ; 7BE3  da147c       error
+	jp c, .pop_error                ; 7BE3  da147c       error
 	call LPSTR2                     ; 7BE6  cd177c       the keyword
-	jp c, L7C14                     ; 7BE9  da147c
+	jp c, .pop_error                ; 7BE9  da147c
 	ld a, 0x20                      ; 7BEC  3e20         blank after the keyword
 	ld b, 0x01                      ; 7BEE  0601
 	call LPCODE                     ; 7BF0  cd537c
-	jp c, L7C14                     ; 7BF3  da147c
-	jr L7C09                        ; 7BF6  1811
-L7BF8:
+	jp c, .pop_error                ; 7BF3  da147c
+	jr .keyword_done                ; 7BF6  1811
+.fills_line:
 	call LPSTR2                     ; 7BF8  cd177c       the keyword, no blank
-	jp c, L7C14                     ; 7BFB  da147c
-	jr L7C09                        ; 7BFE  1809
-L7C00:
+	jp c, .pop_error                ; 7BFB  da147c
+	jr .keyword_done                ; 7BFE  1809
+.unknown_token:
 	ld a, 0x7E                      ; 7C00  3e7e         unknown token: print '~'
 	ld b, 0x01                      ; 7C02  0601
 	call LPCODE                     ; 7C04  cd537c
-	jr c, L7C14                     ; 7C07  380b
-L7C09:
+	jr c, .pop_error                ; 7C07  380b
+.keyword_done:
 	pop hl                          ; 7C09  e1           HL -> next element
 	pop bc                          ; 7C0A  c1
-	jp L7BC1                        ; 7C0B  c3c17b       count 2 bytes
-L7C0E:
+	jp .count_2                     ; 7C0B  c3c17b       count 2 bytes
+.line_end:
 	call PCRLF                      ; 7C0E  cd4258       end of the line: new line
 	ret c                           ; 7C11  d8
-L7C12:
+.ret_nc:
 	and a                           ; 7C12  a7           NC
 	ret                             ; 7C13  c9
 
 ; Error exits with one or two words still on the stack.
-L7C14:
+.pop_error:
 	pop hl                          ; 7C14  e1
-L7C15:
+.pop_error_1:
 	pop bc                          ; 7C15  c1
 	ret                             ; 7C16  c9
 
@@ -10714,16 +10998,16 @@ LPINDENT:
 	ret nz                          ; 7C31  c0           yes: nothing
 	push bc                         ; 7C32  c5
 	ld b, 0x06                      ; 7C33  0606         6 columns (5 digits and ':')
-L7C35:
+.next_space:
 	push bc                         ; 7C35  c5
 	ld a, 0x20                      ; 7C36  3e20
 	ld b, 0x01                      ; 7C38  0601
 	call LPOUTB                     ; 7C3A  cd3a78
 	pop bc                          ; 7C3D  c1
-	jr c, L7C43                     ; 7C3E  3803
-	djnz L7C35                      ; 7C40  10f3
+	jr c, .ret                      ; 7C3E  3803
+	djnz .next_space                ; 7C40  10f3
 	and a                           ; 7C42  a7
-L7C43:
+.ret:
 	pop bc                          ; 7C43  c1
 	ret                             ; 7C44  c9
 
@@ -10744,11 +11028,11 @@ LPSKIP:
 	ld b, 0x01                      ; 7C45  0601         B = 1 for the insert mark
 	ld a, (hl)                      ; 7C47  7e
 	cp 0x1E                         ; 7C48  fe1e         insert mark 1EH?
-	jr z, L7C51                     ; 7C4A  2805         yes: step over it
+	jr z, .step_over                ; 7C4A  2805         yes: step over it
 	call ISEOS                      ; 7C4C  cd8570       classify, step; end of a statement?
 	ret nc                          ; 7C4F  d0           no: done
 	ccf                             ; 7C50  3f           NC
-L7C51:
+.step_over:
 	inc hl                          ; 7C51  23           past ':' / CR / ELSE byte
 	ret                             ; 7C52  c9
 
@@ -10774,33 +11058,33 @@ LPCODE:
 	pop bc                          ; 7C5A  c1
 	push bc                         ; 7C5B  c5
 	cp 0x00                         ; 7C5C  fe00         none?
-	jr z, L7C69                     ; 7C5E  2809         yes: new line
+	jr z, .new_line                 ; 7C5E  2809         yes: new line
 	bit 3, b                        ; 7C60  cb58         two-byte character?
-	jr z, L7C73                     ; 7C62  280f
+	jr z, .print                    ; 7C62  280f
 	dec a                           ; 7C64  3d           only one left?
 	cp 0x00                         ; 7C65  fe00
-	jr nz, L7C73                    ; 7C67  200a         no: room enough
-L7C69:
+	jr nz, .print                   ; 7C67  200a         no: room enough
+.new_line:
 	call PCRLF                      ; 7C69  cd4258       new line
-	jr c, L7C84                     ; 7C6C  3816
+	jr c, .error                    ; 7C6C  3816
 	call LPINDENT                   ; 7C6E  cd2c7c       indent
-	jr c, L7C84                     ; 7C71  3811
-L7C73:
+	jr c, .error                    ; 7C71  3811
+.print:
 	pop bc                          ; 7C73  c1
 	pop de                          ; 7C74  d1
 	ld a, c                         ; 7C75  79           A = code
 	bit 3, b                        ; 7C76  cb58         two-byte character?
-	jr nz, L7C7F                    ; 7C78  2005
+	jr nz, .two_byte                ; 7C78  2005
 	call POUTCHR                    ; 7C7A  cd4c6f       print A
 	pop hl                          ; 7C7D  e1
 	ret                             ; 7C7E  c9
-L7C7F:
+.two_byte:
 	call POUTKANA                   ; 7C7F  cd886f       print DE (two-byte)
 	pop hl                          ; 7C82  e1
 	ret                             ; 7C83  c9
 
 ; Error exit: CY and A = error code.
-L7C84:
+.error:
 	pop bc                          ; 7C84  c1
 	pop de                          ; 7C85  d1
 	pop hl                          ; 7C86  e1
@@ -10828,17 +11112,17 @@ L7C84:
 ;------------------------------------------------------------------------------
 B4INTFN:
 	cp 0x00                         ; 7C8C  fe00         peripheral interrupt?
-	jr z, L7CAC                     ; 7C8E  281c
+	jr z, .panel_key                ; 7C8E  281c
 	cp 0x02                         ; 7C90  fe02         1/64 s tick?
 	ret z                           ; 7C92  c8           yes: nothing
 	cp 0x0A                         ; 7C93  fe0a         0AH?
-	jr z, L7C9C                     ; 7C95  2805
+	jr z, .save_port_80             ; 7C95  2805
 	cp 0x0B                         ; 7C97  fe0b         0BH?
-	jr z, L7CA6                     ; 7C99  280b
+	jr z, .restore_port_80          ; 7C99  280b
 	ret                             ; 7C9B  c9           0.5 s tick and others: nothing
 
 ; A = 0AH: keep port 80H in F193H, then port 80H := FFH.
-L7C9C:
+.save_port_80:
 	in a, (0x80)                    ; 7C9C  db80
 	ld (0xF193), a                  ; 7C9E  3293f1
 	ld a, 0xFF                      ; 7CA1  3eff
@@ -10846,13 +11130,13 @@ L7C9C:
 	ret                             ; 7CA5  c9
 
 ; A = 0BH: port 80H back from F193H.
-L7CA6:
+.restore_port_80:
 	ld a, (0xF193)                  ; 7CA6  3a93f1
 	out (0x80), a                   ; 7CA9  d380
 	ret                             ; 7CAB  c9
 
 ; A = 0: panel key. The key interrupts (port 80H b0-2) are off meanwhile.
-L7CAC:
+.panel_key:
 	push af                         ; 7CAC  f5
 	push bc                         ; 7CAD  c5
 	push de                         ; 7CAE  d5
@@ -10862,94 +11146,94 @@ L7CAC:
 	out (0x80), a                   ; 7CB4  d380
 	ld d, 0x07                      ; 7CB6  1607         panel keys b0-b2 of port 81H
 	call LIMITSW                    ; 7CB8  cd2957       key down (2 of 3 readings)?
-	jp nc, L7E69                    ; 7CBB  d2697e       no: done
+	jp nc, PKEY_END                 ; 7CBB  d2697e       no: done
 	in a, (0x81)                    ; 7CBE  db81         B = key bits
 	ld b, a                         ; 7CC0  47
 	push bc                         ; 7CC1  c5
 	ld a, (0xF9EF)                  ; 7CC2  3aeff9
 	bit 5, a                        ; 7CC5  cb6f         battery empty (F9EFH b5)?
-	jp nz, L7E84                    ; 7CC7  c2847e       yes: ignore the key
+	jp nz, PKEY_END.ignore_key      ; 7CC7  c2847e       yes: ignore the key
 	bit 7, a                        ; 7CCA  cb7f         hardware initialised (F9EFH b7)?
-	jp z, L7E84                     ; 7CCC  ca847e       no: ignore the key
+	jp z, PKEY_END.ignore_key       ; 7CCC  ca847e       no: ignore the key
 	call PENUPCMD                   ; 7CCF  cdfd69       raise the pen
-	jp c, L7E84                     ; 7CD2  da847e       error: done
+	jp c, PKEY_END.ignore_key       ; 7CD2  da847e       error: done
 	call MOTORSOFF                  ; 7CD5  cd8a54       pen motor off
 	ld a, 0x01                      ; 7CD8  3e01         BREAK forbidden (F9EFH b3) until the end
 	call PKANAMODE                  ; 7CDA  cd3b6f
 	pop bc                          ; 7CDD  c1
 	bit 0, b                        ; 7CDE  cb40         key b0 (colour)?
-	jr nz, L7CEA                    ; 7CE0  2008
+	jr nz, .colour_key              ; 7CE0  2008
 	bit 1, b                        ; 7CE2  cb48         key b1?
-	jp nz, L7DAC                    ; 7CE4  c2ac7d
-	jp L7E2D                        ; 7CE7  c32d7e       key b2
+	jp nz, PKEY_FEED                ; 7CE4  c2ac7d
+	jp PKEY_BACKFEED                ; 7CE7  c32d7e       key b2
 
 ; Key b0: next colour; with SHIFT the pen-change position (as PCHGPEN).
-L7CEA:
+.colour_key:
 	call KEYIS1                     ; 7CEA  cd117f       SHIFT (key code 01H) down?
-	jr z, L7CF5                     ; 7CED  2806
+	jr z, .pen_change               ; 7CED  2806
 	call NEXTCOLOR                  ; 7CEF  cd037f       no: next pen colour
-	jp L7E69                        ; 7CF2  c3697e
-L7CF5:
+	jp PKEY_END                     ; 7CF2  c3697e
+.pen_change:
 	ld hl, 0xF9EF                   ; 7CF5  21eff9
 	bit 6, (hl)                     ; 7CF8  cb76         at the pen-change position (F9EFH b6)?
-	jr z, L7D0F                     ; 7CFA  2813
+	jr z, .to_pen_change            ; 7CFA  2813
 	ld hl, (0xF195)                 ; 7CFC  2a95f1       yes: back to the saved X (F195H)
 	call PMOVEX2                    ; 7CFF  cd8a7e
-	jp c, L7D56                     ; 7D02  da567d
+	jp c, .shift_off                ; 7D02  da567d
 	ld a, (0xF9EF)                  ; 7D05  3aeff9
 	res 6, a                        ; 7D08  cbb7         F9EFH b6 := 0
 	ld (0xF9EF), a                  ; 7D0A  32eff9
-	jr L7D56                        ; 7D0D  1847
-L7D0F:
+	jr .shift_off                   ; 7D0D  1847
+.to_pen_change:
 	ld hl, (0xF9E0)                 ; 7D0F  2ae0f9       F195H := pen X
 	ld (0xF195), hl                 ; 7D12  2295f1
 	call PMOVEMID                   ; 7D15  cd8c7e       carriage to the pen-change position
-	jp c, L7D56                     ; 7D18  da567d
+	jp c, .shift_off                ; 7D18  da567d
 	ld a, (0xF9EF)                  ; 7D1B  3aeff9
 	set 6, a                        ; 7D1E  cbf7         F9EFH b6 := 1
 	ld (0xF9EF), a                  ; 7D20  32eff9
-	jr L7D56                        ; 7D23  1831
+	jr .shift_off                   ; 7D23  1831
 
 ; SHIFT + key b2: carriage left by character steps (F182H) while the key is
 ; held, not past the left margin; nothing at the pen-change position.
-L7D25:
+.carriage_left:
 	ld a, (0xF9EF)                  ; 7D25  3aeff9
 	bit 6, a                        ; 7D28  cb77         at the pen-change position?
-	jp nz, L7D56                    ; 7D2A  c2567d
+	jp nz, .shift_off               ; 7D2A  c2567d
 	ld d, 0x04                      ; 7D2D  1604         key b2
 	call LIMITSW                    ; 7D2F  cd2957       still held?
-	jr nc, L7D56                    ; 7D32  3022         no: done
+	jr nc, .shift_off               ; 7D32  3022         no: done
 	ld a, (0xF182)                  ; 7D34  3a82f1       B = character advance
 	ld b, a                         ; 7D37  47
 	call FEEDFWD                    ; 7D38  cd8e7d       carriage left B double steps
-	jr c, L7D56                     ; 7D3B  3819
-	jr L7D25                        ; 7D3D  18e6
+	jr c, .shift_off                ; 7D3B  3819
+	jr .carriage_left               ; 7D3D  18e6
 
 ; SHIFT + key b1: carriage right the same way, not past max X (F18FH).
-L7D3F:
+.carriage_right:
 	ld a, (0xF9EF)                  ; 7D3F  3aeff9
 	bit 6, a                        ; 7D42  cb77         at the pen-change position?
-	jr nz, L7D56                    ; 7D44  2010
+	jr nz, .shift_off               ; 7D44  2010
 	ld d, 0x02                      ; 7D46  1602         key b1
 	call LIMITSW                    ; 7D48  cd2957       still held?
-	jr nc, L7D56                    ; 7D4B  3009         no: done
+	jr nc, .shift_off               ; 7D4B  3009         no: done
 	ld a, (0xF182)                  ; 7D4D  3a82f1       B = character advance
 	ld b, a                         ; 7D50  47
 	call FEEDBACK                   ; 7D51  cd6c7d       carriage right B double steps
-	jr nc, L7D3F                    ; 7D54  30e9
+	jr nc, .carriage_right          ; 7D54  30e9
 
 ; Turn the SHIFT symbol off (SYMB0 b1), unless the LCD is busy (LCDWK2 b1).
-L7D56:
+.shift_off:
 	ld a, (LCDWK2)                  ; 7D56  3a5ef0       LCD access suppressed in the ISR?
 	bit 1, a                        ; 7D59  cb4f
-	jr nz, L7D69                    ; 7D5B  200c         yes: leave the symbol
+	jr nz, .key_done                ; 7D5B  200c         yes: leave the symbol
 	ld b, 0x00                      ; 7D5D  0600         A = SYMB0
 	call SMBLREAD                   ; 7D5F  cd3901
 	res 1, a                        ; 7D62  cb8f         SHIFT symbol off
 	ld b, 0x00                      ; 7D64  0600
 	call SMBLSET                    ; 7D66  cd3c01
-L7D69:
-	jp L7E69                        ; 7D69  c3697e
+.key_done:
+	jp PKEY_END                     ; 7D69  c3697e
 
 
 
@@ -10971,18 +11255,18 @@ FEEDBACK:
 	scf                             ; 7D76  37           NC
 	ccf                             ; 7D77  3f
 	sbc hl, de                      ; 7D78  ed52         pen X - max X
-	jr nc, L7D8A                    ; 7D7A  300e         at max X: stop (NC)
+	jr nc, .pop_ret                 ; 7D7A  300e         at max X: stop (NC)
 	ld c, 0x03                      ; 7D7C  0e03         step +X
 	call FEEDSTEP                   ; 7D7E  cdc756       two steps right
-	jr c, L7D8A                     ; 7D81  3807
+	jr c, .pop_ret                  ; 7D81  3807
 	pop bc                          ; 7D83  c1
 	pop de                          ; 7D84  d1
 	pop hl                          ; 7D85  e1
 	djnz FEEDBACK                   ; 7D86  10e4         B times
-L7D88:
+.ret_nc:
 	xor a                           ; 7D88  af           NC
 	ret                             ; 7D89  c9
-L7D8A:
+.pop_ret:
 	pop bc                          ; 7D8A  c1
 	pop de                          ; 7D8B  d1
 	pop hl                          ; 7D8C  e1
@@ -11007,76 +11291,81 @@ FEEDFWD:
 	scf                             ; 7D98  37           NC
 	ccf                             ; 7D99  3f
 	sbc hl, de                      ; 7D9A  ed52         min X - pen X
-	jr nc, L7D8A                    ; 7D9C  30ec         at the left margin: stop (NC)
+	jr nc, FEEDBACK.pop_ret         ; 7D9C  30ec         at the left margin: stop (NC)
 	ld c, 0x01                      ; 7D9E  0e01         step -X
 	call FEEDSTEP                   ; 7DA0  cdc756       two steps left
-	jr c, L7D8A                     ; 7DA3  38e5
+	jr c, FEEDBACK.pop_ret          ; 7DA3  38e5
 	pop bc                          ; 7DA5  c1
 	pop de                          ; 7DA6  d1
 	pop hl                          ; 7DA7  e1
 	djnz FEEDFWD                    ; 7DA8  10e4         B times
-	jr L7D88                        ; 7DAA  18dc
+	jr FEEDBACK.ret_nc              ; 7DAA  18dc
 
+
+
+;------------------------------------------------------------------------------
+; 7DACH - Panel key b1 of the interrupt hook: paper feed -Y
 ; Key b1: DEF (SYMB0 b7) set gives the pen-drum feed below, SHIFT the carriage
 ; right (7D3FH), otherwise the paper feed at 7DF8H.
-L7DAC:
+;------------------------------------------------------------------------------
+PKEY_FEED:
 	ld b, 0x00                      ; 7DAC  0600
 	call SMBLREAD                   ; 7DAE  cd3901       A = SYMB0
 	bit 7, a                        ; 7DB1  cb7f         DEF symbol on?
-	jr z, L7DEF                     ; 7DB3  283a         no
+	jr z, .no_def                   ; 7DB3  283a         no
 
 ; DEF + key b1: carriage to X = 3C0H while the key is held, drum 7 phases back
 ; and 4 COLORSTEPs, paper -Y while held, 28 COLORSTEPs and the drum home, then
 ; the carriage to the left margin; a new press of b1 on the way repeats it all.
-L7DB5:
+.drum_feed:
 	ld d, 0x02                      ; 7DB5  1602         key b1
 	call PMOVE3C0                   ; 7DB7  cda27e       carriage to X = 3C0H while held
-	jr nc, L7DC4                    ; 7DBA  3008         arrived
+	jr nc, .turn_drum               ; 7DBA  3008         arrived
 	cp 0x00                         ; 7DBC  fe00         released (A = 0)?
 	scf                             ; 7DBE  37
-	jr z, L7DDC                     ; 7DBF  281b         yes: carriage to the left margin
-	jp L7E68                        ; 7DC1  c3687e
-L7DC4:
+	jr z, .to_left_margin           ; 7DBF  281b         yes: carriage to the left margin
+	jp PKEY_BACKFEED.exit           ; 7DC1  c3687e
+.turn_drum:
 	call COLORBACK7                 ; 7DC4  cd2055       drum 7 phases back
 	call COLORSTEPS4                ; 7DC7  cd1b7f       4 x COLORSTEP
-	jp c, L7E68                     ; 7DCA  da687e
+	jp c, PKEY_BACKFEED.exit        ; 7DCA  da687e
 	call PHOMEY                     ; 7DCD  cd117e       paper -Y while key b1 is held
-	jp nz, L7E68                    ; 7DD0  c2687e       error: done
+	jp nz, PKEY_BACKFEED.exit       ; 7DD0  c2687e       error: done
 	call COLORSTEPS1C               ; 7DD3  cd177f       28 x COLORSTEP
 	call COLORHOME                  ; 7DD6  cd0d55       drum 7 phases forward, motor off
-	jp c, L7E68                     ; 7DD9  da687e
-L7DDC:
+	jp c, PKEY_BACKFEED.exit        ; 7DD9  da687e
+.to_left_margin:
 	ld hl, (0xF191)                 ; 7DDC  2a91f1       carriage to the left margin (F191H)
 	ld d, 0x02                      ; 7DDF  1602         stop when key b1 is pressed
 	call PMOVEORG2                  ; 7DE1  cd9a7e
-	jp nc, L7E69                    ; 7DE4  d2697e       arrived: done
+	jp nc, PKEY_END                 ; 7DE4  d2697e       arrived: done
 	cp 0x00                         ; 7DE7  fe00         key pressed (A = 0)?
 	scf                             ; 7DE9  37
-	jp nz, L7E68                    ; 7DEA  c2687e       no: error, done
-	jr L7DB5                        ; 7DED  18c6         yes: again
+	jp nz, PKEY_BACKFEED.exit       ; 7DEA  c2687e       no: error, done
+	jr .drum_feed                   ; 7DED  18c6         yes: again
 
 ; Key b1 without DEF: SHIFT moves the carriage right, otherwise the pen X is
 ; kept in F9E4H for the way back.
-L7DEF:
+.no_def:
 	call KEYIS1                     ; 7DEF  cd117f       SHIFT held?
-	jp z, L7D3F                     ; 7DF2  ca3f7d       yes: carriage right
+	jp z, B4INTFN.carriage_right    ; 7DF2  ca3f7d       yes: carriage right
 	call PORGSET                    ; 7DF5  cd267e       F9E4H := pen X
 
 ; Paper feed -Y while key b1 is held, the carriage first to X = 3C0H (not with
 ; F9F8H b5). Also re-entered when b1 is pressed again on the way back.
-L7DF8:
+.feed:
 	ld a, (0xF9F8)                  ; 7DF8  3af8f9
 	bit 5, a                        ; 7DFB  cb6f         F9F8H b5: feed where the carriage is?
-	jr nz, L7E0C                    ; 7DFD  200d
+	jr nz, .feed_held               ; 7DFD  200d
 	ld d, 0x02                      ; 7DFF  1602         key b1
 	call PMOVE3C0                   ; 7E01  cda27e       carriage to X = 3C0H while held
-	jr nc, L7E0C                    ; 7E04  3006         arrived: feed
+	jr nc, .feed_held               ; 7E04  3006         arrived: feed
 	cp 0x00                         ; 7E06  fe00         released (A = 0)?
-	jr z, L7E4D                     ; 7E08  2843         yes: carriage back
-	jr L7E69                        ; 7E0A  185d
-L7E0C:
+	jr z, PKEY_BACKFEED.carriage_back ; 7E08  2843         yes: carriage back
+	jr PKEY_END                     ; 7E0A  185d
+.feed_held:
 	call PHOMEY                     ; 7E0C  cd117e       paper -Y while key b1 is held
-	jr L7E4D                        ; 7E0F  183c         carriage back
+	jr PKEY_BACKFEED.carriage_back  ; 7E0F  183c         carriage back
 
 
 
@@ -11112,44 +11401,54 @@ PORGSET:
 	ld (0xF9E4), hl                 ; 7E29  22e4f9       F9E4H := pen X
 	ret                             ; 7E2C  c9
 
+
+
+;------------------------------------------------------------------------------
+; 7E2DH - Panel key b2 of the interrupt hook: paper feed +Y
 ; Key b2: SHIFT moves the carriage left (7D25H), otherwise paper +Y while held.
-L7E2D:
+;------------------------------------------------------------------------------
+PKEY_BACKFEED:
 	call KEYIS1                     ; 7E2D  cd117f       SHIFT held?
-	jp z, L7D25                     ; 7E30  ca257d       yes: carriage left
+	jp z, B4INTFN.carriage_left     ; 7E30  ca257d       yes: carriage left
 	call PORGSET                    ; 7E33  cd267e       F9E4H := pen X
-L7E36:
+.feed:
 	ld hl, 0x0000                   ; 7E36  210000
 	ld (0xF188), hl                 ; 7E39  2288f1       F188H := 0 (paper position)
 	ld hl, 0xFFFF                   ; 7E3C  21ffff
 	ld d, 0x04                      ; 7E3F  1604         while key b2 is held
 	ld c, 0x30                      ; 7E41  0e30         Y step, +Y
 	call PMOVEHL                    ; 7E43  cdab7e
-	jr nc, L7E36                    ; 7E46  30ee         all steps made: go on feeding
+	jr nc, .feed                    ; 7E46  30ee         all steps made: go on feeding
 	cp 0x00                         ; 7E48  fe00         released (A = 0)?
 	scf                             ; 7E4A  37
-	jr nz, L7E69                    ; 7E4B  201c         no: error, done
+	jr nz, PKEY_END                 ; 7E4B  201c         no: error, done
 
 ; Carriage back to the kept X (F9E4H); a press of b1 / b2 on the way starts
 ; that feed again.
-L7E4D:
+.carriage_back:
 	ld d, 0x06                      ; 7E4D  1606         stop when key b1 or b2 is pressed
 	call PMOVEORG                   ; 7E4F  cd977e       carriage back to F9E4H
-	jr nc, L7E69                    ; 7E52  3015         arrived: done
+	jr nc, PKEY_END                 ; 7E52  3015         arrived: done
 	cp 0x00                         ; 7E54  fe00         key pressed (A = 0)?
 	scf                             ; 7E56  37
-	jr nz, L7E69                    ; 7E57  2010         no: error, done
+	jr nz, PKEY_END                 ; 7E57  2010         no: error, done
 	ld d, 0x02                      ; 7E59  1602
 	call LIMITSW                    ; 7E5B  cd2957       key b1?
-	jp c, L7DF8                     ; 7E5E  daf87d       yes: feed -Y again
+	jp c, PKEY_FEED.feed            ; 7E5E  daf87d       yes: feed -Y again
 	ld d, 0x04                      ; 7E61  1604
 	call LIMITSW                    ; 7E63  cd2957       key b2?
-	jr c, L7E36                     ; 7E66  38ce         yes: feed +Y again
-L7E68:
+	jr c, .feed                     ; 7E66  38ce         yes: feed +Y again
+.exit:
 	nop                             ; 7E68  00
 
-; End of the key handling: motors off, F9E4H / F9E2H := 0, F9EFH b3 := 0, port
+
+
+;------------------------------------------------------------------------------
+; 7E69H - End of the panel key handling: motors off, key interrupts on
+; Motors off, F9E4H / F9E2H := 0, F9EFH b3 := 0, port
 ; 80H b0-2 := 1 (as PPOWERON), registers back.
-L7E69:
+;------------------------------------------------------------------------------
+PKEY_END:
 	call ALLOFF                     ; 7E69  cde056       motors off
 	ld hl, 0x0000                   ; 7E6C  210000
 	ld (0xF9E4), hl                 ; 7E6F  22e4f9       F9E4H := 0 (overrun counters)
@@ -11164,9 +11463,9 @@ L7E69:
 	pop bc                          ; 7E81  c1
 	pop af                          ; 7E82  f1
 	ret                             ; 7E83  c9
-L7E84:
+.ignore_key:
 	pop bc                          ; 7E84  c1
-	jr L7E69                        ; 7E85  18e2
+	jr PKEY_END                     ; 7E85  18e2
 
 
 
@@ -11184,7 +11483,7 @@ PMOVEX:
 ; 7E8AH - Move the carriage to X = HL (no switch test)
 ;------------------------------------------------------------------------------
 PMOVEX2:
-	jr L7E8F                        ; 7E8A  1803
+	jr PMOVEX_HL                    ; 7E8A  1803
 
 
 
@@ -11198,7 +11497,13 @@ PMOVEX2:
 ;------------------------------------------------------------------------------
 PMOVEMID:
 	ld hl, 0x067E                   ; 7E8C  217e06       pen-change X
-L7E8F:
+
+
+
+;------------------------------------------------------------------------------
+; 7E8FH - Move the carriage to X = HL, without a key test
+;------------------------------------------------------------------------------
+PMOVEX_HL:
 	call XHALF                      ; 7E8F  cde07e       HL = double steps, C = direction
 	ret z                           ; 7E92  c8           already there
 	ld d, 0x00                      ; 7E93  1600         D = 0: no key test
@@ -11227,7 +11532,7 @@ PMOVEORG2:
 	call XHALF                      ; 7E9B  cde07e       HL = double steps, C = direction
 	pop de                          ; 7E9E  d1
 	ret z                           ; 7E9F  c8           already there: NC
-	jr L7ECB                        ; 7EA0  1829         steps until a key is pressed
+	jr PMOVEHL_UNTIL                ; 7EA0  1829         steps until a key is pressed
 
 
 
@@ -11249,7 +11554,8 @@ PMOVE3C0:
 
 
 ;------------------------------------------------------------------------------
-; 7EABH - Make HL double steps (FEEDSTEP) with the step bits C while panel key D is held
+; 7EABH - Make HL double steps with the step bits C while panel key D is held
+; The steps are made by FEEDSTEP.
 ; D = 0: no key test. The second loop at 7ECBH (PMOVEORG2) is the reverse: it
 ; steps until a key of mask D reads pressed.
 ;
@@ -11267,26 +11573,32 @@ PMOVEHL:
 	push bc                         ; 7EB0  c5
 	xor a                           ; 7EB1  af
 	cp d                            ; 7EB2  ba           key mask 0?
-	jr nz, L7EB8                    ; 7EB3  2003
+	jr nz, .test_key                ; 7EB3  2003
 	scf                             ; 7EB5  37           yes: as if held
-	jr L7EBB                        ; 7EB6  1803
-L7EB8:
+	jr .step_if_held                ; 7EB6  1803
+.test_key:
 	call LIMITSW                    ; 7EB8  cd2957       key still held (2 of 3 readings)?
-L7EBB:
+.step_if_held:
 	pop bc                          ; 7EBB  c1
 	pop de                          ; 7EBC  d1
-	jr nc, L7EC7                    ; 7EBD  3008         released: stop
+	jr nc, .stopped                 ; 7EBD  3008         released: stop
 	call FEEDSTEP                   ; 7EBF  cdc756       two steps
 	pop hl                          ; 7EC2  e1
 	ret c                           ; 7EC3  d8
 	dec hl                          ; 7EC4  2b
 	jr PMOVEHL                      ; 7EC5  18e4
-L7EC7:
+.stopped:
 	pop hl                          ; 7EC7  e1           stopped by the key: A = 0, CY
 	xor a                           ; 7EC8  af
 	scf                             ; 7EC9  37
 	ret                             ; 7ECA  c9
-L7ECB:
+
+
+
+;------------------------------------------------------------------------------
+; 7ECBH - Make HL double steps with the step bits C until panel key D is pressed
+;------------------------------------------------------------------------------
+PMOVEHL_UNTIL:
 	ld a, h                         ; 7ECB  7c           steps left?
 	or l                            ; 7ECC  b5
 	ret z                           ; 7ECD  c8           no: NC
@@ -11296,12 +11608,12 @@ L7ECB:
 	call LIMITSW                    ; 7ED1  cd2957       key pressed?
 	pop bc                          ; 7ED4  c1
 	pop de                          ; 7ED5  d1
-	jr c, L7EC7                     ; 7ED6  38ef         yes: stop (A = 0, CY)
+	jr c, PMOVEHL.stopped           ; 7ED6  38ef         yes: stop (A = 0, CY)
 	call FEEDSTEP                   ; 7ED8  cdc756       two steps
 	pop hl                          ; 7EDB  e1
 	ret c                           ; 7EDC  d8
 	dec hl                          ; 7EDD  2b
-	jr L7ECB                        ; 7EDE  18eb
+	jr PMOVEHL_UNTIL                ; 7EDE  18eb
 
 
 
@@ -11330,10 +11642,10 @@ XHALF:
 	ccf                             ; 7EF2  3f
 	sbc hl, de                      ; 7EF3  ed52         target/2 - X/2
 	ret z                           ; 7EF5  c8           same: Z
-	jr c, L7EFB                     ; 7EF6  3803         target left of the pen?
+	jr c, .left                     ; 7EF6  3803         target left of the pen?
 	ld c, 0x03                      ; 7EF8  0e03         no: C := 03H (right)
 	ret                             ; 7EFA  c9
-L7EFB:
+.left:
 	ld h, d                         ; 7EFB  62
 	ld l, e                         ; 7EFC  6b
 	and a                           ; 7EFD  a7
@@ -11351,10 +11663,10 @@ NEXTCOLOR:
 	and 0x0F                        ; 7F06  e60f
 	inc a                           ; 7F08  3c
 	cp 0x04                         ; 7F09  fe04         past colour 3?
-	jr c, L7F0E                     ; 7F0B  3801
+	jr c, .turn_drum                ; 7F0B  3801
 	xor a                           ; 7F0D  af           yes: colour 0
-L7F0E:
-	jp L6730                        ; 7F0E  c33067       turn the drum to colour A
+.turn_drum:
+	jp COLORSET_J                   ; 7F0E  c33067       turn the drum to colour A
 
 
 
@@ -11376,7 +11688,7 @@ KEYIS1:
 ;------------------------------------------------------------------------------
 COLORSTEPS1C:
 	ld b, 0x1C                      ; 7F17  061c
-	jr L7F1D                        ; 7F19  1802
+	jr COLORSTEPS4.next_step        ; 7F19  1802
 
 
 
@@ -11388,12 +11700,12 @@ COLORSTEPS1C:
 ;------------------------------------------------------------------------------
 COLORSTEPS4:
 	ld b, 0x04                      ; 7F1B  0604         4 times
-L7F1D:
+.next_step:
 	push bc                         ; 7F1D  c5
 	call COLORSTEP                  ; 7F1E  cda454       15 phases back, 15 forward
 	pop bc                          ; 7F21  c1
 	ret c                           ; 7F22  d8
-	djnz L7F1D                      ; 7F23  10f8
+	djnz .next_step                 ; 7F23  10f8
 	and a                           ; 7F25  a7
 	ret                             ; 7F26  c9
 
@@ -11415,35 +11727,35 @@ L7F1D:
 ;------------------------------------------------------------------------------
 B4RESETFN:
 	cp 0x00                         ; 7F27  fe00         0: new / ALL RESET?
-	jr z, L7F38                     ; 7F29  280d
+	jr z, .full_reset               ; 7F29  280d
 	cp 0x01                         ; 7F2B  fe01         1: reset / power-on?
-	jr z, L7F42                     ; 7F2D  2813
+	jr z, .power_on                 ; 7F2D  2813
 	cp 0x02                         ; 7F2F  fe02         2: power-on after APO?
-	jr z, L7F53                     ; 7F31  2820
-L7F33:
+	jr z, .keys_on                  ; 7F31  2820
+.motors_off:
 	call ALLOFF                     ; 7F33  cde056       motors off
 	xor a                           ; 7F36  af
 	ret                             ; 7F37  c9
-L7F38:
+.full_reset:
 	call PRESET                     ; 7F38  cd5f55       reset the work area
-L7F3B:
+.init_hardware:
 	call HARESET                    ; 7F3B  cdbc55       initialise the hardware
-	jr c, L7F5B                     ; 7F3E  381b         error: FA23H b3
-	jr L7F33                        ; 7F40  18f1
-L7F42:
+	jr c, .hardware_error           ; 7F3E  381b         error: FA23H b3
+	jr .motors_off                  ; 7F40  18f1
+.power_on:
 	ld hl, 0xF9F8                   ; 7F42  21f8f9
 	bit 3, (hl)                     ; 7F45  cb5e         F9F8H b3: skip the initialisation?
-	jr nz, L7F33                    ; 7F47  20ea
+	jr nz, .motors_off              ; 7F47  20ea
 	call PINIT                      ; 7F49  cd3155       printer IOCS 00H
 	call PBATTCHK                   ; 7F4C  cd3d57       battery low?
-	jr c, L7F5B                     ; 7F4F  380a         yes: FA23H b3
-	jr L7F3B                        ; 7F51  18e8
-L7F53:
+	jr c, .hardware_error           ; 7F4F  380a         yes: FA23H b3
+	jr .init_hardware               ; 7F51  18e8
+.keys_on:
 	in a, (0x80)                    ; 7F53  db80
 	or 0x07                         ; 7F55  f607         key interrupts on (port 80H b0-2 := 1)
 	out (0x80), a                   ; 7F57  d380
-	jr L7F33                        ; 7F59  18d8
-L7F5B:
+	jr .motors_off                  ; 7F59  18d8
+.hardware_error:
 	ld hl, 0xFA23                   ; 7F5B  2123fa
 	set 3, (hl)                     ; 7F5E  cbde         FA23H b3 := 1, CY
 	ret                             ; 7F60  c9
@@ -11476,42 +11788,42 @@ PIOCS32:
 	ret nc                          ; 7F6B  d0           no: nothing
 	ld a, c                         ; 7F6C  79
 	cp 0x01                         ; 7F6D  fe01         A = 1?
-	jr z, L7FA7                     ; 7F6F  2836         yes: print the value
+	jr z, .print_value              ; 7F6F  2836         yes: print the value
 	ld a, (0xF9F5)                  ; 7F71  3af5f9       B = F9F5H (CSIZE)
 	ld b, a                         ; 7F74  47
 	push bc                         ; 7F75  c5
 	call PGRAPHSET                  ; 7F76  cdcb66       leave graphics mode
 	pop bc                          ; 7F79  c1
-	jr c, L7FA0                     ; 7F7A  3824
+	jr c, .check_break              ; 7F7A  3824
 	ld a, b                         ; 7F7C  78
 	and 0x0F                        ; 7F7D  e60f         A = CSIZE
 	ld hl, 0xF9F8                   ; 7F7F  21f8f9
 	bit 0, (hl)                     ; 7F82  cb46         F9F8H b0: keep the size?
-	jr nz, L7F8C                    ; 7F84  2006
+	jr nz, .set_size                ; 7F84  2006
 	cp 0x01                         ; 7F86  fe01         size 1?
-	jr z, L7F8C                     ; 7F88  2802
+	jr z, .set_size                 ; 7F88  2802
 	ld a, 0x02                      ; 7F8A  3e02         otherwise CSIZE 2
-L7F8C:
+.set_size:
 	call PCSIZE                     ; 7F8C  cdef66       set the size
-	jr c, L7FA0                     ; 7F8F  380f
+	jr c, .check_break              ; 7F8F  380f
 	call PCRLF                      ; 7F91  cd4258       new line
-	jr c, L7FA0                     ; 7F94  380a
+	jr c, .check_break              ; 7F94  380a
 	ld hl, LISTBUF                  ; 7F96  21b0fb       tokenized line buffer
 	ld b, 0xFF                      ; 7F99  06ff         up to 254 bytes, ends at CR
 	call PEOLRESET                  ; 7F9B  cdf27f       print it as an LLIST line
-	jr nc, L7FDA                    ; 7F9E  303a         done
+	jr nc, .success                 ; 7F9E  303a         done
 
 ; Error: BREAK (A = 0) counts as success; otherwise CY and A = code.
-L7FA0:
+.check_break:
 	cp 0x00                         ; 7FA0  fe00         A = 0?
-	jr z, L7FDA                     ; 7FA2  2836         yes: success
+	jr z, .success                  ; 7FA2  2836         yes: success
 	scf                             ; 7FA4  37
-	jr L7FDB                        ; 7FA5  1834
-L7FA7:
+	jr .exit                        ; 7FA5  1834
+.print_value:
 	ld hl, 0xF187                   ; 7FA7  2187f1
 	bit 7, (hl)                     ; 7FAA  cb7e         F187H b7 set (and cleared)?
 	res 7, (hl)                     ; 7FAC  cbbe
-	jr nz, L7FDA                    ; 7FAE  202a         yes: print nothing this time
+	jr nz, .success                 ; 7FAE  202a         yes: print nothing this time
 	ld hl, (USINGFF)                ; 7FB0  2a95f8       keep USINGFF and F897H
 	push hl                         ; 7FB3  e5
 	ld hl, (0xF897)                 ; 7FB4  2a97f8
@@ -11526,14 +11838,14 @@ L7FA7:
 	ld (0xF897), hl                 ; 7FCA  2297f8
 	pop hl                          ; 7FCD  e1
 	ld (USINGFF), hl                ; 7FCE  2295f8
-	jr c, L7FA0                     ; 7FD1  38cd
+	jr c, .check_break              ; 7FD1  38cd
 	push hl                         ; 7FD3  e5
 	call PCRLF                      ; 7FD4  cd4258       new line
 	pop hl                          ; 7FD7  e1
-	jr c, L7FA0                     ; 7FD8  38c6
-L7FDA:
+	jr c, .check_break              ; 7FD8  38c6
+.success:
 	xor a                           ; 7FDA  af           A = 0, NC
-L7FDB:
+.exit:
 	call ALLOFF                     ; 7FDB  cde056       motors off
 	jp PPOWERON                     ; 7FDE  c37767       port 80H, interrupt mask back; return
 
@@ -11554,11 +11866,11 @@ B4ENTRY2C:
 	call PGRAPHSET                  ; 7FE3  cdcb66       leave graphics mode
 	pop bc                          ; 7FE6  c1
 	pop hl                          ; 7FE7  e1
-	jr c, L7FA0                     ; 7FE8  38b6
+	jr c, PIOCS32.check_break       ; 7FE8  38b6
 	inc b                           ; 7FEA  04           + 1: the line loop counts one off
 	call PEOLRESET                  ; 7FEB  cdf27f       print it
-	jr nc, L7FDA                    ; 7FEE  30ea         done
-	jr L7FA0                        ; 7FF0  18ae
+	jr nc, PIOCS32.success          ; 7FEE  30ea         done
+	jr PIOCS32.check_break          ; 7FF0  18ae
 
 
 
@@ -11577,5 +11889,5 @@ PEOLRESET:
 	ld hl, 0xF187                   ; 7FF3  2187f1
 	res 7, (hl)                     ; 7FF6  cbbe         F187H b7 := 0
 	pop hl                          ; 7FF8  e1
-	jp L7B61                        ; 7FF9  c3617b       LLIST line loop
+	jp LLIST_TEXT                   ; 7FF9  c3617b       LLIST line loop
 	.db 0xFF, 0xFF, 0xFF, 0xFF      ; 7FFC  ffffffff

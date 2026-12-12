@@ -675,8 +675,8 @@ FVAL_TBLE:
 	.db 0x29, 0x10, 0x22, 0x20, 0xE2 ; C3E2               )     (D837)
 	.db 0x2E, 0x00, 0x1D, 0x00, 0x58 ; C3E7               .     (D7AD)
 	.db 0x22, 0x00, 0x1D, 0x00, 0x35 ; C3EC               "     (D78A)
-	.db 0x5D, 0xF1, 0x1D, 0x00, 0x5A ; C3F1               Ï     (D7AF)
-	.db 0x5B, 0xF1, 0x1D, 0x10, 0x64 ; C3F6               â     (D7B9)
+	.db 0x5D, 0xF1, 0x1D, 0x00, 0x5A ; C3F1               π     (D7AF)
+	.db 0x5B, 0xF1, 0x1D, 0x10, 0x64 ; C3F6               √     (D7B9)
 	.db 0x26, 0x00, 0x1D, 0x00, 0x39 ; C3FB               &     (D78E)
 
 
@@ -1815,7 +1815,7 @@ FIND_LINE:
 
 
 ;------------------------------------------------------------------------------
-; $CC8B - Searches for line number.
+; $CC8B - Searches for line number
 ;------------------------------------------------------------------------------
 FIND_LINE_1:
 	vej 0xC8                        ; CC8B  c8           a line number follows?
@@ -2626,7 +2626,7 @@ INIT_SYS_ADDR_1:
 
 
 ;------------------------------------------------------------------------------
-; $CFD2 - Entry with X = program start (from $D00F).
+; $CFD2 - Entry with X = program start (from $D00F)
 ;------------------------------------------------------------------------------
 INIT_SYS_ADDR_2:
 	inc x                           ; CFD2  44           X -> text of the first line
@@ -2660,7 +2660,7 @@ INIT_SYS_ADDR_3:
 
 
 ;------------------------------------------------------------------------------
-; $CFF7 - Initializes FOR / GOSUB pointers.  Turns ON ERROR off.
+; $CFF7 - Initializes FOR / GOSUB pointers.  Turns ON ERROR off
 ;------------------------------------------------------------------------------
 INIT_SYS_ADDR_4:
 	ori (ON_ERR_ADD_H),0x80         ; CFF7  eb78b880     b7: no ON ERROR address
@@ -4932,7 +4932,7 @@ GET_VAR_INDEX_31:
 
 
 ;------------------------------------------------------------------------------
-; $D8F0 - Common exit of all operators: UH = 0 done, else UH = error code.
+; $D8F0 - Common exit of all operators: UH = 0 done, else UH = error code
 ;------------------------------------------------------------------------------
 GET_VAR_INDEX_32:
 	ldi uh,0x00                     ; D8F0  6800         UH := 0: no error
@@ -5193,7 +5193,7 @@ BCMD_LEN_3:
 
 
 ;------------------------------------------------------------------------------
-; $D9E7 - Transfers U-Reg as an integer to AR-X in the format 'B2 UH UL'.
+; $D9E7 - Transfers U-Reg as an integer to AR-X in the format 'B2 UH UL'
 ; Fixed: the old header said 82H.  7A04H := B2H, 7A05H := UH, 7A06H := UL.
 ;------------------------------------------------------------------------------
 ARUINT2ARX:
@@ -5258,7 +5258,7 @@ BCMD_RLM_STR_2:
 
 
 ;------------------------------------------------------------------------------
-; $DA25 - Shared exit: error 1 (also used by the expression evaluator).
+; $DA25 - Shared exit: error 1 (also used by the expression evaluator)
 ;------------------------------------------------------------------------------
 BCMD_RLM_STR_3:
 	ldi uh,0x01                     ; DA25  6801         error 1
@@ -5435,7 +5435,7 @@ EVAL_USING:
 
 
 ;------------------------------------------------------------------------------
-; $DAB4 - Read USING parameters and update in memory. Jump in case of error.
+; $DAB4 - Read USING parameters and update in memory. Jump in case of error
 ; The format string is parsed into UH = flags (b0 digits, b4 ',', b5 '+',
 ; b6 '*', b7 '^'), 7A08H = integer places, 7A09H = decimal places + 1,
 ; 7A0AH = '&' count, then stored into USINGF (7895H), USINGM (7896H),
@@ -5638,7 +5638,7 @@ IS_ARX_BCD_1:
 
 
 ;------------------------------------------------------------------------------
-; $DB95 - Checks whether the address in the AR-X is within the string buffer.
+; $DB95 - Checks whether the address in the AR-X is within the string buffer
 ; AR-X must hold a string (7A04H C1H or above), else UH = 11H (error 17) and
 ; the branch to D1.  A string in the string buffer (7B10H..7B5FH) sets the
 ; buffer pointer back to its start, so that copying it again re-uses the room.
@@ -5677,7 +5677,7 @@ IS_VAR_1DIM:
 
 
 ;------------------------------------------------------------------------------
-; $DBB3 - As (28) with A = the number of values wanted (RIGHT$ 2, MID$ 3, ...).
+; $DBB3 - As (28) with A = the number of values wanted (RIGHT$ 2, MID$ 3, ...)
 ; Branches to D1 with UH = 12H (error 18) when NUMARGS <> A.
 ;------------------------------------------------------------------------------
 S_VAR_1DIM_1:
@@ -5776,7 +5776,7 @@ ARX_2_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $DC0C - Transfers AR-X to the memory cell pointed to by X-Reg (8 bytes).
+; $DC0C - Transfers AR-X to the memory cell pointed to by X-Reg (8 bytes)
 ; Fixed wording: AR-X is the source.  Y-Reg preserved, C = 0.
 ;------------------------------------------------------------------------------
 ARX_FRM_MEM:
@@ -5801,7 +5801,7 @@ ARX_FRM_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $DC20 - Stores 8 bytes from address X-Reg to AR-X.
+; $DC20 - Stores 8 bytes from address X-Reg to AR-X
 ;------------------------------------------------------------------------------
 ARX_FRM_BSTK_1:
 	psh y                           ; DC20  fd98
@@ -6032,7 +6032,7 @@ CHECK_AT_END_1:
 
 
 ;------------------------------------------------------------------------------
-; $DCD4 - (C2) Checks for the presence of a specific character or token.
+; $DCD4 - (C2) Checks for the presence of a specific character or token
 ; Fixed: it branches when the character is NOT the expected one.
 ; (C2) reads the next character / token first, (C4) tests U as it is.
 ;       Inline bytes: D1 D2 = token expected (D1 E0H or above),
@@ -6049,7 +6049,7 @@ CHECK_CHAR_TOKEN:
 
 
 ;------------------------------------------------------------------------------
-; $DCD5 - (C4) Checks tokens/characters in U-Reg with data bytes If !=, branch.
+; $DCD5 - (C4) Checks tokens/characters in U-Reg with data bytes If !=, branch
 ;------------------------------------------------------------------------------
 CHECK_CHAR_TOKEN_1:
 	pop x                           ; DCD5  fd0a
@@ -6104,7 +6104,7 @@ RTN_2_MAIN_1:
 
 
 ;------------------------------------------------------------------------------
-; $DCF5 - Branch through the distance byte at X + 2 / X + 1.
+; $DCF5 - Branch through the distance byte at X + 2 / X + 1
 ;------------------------------------------------------------------------------
 RTN_2_MAIN_2:
 	inc x                           ; DCF5  44           X + 2
@@ -6180,7 +6180,7 @@ DEC_YREG_1:
 
 
 ;------------------------------------------------------------------------------
-; $DD1A - (D2) Convert AR-X with subroutine DD2D (10) if it is integer value.
+; $DD1A - (D2) Convert AR-X with subroutine DD2D (10) if it is integer value
 ; Else if address of a string is there, a branch is made to offset address D1.
 ; A BCD number stays as it is; an integer (7A04H = B2H) is converted by (10)
 ; with D2 as its format byte.
@@ -6227,7 +6227,7 @@ CONV_UREG:
 
 
 ;------------------------------------------------------------------------------
-; $DD2F - Like subroutine (10) $DD2D, with the value in X-Reg.
+; $DD2F - Like subroutine (10) $DD2D, with the value in X-Reg
 ;------------------------------------------------------------------------------
 CONV_UREG_1:
 	pop u                           ; DD2F  fd2a         U -> D1
@@ -6554,7 +6554,7 @@ BCMD_TIME_1:
 
 
 ;------------------------------------------------------------------------------
-; $DE97 - (0C) Gets length of the string from U-Reg and creates CSI in AR-X.
+; $DE97 - (0C) Gets length of the string from U-Reg and creates CSI in AR-X
 ; Fixed: the length is counted in the text at Y-Reg, up to the closing '"',
 ; the end of line (Y-Reg stays on the 0DH) or 80 characters.
 ;   Entry parameters: Y-Reg -> the first character after the opening '"'
@@ -6616,7 +6616,7 @@ CSI_ARX_2_XREG:
 
 
 ;------------------------------------------------------------------------------
-; $DEBE - Transfers from address 7A UL, 16-bit address to X-Reg and length to UL.
+; $DEBE - Transfers from address 7A UL, 16-bit address to X-Reg and length to UL
 ; The same for another CSI, e.g. UL = 15H for AR-Y.
 ;------------------------------------------------------------------------------
 CSI_ARX_2_XREG_1:
@@ -6843,7 +6843,7 @@ CHECK_CALC_MODE:
 
 
 ;------------------------------------------------------------------------------
-; $DF42 - Syntax check: Checks if the string enclosed in "..." max 80 characters.
+; $DF42 - Syntax check: Checks if the string enclosed in "..." max 80 characters
 ; Read off the code: it skips the rest of the statement, up to a ':' outside
 ; quotes or the end of line (also inside quotes; Y-Reg back on it), counting
 ; the ',' outside quotes in UL; at the 80th such comma it returns at once
@@ -6998,7 +6998,7 @@ STR_2_STRBUF:
 
 
 ;------------------------------------------------------------------------------
-; $DFA1 - Inserts String pointed to by X-Res into String buffer. Jump if overflow.
+; $DFA1 - Inserts String pointed to by X-Res into String buffer. Jump if overflow
 ; X-Reg -> text, A = UL = length.  Y-Reg preserved.
 ;------------------------------------------------------------------------------
 STR_2_STRBUF_1:
@@ -7047,7 +7047,7 @@ STRBUF_2_ARX:
 
 
 ;------------------------------------------------------------------------------
-; $DFC5 - Loads AR-X with a pointer to the string buffer.
+; $DFC5 - Loads AR-X with a pointer to the string buffer
 ; CSI (old buffer pointer, length UL) -> AR-X, STR_BUF_PTR_L := YL (the new
 ; end).  The buffer overlaps the saved display (7B10H..), so CURSOR_ENA b7
 ; (display saved) is cleared when something was written.
@@ -7070,7 +7070,7 @@ STRBUF_2_ARX_1_1:
 
 
 ;------------------------------------------------------------------------------
-; $DFDB - U := RAM end page: 00H - 1, then U := U - X.
+; $DFDB - U := RAM end page: 00H - 1, then U := U - X
 ;------------------------------------------------------------------------------
 STRBUF_2_ARX_3:
 	lda (RAM_END_H)                 ; DFDB  a57864       UH = RAM_END_H, UL = 0
@@ -7113,7 +7113,7 @@ MEM_IN_UREG:
 
 
 ;------------------------------------------------------------------------------
-; $DFF3 - U-Reg = STATUS 1-2. Program start after X-Reg; length according to U.
+; $DFF3 - U-Reg = STATUS 1-2. Program start after X-Reg; length according to U
 ;------------------------------------------------------------------------------
 STATUS_2_UREG:
 	vmj 0x12                        ; DFF3  cd12         (12) X := program start
@@ -7133,7 +7133,7 @@ STATUS_2_UREG_1:
 
 
 ;------------------------------------------------------------------------------
-; $DFFA - (14) U-Reg = STATUS 1-2 . Loads X with program start, U with length.
+; $DFFA - (14) U-Reg = STATUS 1-2 . Loads X with program start, U with length
 ; X := (BASPRG_ST_H), U := (BASPRG_END_H) - 1 - X.
 ;------------------------------------------------------------------------------
 STATUS_1M2_UREG:
@@ -8068,7 +8068,7 @@ AUTO_OFF_20:
 
 
 ;------------------------------------------------------------------------------
-; $E418 - Checks whether key is pressed. If not, Z=1.
+; $E418 - Checks whether key is pressed. If not, Z=1
 ; All strobe lines (A = FFH) through ISKEY_1.
 ;------------------------------------------------------------------------------
 ISKEY:
@@ -8097,7 +8097,7 @@ ISKEY_2:
 
 
 ;------------------------------------------------------------------------------
-; $E42C - Keyboard query: ASCII code in accumulator. If no key pressed: C=1.
+; $E42C - Keyboard query: ASCII code in accumulator. If no key pressed: C=1
 ; The strobe lines are scanned one at a time; the first key found gives the key
 ; number XL = 80H + 8 * line + column and A = its byte of the layout at FExxH.
 ;
@@ -8137,7 +8137,7 @@ KEY_2_ASCII_4:
 
 
 ;------------------------------------------------------------------------------
-; $E451 - (A6) Checks if Break was pressed. If so, Z=0; if no Z=1.
+; $E451 - (A6) Checks if Break was pressed. If so, Z=0; if no Z=1
 ;------------------------------------------------------------------------------
 CHK_BRK:
 	bii #(PC1500_IF_REG),0x02       ; E451  fdedf00b02   LH5810 IF b1: the ON / BREAK key
@@ -9326,7 +9326,7 @@ PRGM_DISP_31:
 
 
 ;------------------------------------------------------------------------------
-; $E9EB - Checks display and input status.
+; $E9EB - Checks display and input status
 ; C := 0 when an INPUT is waiting (BREAKPARAM b4) and DISPARAM b4 (line-number
 ; display) is clear; else C is not changed (PRGM_DISP calls it with C = 1).
 ; The A04 header "checks computer status" says no more than that.
@@ -10035,7 +10035,7 @@ OUTBUF_2_LCD:
 
 
 ;------------------------------------------------------------------------------
-; $ED00 - (92) Output text on LCD. U-Reg contains start address; A the length.
+; $ED00 - (92) Output text on LCD. U-Reg contains start address; A the length
 ; From the column CURSOR_PTR on, which advances by 6 per character.  The
 ; character whose address low byte is (787BH) is the cursor's: its matrix
 ; address goes to CURS_POS_NBUF, its code to BLNKD_CHAR_CODE.
@@ -10113,7 +10113,7 @@ CHAR_OUT:
 
 
 ;------------------------------------------------------------------------------
-; $ED57 - Output of the character in accumulator at next matrix column.
+; $ED57 - Output of the character in accumulator at next matrix column
 ; The output address is calculated automatically (from CURSOR_PTR);
 ; CURSOR_PTR is not changed.  C = 1 if the character was the last one.
 ;------------------------------------------------------------------------------
@@ -10298,7 +10298,7 @@ LCD_RESTORE_4:
 
 
 ;------------------------------------------------------------------------------
-; $EDEF - Output characters from accumulator to next matrix column address.
+; $EDEF - Output characters from accumulator to next matrix column address
 ; The column pattern A at CURSOR_PTR (GPRINT); CURSOR_PTR is not advanced.
 ; PC-1600: the LCD is written directly (LCD1500_BYTE), then the display RAM.
 ;------------------------------------------------------------------------------
@@ -10357,7 +10357,7 @@ XREG_2_MATRIX_COL:
 
 
 ;------------------------------------------------------------------------------
-; $EE22 - Calculated from the accumulator matrix column address in the X-Reg.
+; $EE22 - Calculated from the accumulator matrix column address in the X-Reg
 ; A = column 0-155 (not checked): 0-38 -> 7400H + 2n, 39-77 -> 7500H + 2n,
 ; 78-116 -> 7600H + 2n, 117-155 -> 7700H + 2n, n counted in the quarter.
 ; 74xxH / 75xxH (low nibbles) are 76xxH / 77xxH again (A9 not decoded?).
@@ -10485,7 +10485,7 @@ SAVE_LCD_CURS_1:
 
 
 ;------------------------------------------------------------------------------
-; $EE99 - Transfer back cursor parameters and display.
+; $EE99 - Transfer back cursor parameters and display
 ; Only when CURSOR_ENA b7 (saved by SAVE_LCD_CURS): 786CH-786FH -> 787CH-787FH,
 ; then LCD_RESTORE (LCD redrawn).  C = 1 in both cases (LCD1500_ALL ends with
 ; C = 1), so C does not tell whether a display was saved.  b7 stays set.
@@ -10786,7 +10786,7 @@ OUTBUF_CLR_3_1:
 
 
 ;------------------------------------------------------------------------------
-; $EFA5 - Binary * and / of the expression evaluator (from $D967).
+; $EFA5 - Binary * and / of the expression evaluator (from $D967)
 ;------------------------------------------------------------------------------
 OUTBUF_CLR_6:
 	cpi yl,0x2A                     ; EFA5  5e2a         '*'?
@@ -10800,7 +10800,7 @@ OUTBUF_CLR_7:
 
 
 ;------------------------------------------------------------------------------
-; $EFB1 - Binary ^ of the expression evaluator (from $D96A).
+; $EFB1 - Binary ^ of the expression evaluator (from $D96A)
 ;------------------------------------------------------------------------------
 OUTBUF_CLR_8:
 	sjp ARX_POW_ARY                 ; EFB1  bef89c       AR-X := AR-X ^ AR-Y

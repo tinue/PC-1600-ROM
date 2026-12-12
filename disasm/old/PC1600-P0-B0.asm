@@ -650,13 +650,13 @@ TOK1500:
 	rst 0x18                        ; 01A8  df           BANKJP
 	.dw 0x40AB                      ; 01A9  ab40         -> bank 3: 40AB T_TOK1500
 EXCOMM1500:
-	jp L1B89                        ; 01AB  c3891b       subroutine for 01AEH
+	jp EXCOMM1500_I                 ; 01AB  c3891b       subroutine for 01AEH
 COMM1500:
-	jp L11C2                        ; 01AE  c3c211       PC-1500 commands (e.g. XCALL)
+	jp COMM1500_I                   ; 01AE  c3c211       PC-1500 commands (e.g. XCALL)
 BANKCPY:
 	jp BANKCPY_I                    ; 01B1  c3dd0b       OUT 31,B + LDIR
 BOUT:
-	jp L1BB5                        ; 01B4  c3b51b       beep — see PC-1600-IO-Ports.md §6.1
+	jp BOUT_I                       ; 01B4  c3b51b       beep — see PC-1600-IO-Ports.md §6.1
 SOUT:
 	rst 0x18                        ; 01B7  df           BANKJP
 	.dw 0x808A                      ; 01B8  8a80         -> bank 6: 808A T_SOUT
@@ -956,7 +956,7 @@ EXROMCOMC:
 RAMODSET:
 	jp RAMODSET_I                   ; 02FA  c32317       set the system addresses of the RAM modules, A = mode (00/01)
 ALLOFF2:
-	jp L1851                        ; 02FD  c35118       CE-1600P all off (error 27 if absent)
+	jp ALLOFF2_ENT                  ; 02FD  c35118       CE-1600P all off (error 27 if absent)
 LPRTASTR2:
 	jp LPRTASTR2_I                  ; 0300  c33918       LPRINT B* (HL)
 BINBCD:
@@ -1029,21 +1029,21 @@ RESETGO:
 ; -> C b3), answer b4 dropped, answer b3..b0 -> C b4..b7, C b0 = 0.
 	ld c, 0x00                      ; 033F  0e00
 	ld b, 0x03                      ; 0341  0603
-L0343:
+.cause_high_bits:
 	rlca                            ; 0343  07
 	rr c                            ; 0344  cb19
-	djnz L0343                      ; 0346  10fb
+	djnz .cause_high_bits           ; 0346  10fb
 	rlca                            ; 0348  07
 	ld b, 0x04                      ; 0349  0604
-L034B:
+.cause_low_bits:
 	rlca                            ; 034B  07
 	rr c                            ; 034C  cb19
-	djnz L034B                      ; 034E  10fb
+	djnz .cause_low_bits            ; 034E  10fb
 	ld a, c                         ; 0350  79
 	bit 3, a                        ; 0351  cb5f         ALL RESET bit set?
-	jr z, L0357                     ; 0353  2802         no: keep the reordered bits
+	jr z, .test_cause               ; 0353  2802         no: keep the reordered bits
 	ld a, 0x01                      ; 0355  3e01         ALL RESET: RSTCAUSE = 01H exactly
-L0357:
+.test_cause:
 	and a                           ; 0357  a7           any cause bit set?
 	jr nz, RSTSAVE                  ; 0358  2002
 	ld a, 0x10                      ; 035A  3e10         no cause bits: treat as ON-key power-on (10H)
@@ -1057,14 +1057,14 @@ L0357:
 RSTSAVE:
 	ld (RSTCAUSE), a                ; 035C  321bfa
 	cp 0x10                         ; 035F  fe10         < 10H: a reset, not a power-on
-	jr c, L0368                     ; 0361  3805
+	jr c, .no_resume                ; 0361  3805
 	call SIGCHK                     ; 0363  cdca08       A5H x4 signature at ZZ?
-	jr c, L0371                     ; 0366  3809         signature found: resume with the saved stack
-L0368:
+	jr c, .load_stack               ; 0366  3809         signature found: resume with the saved stack
+.no_resume:
 	call SIGCLR                     ; 0368  cde208       no resume: drop any stale signature
 	ld hl, 0xF5FF                   ; 036B  21fff5
 	ld (SAVESP), hl                 ; 036E  22daf0       SAVESP := F5FFH
-L0371:
+.load_stack:
 	ld sp, (SAVESP)                 ; 0371  ed7bdaf0     SP = saved (resume) or F5FFH (normal start)
 
 ; Interrupt mode 2, vector table at 0315H (I = 03H, port 39H = 15H).
@@ -1081,21 +1081,21 @@ L0371:
 	ld hl, 0xFA21                   ; 038B  2121fa       clear FA21H-FA24H (boot-time flags)
 	xor a                           ; 038E  af
 	ld b, 0x04                      ; 038F  0604
-L0391:
+.clear_flags:
 	ld (hl), a                      ; 0391  77
 	inc hl                          ; 0392  23
-	djnz L0391                      ; 0393  10fc
+	djnz .clear_flags               ; 0393  10fc
 	call WAITONUP                   ; 0395  cd7807
 	ld a, (RSTCAUSE)                ; 0398  3a1bfa
 	cp 0x10                         ; 039B  fe10         power-on?
-	jr nc, L03AB                    ; 039D  300c         power-on (>= 10H): keep the work area
+	jr nc, .probe_pacing            ; 039D  300c         power-on (>= 10H): keep the work area
 	cp 0x02                         ; 039F  fe02         cause < 2 (ALL RESET) or >= 2 (other)?
-	jr nc, L03A8                    ; 03A1  3005         RESET switch / external reset: vectors only
+	jr nc, .vectors_only            ; 03A1  3005         RESET switch / external reset: vectors only
 	call ALLRESET                   ; 03A3  cdd106       ALL RESET: clear the whole work area
-	jr L03AB                        ; 03A6  1803
-L03A8:
+	jr .probe_pacing                ; 03A6  1803
+.vectors_only:
 	call VECINIT                    ; 03A8  cd3107
-L03AB:
+.probe_pacing:
 	ld c, 0x25                      ; 03AB  0e25         IOCS 25H probe: A = 1 takes unpaced cmds
 	call TIMER                      ; 03AD  cdd501
 	ld hl, SYSFLG                   ; 03B0  21b8f0       -> SYSFLG b0 (1 = send commands unpaced)
@@ -1122,18 +1122,18 @@ L03AB:
 	ld d, 0x00                      ; 03C5  1600
 	ld e, 0xB0                      ; 03C7  1eb0
 	call MEMORYCHK_I                ; 03C9  cd030a       memory at bank 0, B000H?
-	jr c, L03DD                     ; 03CC  380f         no: empty slot
+	jr c, .empty_slot               ; 03CC  380f         no: empty slot
 	ld e, 0xA8                      ; 03CE  1ea8
 	call MEMORYCHK_I                ; 03D0  cd030a       memory at A800H too?
-	jr c, L03D9                     ; 03D3  3804         no: only B000H
+	jr c, .only_b000                ; 03D3  3804         no: only B000H
 	ld a, 0x5B                      ; 03D5  3e5b         both: b6 set
-	jr L03DF                        ; 03D7  1806
-L03D9:
+	jr .set_slotmap                 ; 03D7  1806
+.only_b000:
 	ld a, 0x1A                      ; 03D9  3e1a
-	jr L03DF                        ; 03DB  1802
-L03DD:
+	jr .set_slotmap                 ; 03DB  1802
+.empty_slot:
 	ld a, 0x1B                      ; 03DD  3e1b
-L03DF:
+.set_slotmap:
 	ld (SLOTMAPM), a                ; 03DF  328df0       SLOTMAPM mirror and port 3CH
 	out (P_SLOT), a                 ; 03E2  d33c
 
@@ -1142,53 +1142,53 @@ L03DF:
 ; FA24H.7 (device present => module configuration changed: signature cleared).
 	ld bc, 0x8060                   ; 03E4  016080       B = 80H on A8-A15 for IN (C); C = port 60H
 	ld d, 0x08                      ; 03E7  1608
-L03E9:
+.save_port:
 	in a, (c)                       ; 03E9  ed78         save the 8 port values on the stack
 	push af                         ; 03EB  f5
 	inc bc                          ; 03EC  03
 	dec d                           ; 03ED  15
-	jr nz, L03E9                    ; 03EE  20f9
+	jr nz, .save_port               ; 03EE  20f9
 	ld c, 0x60                      ; 03F0  0e60
 	ld d, 0x08                      ; 03F2  1608
 	ld a, 0x05                      ; 03F4  3e05
-L03F6:
+.write_port:
 	out (c), a                      ; 03F6  ed79         write 05H..0CH to the 8 ports
 	inc bc                          ; 03F8  03
 	inc a                           ; 03F9  3c
 	dec d                           ; 03FA  15
-	jr nz, L03F6                    ; 03FB  20f9
+	jr nz, .write_port              ; 03FB  20f9
 	ld c, 0x60                      ; 03FD  0e60
 	ld d, 0x08                      ; 03FF  1608
 	ld e, 0x05                      ; 0401  1e05
-L0403:
+.verify_port:
 	in a, (c)                       ; 0403  ed78         read back and compare
 	cp e                            ; 0405  bb
-	jr nz, L0422                    ; 0406  201a         mismatch: no device
+	jr nz, .no_device               ; 0406  201a         mismatch: no device
 	inc bc                          ; 0408  03
 	inc e                           ; 0409  1c
 	dec d                           ; 040A  15
-	jr nz, L0403                    ; 040B  20f6
+	jr nz, .verify_port             ; 040B  20f6
 	ld c, 0x67                      ; 040D  0e67
 	ld d, 0x08                      ; 040F  1608
-L0411:
+.restore_port:
 	pop af                          ; 0411  f1           device: restore the saved values
 	out (c), a                      ; 0412  ed79
 	dec bc                          ; 0414  0b
 	dec d                           ; 0415  15
-	jr nz, L0411                    ; 0416  20f9
+	jr nz, .restore_port            ; 0416  20f9
 	call SIGCLR                     ; 0418  cde208
 	ld hl, 0xFA24                   ; 041B  2124fa
 	set 7, (hl)                     ; 041E  cbfe
-	jr L0427                        ; 0420  1805
-L0422:
+	jr .save_old_maps               ; 0420  1805
+.no_device:
 	ld b, 0x08                      ; 0422  0608         no device: drop the 8 saved values
-L0424:
+.drop_saved:
 	pop af                          ; 0424  f1
-	djnz L0424                      ; 0425  10fd
+	djnz .drop_saved                ; 0425  10fd
 
 ; Remember the old module bitmaps (F0AE-F0B1H) in YY (FA10H) and FA12H to detect
 ; configuration changes.
-L0427:
+.save_old_maps:
 	ld hl, (ROM4MAP)                ; 0427  2aaef0
 	ld (YY), hl                     ; 042A  2210fa
 	ld hl, (0xF0B0)                 ; 042D  2ab0f0
@@ -1230,20 +1230,20 @@ L0427:
 	call nz, SIGCLR                 ; 047B  c4e208       changed: signature cleared
 	ld c, 0x01                      ; 047E  0e01         C = 1
 	ld a, (ROM4MAP)                 ; 0480  3aaef0
-	call S07EB                      ; 0483  cdeb07       free the work areas of absent ROMs
+	call RSTEXT3_I                  ; 0483  cdeb07       free the work areas of absent ROMs
 	ld a, (ROM6MAP)                 ; 0486  3aaff0
-	call S07EB                      ; 0489  cdeb07       ... same for the 6000H map
+	call RSTEXT3_I                  ; 0489  cdeb07       ... same for the 6000H map
 	ld hl, (MODCFG1)                ; 048C  2a23f1
 	ld (YY), hl                     ; 048F  2210fa
 	ld hl, (MODCFG2)                ; 0492  2a25f1
 	ld (0xFA12), hl                 ; 0495  2212fa
-	call S0820                      ; 0498  cd2008       record the modules in MODCFG1/2
+	call RSTEXT4_I                  ; 0498  cd2008       record the modules in MODCFG1/2
 	ld hl, (YY)                     ; 049B  2a10fa
 	ld de, (MODCFG1)                ; 049E  ed5b23f1
-	call S07CF                      ; 04A2  cdcf07       differ: signature cleared (new version in B3)
+	call RSTEXT2_I                  ; 04A2  cdcf07       differ: signature cleared (new version in B3)
 	ld hl, (0xFA12)                 ; 04A5  2a12fa
 	ld de, (MODCFG2)                ; 04A8  ed5b25f1
-	call S07CF                      ; 04AC  cdcf07
+	call RSTEXT2_I                  ; 04AC  cdcf07
 
 ; Check for a JAPAN ROM (header 'D',16H at bank 4, 8000H) -> D.1 (the new version:
 ; 'M',3xH/4xH -> D.0)
@@ -1251,36 +1251,41 @@ L0427:
 	call SELJROM                    ; 04B1  cd8107       bank 4 at 8000H, port 3DH = 02H
 	ld a, (0x8000)                  ; 04B4  3a0080
 	cp 0x44                         ; 04B7  fe44         'D'?
-	jr nz, L04D9                    ; 04B9  201e         no: no JAPAN ROM
+	jr nz, RSTCONT                  ; 04B9  201e         no: no JAPAN ROM
 	ld a, (0x8001)                  ; 04BB  3a0180
 	cp 0x16                         ; 04BE  fe16         then 16H?
-	jr nz, L04D9                    ; 04C0  2017
+	jr nz, RSTCONT                  ; 04C0  2017
 	set 1, d                        ; 04C2  cbca         D.1 = JAPAN ROM present
-	jr L04D9                        ; 04C4  1813
+	jr RSTCONT                      ; 04C4  1813
 
 
 
 ;------------------------------------------------------------------------------
 ; 04C6H - Continuation of EVFUNCARG (jump from 31DAH, flags of HL - 865EH)
 ; New operator '^' (Z) and top operator '^' too: RET Z returns from EVFUNCARG
-; (right-associative, no reduction).  Otherwise back to L31DD with A = E8H.
+; (right-associative, no reduction).  Otherwise back to EVFUNCARG.test_token with A = E8H.
 ; The new version has a plain compare routine (EVOPRCMP at 3EFCH) instead.
 ;------------------------------------------------------------------------------
 EVOPRCMP:
-	jr nz, L04CF                    ; 04C6  2007         new operator not '^': back
+	jr nz, .no_reduction            ; 04C6  2007         new operator not '^': back
 	call EVTOPOPR                   ; 04C8  cd0233       top operator -> HL
 	and a                           ; 04CB  a7
 	sbc hl, de                      ; 04CC  ed52         top operator - DE: Z = '^' too
 	ret z                           ; 04CE  c8           yes: no reduction (returns from EVFUNCARG)
-L04CF:
-	ld a, 0xE8                      ; 04CF  3ee8         A = E8H for the token test at L31DD
-	jp L31DD                        ; 04D1  c3dd31
+.no_reduction:
+	ld a, 0xE8                      ; 04CF  3ee8         A = E8H for EVFUNCARG.test_token
+	jp EVFUNCARG.test_token         ; 04D1  c3dd31
 	.db 0x00                        ; 04D4  00           ?? '.'
 	.db 0x00, 0x00, 0x00, 0x00      ; 04D5  00000000
 
+
+
+;------------------------------------------------------------------------------
+; 04D9H - Set the JAPAN ROM bit of MODCFG and restart after a reset or power-on
 ; F122H b1 := JAPAN ROM present (D.1), b0 := 0; a change of b0 or b1 invalidates
 ; the resume signature.  (The new version keeps the JAPAN ROM in b0.)
-L04D9:
+;------------------------------------------------------------------------------
+RSTCONT:
 	ld a, (MODCFG)                  ; 04D9  3a22f1
 	and 0x03                        ; 04DC  e603
 	cp d                            ; 04DE  ba           JAPAN ROM state changed?
@@ -1307,16 +1312,16 @@ L04D9:
 	ld b, a                         ; 050C  47
 	in a, (P_OPB)                   ; 050D  db1f         PB3 -> BMODE b7
 	and 0x08                        ; 050F  e608
-	jr z, L0515                     ; 0511  2802
+	jr z, .store_bmode              ; 0511  2802
 	set 7, b                        ; 0513  cbf8
-L0515:
+.store_bmode:
 	ld (hl), b                      ; 0515  70
 	ld hl, KEYWK2                   ; 0516  217af0       KEYWK2 b0 (debounce) := 0
 	res 0, (hl)                     ; 0519  cb86
 	ld hl, 0x0000                   ; 051B  210000
 	ld (CONTADR), hl                ; 051E  22b9f0       CONTADR := 0: no CONT possible
 	call SIGCHK                     ; 0521  cdca08       resume after auto power-off?
-	jr nc, L0564                    ; 0524  303e         no: normal start
+	jr nc, .normal_start            ; 0524  303e         no: normal start
 
 ; Resume after auto power-off: re-initialise the peripherals with "power on
 ; after APO" (A = 2), then call the APO handler (default bank 3 407EH).  Any
@@ -1342,7 +1347,7 @@ L0515:
 	or (hl)                         ; 054E  b6
 	inc hl                          ; 054F  23
 	or (hl)                         ; 0550  b6
-	jr nz, L0564                    ; 0551  2011         configuration changed: normal start
+	jr nz, .normal_start            ; 0551  2011         configuration changed: normal start
 	ld a, (APONBK)                  ; 0553  3acbf0       BANKCALL APONBK:APONAD (A'/HL')
 	ld hl, (APONAD)                 ; 0556  2accf0
 	ex af, af'                      ; 0559  08
@@ -1352,14 +1357,14 @@ L0515:
 	call SIGCLR                     ; 0561  cde208       failed: clear the signature, normal start
 
 ; Normal start.
-L0564:
+.normal_start:
 	ld sp, 0xF5FF                   ; 0564  31fff5       SP = F5FFH
-	call S078F                      ; 0567  cd8f07       dummy display/print/keyboard/COM hooks
+	call RSTEXT1_I                  ; 0567  cd8f07       dummy display/print/keyboard/COM hooks
 	ld hl, 0xF0B2                   ; 056A  21b2f0       clear F0B2H-F0B7H (service masks/enables)
 	ld b, 0x06                      ; 056D  0606
-L056F:
+.clear_service:
 	ld (hl), 0x00                   ; 056F  3600
-	djnz L056F                      ; 0571  10fc
+	djnz .clear_service             ; 0571  10fc
 	xor a                           ; 0573  af
 	call JAPAN01F0                  ; 0574  cdf001       JAPAN01F0 function 0: kanji conversion init
 	ld a, 0x04                      ; 0577  3e04
@@ -1409,10 +1414,10 @@ L056F:
 	ld (LROMBIT), hl                ; 05AF  22bff3       LROMBIT := LROMBIT or ROM4MAP
 	ld hl, 0xFA23                   ; 05B2  2123fa       FA23H.2 (bank-5 module changed?): drop it?
 	bit 2, (hl)                     ; 05B5  cb56
-	jr z, L05BE                     ; 05B7  2805
+	jr z, .init_periph              ; 05B7  2805
 	ld hl, ROM4MAP                  ; 05B9  21aef0
 	res 2, (hl)                     ; 05BC  cb96         clear bit 2 (bank 5) of ROM4MAP
-L05BE:
+.init_periph:
 	call BUZON                      ; 05BE  cdc301
 	call PONFLAG                    ; 05C1  cd0608
 	ld c, 0x00                      ; 05C4  0e00         timer IOCS 00H SINIT
@@ -1475,7 +1480,7 @@ L05BE:
 	call CALLMODS                   ; 063D  cd3509
 	ld a, (UU)                      ; 0640  3a18fa
 	and a                           ; 0643  a7
-	jr z, L0651                     ; 0644  280b         none: look elsewhere
+	jr z, .check_japan_boot         ; 0644  280b         none: look elsewhere
 	ld de, (ROM4MAP)                ; 0646  ed5baef0
 	ld l, 0x02                      ; 064A  2e02
 	ld a, 0x06                      ; 064C  3e06         A = 6: let it boot
@@ -1484,10 +1489,10 @@ L05BE:
 ; F122H.1 = JAPAN ROM detected (header 'D',16H, see 04AFH): start it by jumping
 ; to its code at 8002H (not through a vector word).  (The new version keeps the
 ; JAPAN ROM in b0, so there this path is never taken.)
-L0651:
+.check_japan_boot:
 	ld a, (MODCFG)                  ; 0651  3a22f1
 	bit 1, a                        ; 0654  cb4f         F122H b1 = JAPAN ROM present?
-	jr z, L0661                     ; 0656  2809         no: look for a system program
+	jr z, .find_system_prog         ; 0656  2809         no: look for a system program
 	call SELJROM                    ; 0658  cd8107
 	ld a, (RSTCAUSE)                ; 065B  3a1bfa
 	jp 0x8002                       ; 065E  c30280       jp to code at 8002H, A = start cause
@@ -1496,55 +1501,55 @@ L0651:
 ; i.e. SLOTST = F2H): bank 0 and bank 2 at 8000H, ROM first, then RAM; the first one
 ; found is started through the start vector word at 8002H.  IX = 8000H is the block
 ; address that SLOTST uses (via ISSYSMOD).
-L0661:
+.find_system_prog:
 	ld ix, 0x8000                   ; 0661  dd210080     IX = block address 8000H for SLOTST
 	ld de, 0x0080                   ; 0665  118000
 	call MEMORYCHK_I                ; 0668  cd030a       memory type at bank 0, 8000H
 	cp 0x03                         ; 066B  fe03         ROM?
-	jr nz, L067C                    ; 066D  200d
+	jr nz, .rom_bank2               ; 066D  200d
 	xor a                           ; 066F  af
 	call ISSYSMOD                   ; 0670  cd1008       system module?
-	jr c, L067C                     ; 0673  3807         no: next slot
+	jr c, .rom_bank2                ; 0673  3807         no: next slot
 	ld a, (RSTCAUSE)                ; 0675  3a1bfa
 	ld hl, (0x8002)                 ; 0678  2a0280
 	jp (hl)                         ; 067B  e9           start it via the vector at 8002H
-L067C:
+.rom_bank2:
 	ld de, 0x0280                   ; 067C  118002
 	call MEMORYCHK_I                ; 067F  cd030a       memory type at bank 2, 8000H
 	cp 0x03                         ; 0682  fe03         ROM?
-	jr nz, L0694                    ; 0684  200e
+	jr nz, .ram_bank0               ; 0684  200e
 	ld a, 0x02                      ; 0686  3e02         bank 2
 	call ISSYSMOD                   ; 0688  cd1008       system module?
-	jr c, L0694                     ; 068B  3807
+	jr c, .ram_bank0                ; 068B  3807
 	ld a, (RSTCAUSE)                ; 068D  3a1bfa
 	ld hl, (0x8002)                 ; 0690  2a0280       start it via the vector at 8002H
 	jp (hl)                         ; 0693  e9
-L0694:
+.ram_bank0:
 	ld de, 0x0080                   ; 0694  118000
 	call MEMORYCHK_I                ; 0697  cd030a       memory type at bank 0, 8000H
 	cp 0x01                         ; 069A  fe01         RAM?
-	jr nz, L06AB                    ; 069C  200d
+	jr nz, .ram_bank2               ; 069C  200d
 	xor a                           ; 069E  af
 	call ISSYSMOD                   ; 069F  cd1008       system module?
-	jr c, L06AB                     ; 06A2  3807
+	jr c, .ram_bank2                ; 06A2  3807
 	ld a, (RSTCAUSE)                ; 06A4  3a1bfa
 	ld hl, (0x8002)                 ; 06A7  2a0280
 	jp (hl)                         ; 06AA  e9
-L06AB:
+.ram_bank2:
 	ld de, 0x0280                   ; 06AB  118002
 	call MEMORYCHK_I                ; 06AE  cd030a       memory type at bank 2, 8000H
 	cp 0x01                         ; 06B1  fe01         RAM?
-	jr nz, L06C3                    ; 06B3  200e
+	jr nz, .boot_vector             ; 06B3  200e
 	ld a, 0x02                      ; 06B5  3e02
 	call ISSYSMOD                   ; 06B7  cd1008       system module?
-	jr c, L06C3                     ; 06BA  3807
+	jr c, .boot_vector              ; 06BA  3807
 	ld a, (RSTCAUSE)                ; 06BC  3a1bfa
 	ld hl, (0x8002)                 ; 06BF  2a0280
 	jp (hl)                         ; 06C2  e9
 
 ; Nothing to boot from a slot: BANKJUMP to the boot vector BOOTBK:BOOTAD
 ; (A'/HL', default: BASIC at 0CE8H) with A = start cause.
-L06C3:
+.boot_vector:
 	ld a, (BOOTBK)                  ; 06C3  3adcf0
 	ld hl, (BOOTAD)                 ; 06C6  2addf0
 	ex af, af'                      ; 06C9  08
@@ -1563,27 +1568,27 @@ ALLRESET:
 	ld hl, DSPLPTR                  ; 06D1  215cf0
 	ld bc, 0x00CC                   ; 06D4  01cc00
 	ld b, c                         ; 06D7  41           B = CCH: 204 bytes F05CH-F127H
-L06D8:
+.clear_sysvars:
 	ld (hl), 0x00                   ; 06D8  3600
 	inc hl                          ; 06DA  23
-	djnz L06D8                      ; 06DB  10fb
+	djnz .clear_sysvars             ; 06DB  10fb
 	ld hl, 0xFD00                   ; 06DD  2100fd       then FD00H-FDFFH
 	ld b, 0x00                      ; 06E0  0600
-L06E2:
+.clear_fd00:
 	ld (hl), 0x00                   ; 06E2  3600
 	inc hl                          ; 06E4  23
-	djnz L06E2                      ; 06E5  10fb
+	djnz .clear_fd00                ; 06E5  10fb
 
 ; PTR1..PTRG (F02EH-F04FH) all := F000H, MAXFILES := 0
 	ld hl, PTRTAB                   ; 06E7  212ef0
 	xor a                           ; 06EA  af
 	ld b, 0x11                      ; 06EB  0611         17 pointers
-L06ED:
+.init_pointer:
 	ld (hl), a                      ; 06ED  77
 	inc hl                          ; 06EE  23
 	ld (hl), 0xF0                   ; 06EF  36f0
 	inc hl                          ; 06F1  23
-	djnz L06ED                      ; 06F2  10f9
+	djnz .init_pointer              ; 06F2  10f9
 	ld (FBNO), a                    ; 06F4  322df0       FBNO (MAXFILES) := 0
 	ld hl, 0x0070                   ; 06F7  217000       VARPTR = 0070H (H,L = 00H,70H)
 	ld a, l                         ; 06FA  7d
@@ -1596,7 +1601,7 @@ L06ED:
 	call STATSYMSET                 ; 070A  cd1102
 	ld a, 0x07                      ; 070D  3e07
 	call STATSYMSET                 ; 070F  cd1102
-	jr L0721                        ; 0712  180d
+	jr ALLRESETTAIL                 ; 0712  180d
 
 
 
@@ -1617,9 +1622,15 @@ PWROFF:
 	rst 0x18                        ; 071A  df           BANKJP bank 3 4042H: LH-5803 power-state routine
 	.dw 0x4042                      ; 071B  4240         -> bank 3: 4042 T_PWROFF
 	.db 0x00, 0x00, 0x00, 0x00      ; 071D  00000000     ?? '....'
-L0721:
+
+
+
+;------------------------------------------------------------------------------
+; 0721H - Last part of ALLRESET: BON, module records, LROMBIT and BMODE := 0
+;------------------------------------------------------------------------------
+ALLRESETTAIL:
 	call BON                        ; 0721  cdc001
-	call S0820                      ; 0724  cd2008       record the modules in MODCFG1/2
+	call RSTEXT4_I                  ; 0724  cd2008       record the modules in MODCFG1/2
 	ld hl, 0x0000                   ; 0727  210000
 	ld (LROMBIT), hl                ; 072A  22bff3       LROMBIT := 0
 	xor a                           ; 072D  af
@@ -1630,7 +1641,7 @@ L0721:
 ;------------------------------------------------------------------------------
 ; 0731H - Set the default vectors, character generator and key tables
 ; Fills the four RST vectors (RST08V..RST38V) with RET, resets the dummy display,
-; print, keyboard and COM hooks (S078F), sets the default boot vector (bank 0,
+; print, keyboard and COM hooks (RSTEXT1_I), sets the default boot vector (bank 0,
 ; 0CE8H), the APO handler (bank 3, 407EH), the normal character generator for codes
 ; >= 80H and the normal key table, keeps only click/repeat in KEYWK1, clears LCDWK1
 ; b4-b3 and LCDWK2 b1 and invalidates the resume signature.  Used by ALL RESET and
@@ -1639,11 +1650,11 @@ L0721:
 VECINIT:
 	ld b, 0x0C                      ; 0731  060c         F0CEH-F0D9H: 4 RST vectors := RET
 	ld hl, RST08V                   ; 0733  21cef0
-L0736:
+.fill_ret:
 	ld (hl), 0xC9                   ; 0736  36c9
 	inc hl                          ; 0738  23
-	djnz L0736                      ; 0739  10fb
-	call S078F                      ; 073B  cd8f07       dummy display/print/keyboard/COM hooks
+	djnz .fill_ret                  ; 0739  10fb
+	call RSTEXT1_I                  ; 073B  cd8f07       dummy display/print/keyboard/COM hooks
 	ld a, 0x00                      ; 073E  3e00         boot vector bank 0 ...
 	ld (BOOTBK), a                  ; 0740  32dcf0
 	ld hl, BASBOOT                  ; 0743  21e80c       ... address BASBOOT (0CE8H)
@@ -1675,11 +1686,11 @@ L0736:
 ;------------------------------------------------------------------------------
 DELAY30K:
 	ld de, 0x3000                   ; 076F  110030       30BCH passes
-L0772:
+.loop:
 	dec de                          ; 0772  1b
 	ld a, e                         ; 0773  7b
 	or d                            ; 0774  b2
-	jr nz, L0772                    ; 0775  20fb
+	jr nz, .loop                    ; 0775  20fb
 	ret                             ; 0777  c9
 
 
@@ -1708,7 +1719,10 @@ SELJROM:
 	ld b, 0x02                      ; 078A  0602         ... in page 2
 	jp BANKSET_I                    ; 078C  c3cb09       BANKSET (tail jump)
 
-; Set the dummy display, print, keyboard and COM hooks
+
+
+;------------------------------------------------------------------------------
+; 078FH - Set the dummy display, print, keyboard and COM hooks
 ; Copies the 5 bytes at 07ABH (INC SP, INC SP, RET, 0, 0: the hook drops its return
 ; address and returns from the hooked routine, i.e. the call is ignored) into the
 ; three hook vectors DSPVEC, PRTVEC and KEYVEC (3 x 5 bytes, F09DH..F0ABH) and into
@@ -1717,15 +1731,16 @@ SELJROM:
 ;   Entry parameters: None
 ; Modified registers: AF, BC, DE, HL
 ;   Error conditions: None
-S078F:
+;------------------------------------------------------------------------------
+RSTEXT1_I:
 	ld de, DSPVEC                   ; 078F  119df0
 	ld a, 0x03                      ; 0792  3e03         3 vectors: DSPVEC, PRTVEC, KEYVEC
-L0794:
+.next_vector:
 	ld hl, 0x07AB                   ; 0794  21ab07
 	ld bc, 0x0005                   ; 0797  010500       5 bytes each (dummy handler + 2 zero)
 	ldir                            ; 079A  edb0
 	dec a                           ; 079C  3d
-	jr nz, L0794                    ; 079D  20f5
+	jr nz, .next_vector             ; 079D  20f5
 	ld de, COMVEC                   ; 079F  11c1f3       COM hook vector
 	ld hl, 0x07AB                   ; 07A2  21ab07
 	ld bc, 0x0005                   ; 07A5  010500
@@ -1745,14 +1760,14 @@ CPCINIT:
 	out (P_CPCSEL), a               ; 07B2  d323
 	ld bc, 0x06C2                   ; 07B4  01c206       6 registers, first C2H
 	ld hl, 0x07C9                   ; 07B7  21c907       UARTINI table
-L07BA:
+.next_register:
 	ld a, c                         ; 07BA  79           select register C
 	out (P_CPCSEL), a               ; 07BB  d323
 	ld a, (hl)                      ; 07BD  7e
 	out (P_CPCDAT), a               ; 07BE  d322         write its value
 	inc c                           ; 07C0  0c
 	inc hl                          ; 07C1  23
-	djnz L07BA                      ; 07C2  10f6
+	djnz .next_register             ; 07C2  10f6
 	ld a, 0xB6                      ; 07C4  3eb6         final command B6H
 	out (P_CPCSEL), a               ; 07C6  d323
 	ret                             ; 07C8  c9
@@ -1765,7 +1780,10 @@ L07BA:
 UARTINI:
 	.db 0x0F, 0x1F, 0x01, 0xCE, 0x00, 0x02 ; 07C9
 
-; Compare the memory configuration
+
+
+;------------------------------------------------------------------------------
+; 07CFH - Compare the memory configuration
 ; HL / DE = old / new module configuration word (MODCFG1 / MODCFG2: byte 0 = block
 ; nibble + class nibble).  If they differ, the power-off signature is cleared
 ; (SIGCLR, so a resume is no longer recognised) and, if the class nibble of L or E
@@ -1775,7 +1793,8 @@ UARTINI:
 ;   Entry parameters: HL = old word, DE = new word
 ; Modified registers: AF; HL, DE preserved
 ;   Error conditions: None
-S07CF:
+;------------------------------------------------------------------------------
+RSTEXT2_I:
 	push hl                         ; 07CF  e5
 	and a                           ; 07D0  a7
 	sbc hl, de                      ; 07D1  ed52         old = new?
@@ -1785,17 +1804,20 @@ S07CF:
 	ld a, l                         ; 07D8  7d
 	and 0x0F                        ; 07D9  e60f         old class nibble = FH (plain RAM)?
 	cp 0x0F                         ; 07DB  fe0f
-	jr z, L07E5                     ; 07DD  2806         yes: set the flag
+	jr z, .set_changed              ; 07DD  2806         yes: set the flag
 	ld a, e                         ; 07DF  7b           low nibble of the new word
 	and 0x0F                        ; 07E0  e60f
 	cp 0x0F                         ; 07E2  fe0f
 	ret nz                          ; 07E4  c0           not FH: done
-L07E5:
+.set_changed:
 	ld hl, 0xFA23                   ; 07E5  2123fa       FA23H b7 := 1 (config changed)
 	set 7, (hl)                     ; 07E8  cbfe
 	ret                             ; 07EA  c9
 
-; Release the work areas of absent modules
+
+
+;------------------------------------------------------------------------------
+; 07EBH - Release the work areas of absent modules
 ; A = presence bitmap (ROM4MAP / ROM6MAP), C = first work area number (1). A is
 ; rotated bit by bit; for every clear bit EXROMWK is called with size 0 for that
 ; area.  Bits 6, 5 give areas C, C+1; bits 7 and 4 are skipped (area C+2 is skipped
@@ -1805,27 +1827,32 @@ L07E5:
 ;   Entry parameters: A = bitmap, C = first area
 ; Modified registers: AF, B, C, DE, HL
 ;   Error conditions: None
-S07EB:
+;------------------------------------------------------------------------------
+RSTEXT3_I:
 	rlca                            ; 07EB  07           skip bit 7
 	ld b, 0x02                      ; 07EC  0602         2 areas
-	call S07F5                      ; 07EE  cdf507
+	call WKRELEASE                  ; 07EE  cdf507
 	inc c                           ; 07F1  0c           skip one area number
 	rlca                            ; 07F2  07           skip bit 4
-	ld b, 0x04                      ; 07F3  0604         4 areas (falls into S07F5)
+	ld b, 0x04                      ; 07F3  0604         4 areas (falls into WKRELEASE)
 
-; Release the work areas of the modules whose bit is clear in A (B from C)
-S07F5:
+
+
+;------------------------------------------------------------------------------
+; 07F5H - Release the work areas of the modules whose bit is clear in A (B from C)
+;------------------------------------------------------------------------------
+WKRELEASE:
 	rlca                            ; 07F5  07           next bitmap bit
-	jr c, L0802                     ; 07F6  380a         set: module present, keep it
+	jr c, .next_area                ; 07F6  380a         set: module present, keep it
 	push af                         ; 07F8  f5
 	push bc                         ; 07F9  c5
 	ld de, 0x0000                   ; 07FA  110000       size 0 = release
 	call EXROMWK                    ; 07FD  cddf02       EXROMWK(area C, size DE)
 	pop bc                          ; 0800  c1
 	pop af                          ; 0801  f1
-L0802:
+.next_area:
 	inc c                           ; 0802  0c           next area
-	djnz S07F5                      ; 0803  10f0
+	djnz WKRELEASE                  ; 0803  10f0
 	ret                             ; 0805  c9
 
 
@@ -1861,8 +1888,11 @@ ISSYSMOD:
 	and a                           ; 081E  a7           NC
 	ret                             ; 081F  c9
 
-; Record the ROM modules in slot 1 / 2
-; MODCFG1 / MODCFG2 := signature (block nibble + class nibble, checksum, see S0891)
+
+
+;------------------------------------------------------------------------------
+; 0820H - Record the ROM modules in slot 1 / 2
+; MODCFG1 / MODCFG2 := signature (block nibble + class nibble, checksum, see MODSIG)
 ; of the first block with a non-zero SLOTST class (slot 1: 8000H, A000H, B000H of
 ; bank 0; slot 2: 8000H, A000H of bank 2), or 0, 0 when none.  Used to detect a
 ; changed module configuration at the next power-on.  Port 31H is restored.  The
@@ -1871,7 +1901,8 @@ ISSYSMOD:
 ;   Entry parameters: None
 ; Modified registers: AF, B, HL; C, DE, IX, IY preserved
 ;   Error conditions: None
-S0820:
+;------------------------------------------------------------------------------
+RSTEXT4_I:
 	push ix                         ; 0820  dde5
 	push iy                         ; 0822  fde5
 	in a, (P_BANK)                  ; 0824  db31         save the bank port
@@ -1884,21 +1915,21 @@ S0820:
 	ld ix, 0x8000                   ; 0832  dd210080     first block 8000H
 	call SLOTST                     ; 0836  cde800       class of the block
 	and a                           ; 0839  a7
-	jr nz, L0858                    ; 083A  201c         something there: sign it
+	jr nz, .sign_slot1              ; 083A  201c         something there: sign it
 	ld ix, 0xA000                   ; 083C  dd2100a0     next block A000H
 	call SLOTST                     ; 0840  cde800
 	and a                           ; 0843  a7
-	jr nz, L0858                    ; 0844  2012
+	jr nz, .sign_slot1              ; 0844  2012
 	ld ix, 0xB000                   ; 0846  dd2100b0     next block B000H
 	call SLOTST                     ; 084A  cde800
 	and a                           ; 084D  a7
-	jr nz, L0858                    ; 084E  2008
+	jr nz, .sign_slot1              ; 084E  2008
 	ld (iy + 0x00), a               ; 0850  fd7700       none: record 0, 0
 	ld (iy + 0x01), a               ; 0853  fd7701
-	jr L085B                        ; 0856  1803         skip the signing
-L0858:
-	call S0891                      ; 0858  cd9108       sign the block at IX
-L085B:
+	jr .slot_2                      ; 0856  1803         skip the signing
+.sign_slot1:
+	call MODSIG                     ; 0858  cd9108       sign the block at IX
+.slot_2:
 	ld a, 0x02                      ; 085B  3e02         slot 2 = bank 2
 	ld b, 0x02                      ; 085D  0602
 	call BANKSET_I                  ; 085F  cdcb09
@@ -1907,32 +1938,36 @@ L085B:
 	ld ix, 0x8000                   ; 0868  dd210080     first block 8000H
 	call SLOTST                     ; 086C  cde800
 	and a                           ; 086F  a7
-	jr nz, L0886                    ; 0870  2014
+	jr nz, .sign_slot2              ; 0870  2014
 	ld a, 0x02                      ; 0872  3e02
 	ld ix, 0xA000                   ; 0874  dd2100a0     next block A000H
 	call SLOTST                     ; 0878  cde800
 	and a                           ; 087B  a7
-	jr nz, L0886                    ; 087C  2008
+	jr nz, .sign_slot2              ; 087C  2008
 	ld (iy + 0x00), a               ; 087E  fd7700       none: record 0, 0
 	ld (iy + 0x01), a               ; 0881  fd7701
-	jr L0889                        ; 0884  1803
-L0886:
-	call S0891                      ; 0886  cd9108
-L0889:
+	jr .restore_bank                ; 0884  1803
+.sign_slot2:
+	call MODSIG                     ; 0886  cd9108
+.restore_bank:
 	pop af                          ; 0889  f1           restore the bank port
 	out (P_BANK), a                 ; 088A  d331
 	pop iy                          ; 088C  fde1
 	pop ix                          ; 088E  dde1
 	ret                             ; 0890  c9
 
-; Store the signature of the block at IX (class, checksum) at IY
+
+
+;------------------------------------------------------------------------------
+; 0891H - Store the signature of the block at IX (class, checksum) at IY
 ; desc+0 := high nibble of the block page | low nibble of A (class); desc+1 :=
 ; 8-bit sum of the bytes at offset L (0) of the first 8 pages of the block.
 ;
 ;   Entry parameters: A = class (SLOTST), IX = block, IY -> 2-byte record
 ; Modified registers: AF, B, HL
 ;   Error conditions: None
-S0891:
+;------------------------------------------------------------------------------
+MODSIG:
 	push ix                         ; 0891  dde5
 	pop hl                          ; 0893  e1
 	and 0x0F                        ; 0894  e60f         class nibble
@@ -1943,10 +1978,10 @@ S0891:
 	ld (iy + 0x00), a               ; 089B  fd7700       desc+0
 	xor a                           ; 089E  af
 	ld b, 0x08                      ; 089F  0608         8 pages
-L08A1:
+.next_page:
 	add a, (hl)                     ; 08A1  86           add one byte per page
 	inc h                           ; 08A2  24
-	djnz L08A1                      ; 08A3  10fc
+	djnz .next_page                 ; 08A3  10fc
 	ld (iy + 0x01), a               ; 08A5  fd7701       desc+1 := checksum
 	ret                             ; 08A8  c9
 
@@ -1966,26 +2001,26 @@ SCANMODS:
 	ld c, 0x00                      ; 08A9  0e00
 	ld d, 0x02                      ; 08AB  1602         D = port 31H value for bank 1 (steps of 2)
 	ld b, 0x07                      ; 08AD  0607         7 banks
-L08AF:
+.next_bank:
 	ld a, d                         ; 08AF  7a
 	out (P_BANK), a                 ; 08B0  d331         whole port 31H written: other pages := bank 0
 	ld a, (hl)                      ; 08B2  7e
 	cp 0x43                         ; 08B3  fe43         'C' (43H)?
-	jr nz, L08C1                    ; 08B5  200a
+	jr nz, .no_module               ; 08B5  200a
 	inc hl                          ; 08B7  23
 	ld a, (hl)                      ; 08B8  7e
 	dec hl                          ; 08B9  2b
 	cp 0x16                         ; 08BA  fe16         then 16H?
-	jr nz, L08C1                    ; 08BC  2003
+	jr nz, .no_module               ; 08BC  2003
 	scf                             ; 08BE  37           ID found: CY
-	jr L08C2                        ; 08BF  1801
-L08C1:
+	jr .store_bit                   ; 08BF  1801
+.no_module:
 	and a                           ; 08C1  a7           no ID: NC
-L08C2:
+.store_bit:
 	rl c                            ; 08C2  cb11         bit for this bank -> C
 	inc d                           ; 08C4  14           next bank
 	inc d                           ; 08C5  14
-	djnz L08AF                      ; 08C6  10e7
+	djnz .next_bank                 ; 08C6  10e7
 	ld a, c                         ; 08C8  79
 	ret                             ; 08C9  c9
 
@@ -2001,17 +2036,17 @@ SIGCHK:
 	ld c, a                         ; 08CC  4f           save A
 	ld hl, ZZ                       ; 08CD  2108fa
 	ld b, 0x04                      ; 08D0  0604
-L08D2:
+.next_byte:
 	ld a, (hl)                      ; 08D2  7e
 	cp 0xA5                         ; 08D3  fea5         A5H?
-	jr nz, L08DD                    ; 08D5  2006
+	jr nz, .mismatch                ; 08D5  2006
 	inc hl                          ; 08D7  23
-	djnz L08D2                      ; 08D8  10f8
+	djnz .next_byte                 ; 08D8  10f8
 	scf                             ; 08DA  37           all four: CY
-	jr L08DE                        ; 08DB  1801
-L08DD:
+	jr .restore_a                   ; 08DB  1801
+.mismatch:
 	and a                           ; 08DD  a7           mismatch: NC
-L08DE:
+.restore_a:
 	ld a, c                         ; 08DE  79           restore A
 	pop hl                          ; 08DF  e1
 	pop bc                          ; 08E0  c1
@@ -2043,13 +2078,13 @@ SIGCLR:
 ;------------------------------------------------------------------------------
 LCDWAIT:
 	push af                         ; 08EA  f5
-L08EB:
+.wait_ready:
 	in a, (P_LCD2S)                 ; 08EB  db59
 	rla                             ; 08ED  17           CY = port 59H busy
 	in a, (P_LCD1S)                 ; 08EE  db55
 	rra                             ; 08F0  1f
 	and 0xC0                        ; 08F1  e6c0         keep both busy bits
-	jp nz, L08EB                    ; 08F3  c2eb08       either busy: poll again
+	jp nz, .wait_ready              ; 08F3  c2eb08       either busy: poll again
 	pop af                          ; 08F6  f1
 	ret                             ; 08F7  c9
 
@@ -2152,9 +2187,9 @@ CALLMODS1:
 	push de                         ; 093D  d5
 	ld c, 0x07                      ; 093E  0e07         C counts the 7 banks, 7 down to 1
 	ld d, 0x0E                      ; 0940  160e         D = port 31H page-1 field of bank 7
-L0942:
+.next_bank:
 	srl e                           ; 0942  cb3b         next bank's bit -> CY
-	jr nc, L095A                    ; 0944  3014         module absent: skip
+	jr nc, .skip_absent             ; 0944  3014         module absent: skip
 	ex af, af'                      ; 0946  08
 	in a, (P_BANK)                  ; 0947  db31
 	and 0xF1                        ; 0949  e6f1         clear page 1 field (b3-b1)
@@ -2170,11 +2205,11 @@ L0942:
 	pop de                          ; 0957  d1
 	pop bc                          ; 0958  c1
 	pop af                          ; 0959  f1
-L095A:
+.skip_absent:
 	dec d                           ; 095A  15           next bank: field - 2
 	dec d                           ; 095B  15
 	dec c                           ; 095C  0d
-	jr nz, L0942                    ; 095D  20e3         7 banks done?
+	jr nz, .next_bank               ; 095D  20e3         7 banks done?
 	pop de                          ; 095F  d1
 	ret                             ; 0960  c9
 
@@ -2298,6 +2333,12 @@ BANKCAL_I:
 BANKCALL_I:
 	ex af, af'                      ; 09A0  08
 	exx                             ; 09A1  d9
+
+
+
+;------------------------------------------------------------------------------
+; 09A2H - BANKCALL with A = bank, HL = target, the callee's registers in the other set
+;------------------------------------------------------------------------------
 BANKCALL2:
 	call PAGEBITS                   ; 09A2  cdd709
 	in a, (P_BANK)                  ; 09A5  db31         A := old port 31H
@@ -2360,10 +2401,10 @@ BANKSET_I:
 PAGEBITS:
 	ld b, 0x00                      ; 09D7  0600
 	bit 7, h                        ; 09D9  cb7c         page bit 1
-	jr z, L09DF                     ; 09DB  2802
+	jr z, .page_bit0                ; 09DB  2802
 	inc b                           ; 09DD  04
 	inc b                           ; 09DE  04
-L09DF:
+.page_bit0:
 	bit 6, h                        ; 09DF  cb74         page bit 0
 	jr z, BANKBITS                  ; 09E1  2801
 	inc b                           ; 09E3  04
@@ -2381,22 +2422,22 @@ BANKBITS:
 	inc b                           ; 09E4  04
 	ld c, 0xFE                      ; 09E5  0efe         page 0 keep mask FEH
 	dec b                           ; 09E7  05
-	jr z, L09FD                     ; 09E8  2813
+	jr z, .build_bits               ; 09E8  2813
 	ld c, 0xF1                      ; 09EA  0ef1         page 1 keep mask F1H
 	add a, a                        ; 09EC  87           bank << 1
 	dec b                           ; 09ED  05
-	jr z, L09FD                     ; 09EE  280d
+	jr z, .build_bits               ; 09EE  280d
 	ld c, 0x8F                      ; 09F0  0e8f         page 2 keep mask 8FH
 	add a, a                        ; 09F2  87           bank << 4 in total
 	add a, a                        ; 09F3  87
 	add a, a                        ; 09F4  87
 	dec b                           ; 09F5  05
-	jr z, L09FD                     ; 09F6  2805
+	jr z, .build_bits               ; 09F6  2805
 	ld c, 0x7F                      ; 09F8  0e7f         page 3 keep mask 7FH
 	add a, a                        ; 09FA  87           bank << 7 in total
 	add a, a                        ; 09FB  87
 	add a, a                        ; 09FC  87
-L09FD:
+.build_bits:
 	ld b, a                         ; 09FD  47
 	ld a, c                         ; 09FE  79
 	cpl                             ; 09FF  2f
@@ -2441,18 +2482,18 @@ MEMORYCHK_I:
 	bit 0, d                        ; 0A23  cb42         odd bank: mirror test
 	jr nz, MCODD                    ; 0A25  2026
 	call MCTEST                     ; 0A27  cdce0a       pattern kept?
-	jr c, L0A31                     ; 0A2A  3805         no: ROM or nothing
+	jr c, .not_ram                  ; 0A2A  3805         no: ROM or nothing
 	call MCREST                     ; 0A2C  cde00a       yes: RAM, restore the bytes
 	jr MCRAM                        ; 0A2F  1809
-L0A31:
+.not_ram:
 	call MCCMP                      ; 0A31  cdef0a       unchanged and (H00H) = 55H?
 	jr c, MCNONE                    ; 0A34  3810         no: nothing there
 MCROM:
 	ld a, 0x03                      ; 0A36  3e03         A := 03H ROM
-	jr L0A3C                        ; 0A38  1802
+	jr MCRAM.found                  ; 0A38  1802
 MCRAM:
 	ld a, 0x01                      ; 0A3A  3e01         A := 01H RAM
-L0A3C:
+.found:
 	and a                           ; 0A3C  a7           NC
 MCEXIT:
 	pop bc                          ; 0A3D  c1           restore port 31H
@@ -2472,7 +2513,7 @@ MCBADADR:
 	ret                             ; 0A4C  c9
 MCODD:
 	call MCTEST                     ; 0A4D  cdce0a       odd bank: pattern kept?
-	jr c, L0A89                     ; 0A50  3837         no: ROM or nothing
+	jr c, .odd_not_ram              ; 0A50  3837         no: ROM or nothing
 	ld a, d                         ; 0A52  7a           RAM: write FAH,0AH.. to the even bank
 	and 0xFE                        ; 0A53  e6fe
 	call MCSEL                      ; 0A55  cda20a
@@ -2480,18 +2521,18 @@ MCODD:
 	ld b, 0x08                      ; 0A5B  0608
 	ld a, 0xFA                      ; 0A5D  3efa
 	ld l, 0x00                      ; 0A5F  2e00         fill value FAH, step 10H
-L0A61:
+.fill_even_bank:
 	ld (hl), a                      ; 0A61  77
 	inc l                           ; 0A62  2c
 	add a, 0x10                     ; 0A63  c610
-	djnz L0A61                      ; 0A65  10fa
+	djnz .fill_even_bank            ; 0A65  10fa
 	ld a, d                         ; 0A67  7a
 	call MCSEL                      ; 0A68  cda20a
 	call MCTEST                     ; 0A6B  cdce0a       pattern in the odd bank still intact?
 	ld e, 0x00                      ; 0A6E  1e00         E := 0 = mirrored (pattern destroyed)
-	jr c, L0A73                     ; 0A70  3801
+	jr c, .restore_bytes            ; 0A70  3801
 	inc e                           ; 0A72  1c           E := 1 = separate RAM
-L0A73:
+.restore_bytes:
 	ld a, d                         ; 0A73  7a
 	and 0xFE                        ; 0A74  e6fe
 	call MCSEL                      ; 0A76  cda20a
@@ -2503,7 +2544,7 @@ L0A73:
 	and a                           ; 0A84  a7
 	jr z, MCNONE                    ; 0A85  28bf
 	jr MCRAM                        ; 0A87  18b1
-L0A89:
+.odd_not_ram:
 	call MCCMP                      ; 0A89  cdef0a       odd bank, not RAM: ROM like the even one?
 	jr c, MCNONE                    ; 0A8C  38b8         no: nothing there
 	ld a, d                         ; 0A8E  7a           save the even partner's bytes
@@ -2528,9 +2569,9 @@ MCSEL:
 	ld b, 0x01                      ; 0AA4  0601
 	ld a, h                         ; 0AA6  7c
 	cp 0x80                         ; 0AA7  fe80
-	jr c, L0AAC                     ; 0AA9  3801
+	jr c, .map_page                 ; 0AA9  3801
 	inc b                           ; 0AAB  04
-L0AAC:
+.map_page:
 	pop af                          ; 0AAC  f1
 	call BANKSET_I                  ; 0AAD  cdcb09
 	pop bc                          ; 0AB0  c1
@@ -2546,14 +2587,14 @@ MCSAVE:
 	pop ix                          ; 0AB2  dde1
 	ld l, 0x00                      ; 0AB4  2e00         L = 0
 	ld a, 0x04                      ; 0AB6  3e04
-L0AB8:
+.push_word:
 	ld b, (hl)                      ; 0AB8  46
 	inc l                           ; 0AB9  2c
 	ld c, (hl)                      ; 0ABA  4e
 	inc l                           ; 0ABB  2c
 	push bc                         ; 0ABC  c5           four words in total
 	dec a                           ; 0ABD  3d
-	jr nz, L0AB8                    ; 0ABE  20f8
+	jr nz, .push_word               ; 0ABE  20f8
 	push ix                         ; 0AC0  dde5
 	ret                             ; 0AC2  c9
 
@@ -2565,11 +2606,11 @@ L0AB8:
 MCPAT:
 	ld l, 0x08                      ; 0AC3  2e08
 	ld a, 0x85                      ; 0AC5  3e85         85H - 10H = 75H for the last byte
-L0AC7:
+.loop:
 	sub 0x10                        ; 0AC7  d610
 	dec l                           ; 0AC9  2d
 	ld (hl), a                      ; 0ACA  77
-	jr nz, L0AC7                    ; 0ACB  20fa
+	jr nz, .loop                    ; 0ACB  20fa
 	ret                             ; 0ACD  c9
 
 
@@ -2581,16 +2622,16 @@ L0AC7:
 MCTEST:
 	ld l, 0x00                      ; 0ACE  2e00
 	ld a, 0x05                      ; 0AD0  3e05
-L0AD2:
+.next_byte:
 	cp (hl)                         ; 0AD2  be
-	jr nz, L0ADE                    ; 0AD3  2009
+	jr nz, .mismatch                ; 0AD3  2009
 	inc l                           ; 0AD5  2c
 	add a, 0x10                     ; 0AD6  c610
 	cp 0x85                         ; 0AD8  fe85         end of pattern?
-	jr nz, L0AD2                    ; 0ADA  20f6
+	jr nz, .next_byte               ; 0ADA  20f6
 	and a                           ; 0ADC  a7
 	ret                             ; 0ADD  c9
-L0ADE:
+.mismatch:
 	scf                             ; 0ADE  37           CY: mismatch
 	ret                             ; 0ADF  c9
 
@@ -2603,13 +2644,13 @@ L0ADE:
 MCREST:
 	pop ix                          ; 0AE0  dde1
 	ld l, 0x07                      ; 0AE2  2e07
-L0AE4:
+.loop:
 	pop bc                          ; 0AE4  c1
 	ld (hl), c                      ; 0AE5  71
 	dec l                           ; 0AE6  2d
 	ld (hl), b                      ; 0AE7  70
 	dec l                           ; 0AE8  2d
-	jp p, L0AE4                     ; 0AE9  f2e40a       L = FFH after byte 0: done
+	jp p, .loop                     ; 0AE9  f2e40a       L = FFH after byte 0: done
 	push ix                         ; 0AEC  dde5
 	ret                             ; 0AEE  c9
 
@@ -2624,32 +2665,32 @@ L0AE4:
 MCCMP:
 	pop ix                          ; 0AEF  dde1
 	ld l, 0x07                      ; 0AF1  2e07
-L0AF3:
+.next_word:
 	pop bc                          ; 0AF3  c1
 	ld a, c                         ; 0AF4  79
 	cp (hl)                         ; 0AF5  be
-	jr nz, L0B0A                    ; 0AF6  2012         changed: drop the rest, CY
+	jr nz, .drop_rest               ; 0AF6  2012         changed: drop the rest, CY
 	dec l                           ; 0AF8  2d
 	ld a, b                         ; 0AF9  78
 	cp (hl)                         ; 0AFA  be
-	jr nz, L0B0A                    ; 0AFB  200d
+	jr nz, .drop_rest               ; 0AFB  200d
 	dec l                           ; 0AFD  2d
-	jp p, L0AF3                     ; 0AFE  f2f30a
+	jp p, .next_word                ; 0AFE  f2f30a
 	inc l                           ; 0B01  2c           all 8 equal: first byte 55H?
 	ld a, 0x55                      ; 0B02  3e55
 	cp (hl)                         ; 0B04  be
-	jr nz, L0B11                    ; 0B05  200a         no: CY
+	jr nz, .ret_cy                  ; 0B05  200a         no: CY
 	and a                           ; 0B07  a7
-	jr L0B12                        ; 0B08  1808
-L0B0A:
+	jr .return                      ; 0B08  1808
+.drop_rest:
 	srl l                           ; 0B0A  cb3d         *** L <= 1: no word left, yet pops 256
-L0B0C:
+.drop_word:
 	pop bc                          ; 0B0C  c1
 	dec l                           ; 0B0D  2d
-	jp nz, L0B0C                    ; 0B0E  c20c0b
-L0B11:
+	jp nz, .drop_word               ; 0B0E  c20c0b
+.ret_cy:
 	scf                             ; 0B11  37
-L0B12:
+.return:
 	push ix                         ; 0B12  dde5
 	ret                             ; 0B14  c9
 
@@ -2667,24 +2708,24 @@ BANKREAD_I:
 	inc b                           ; 0B16  04
 	in a, (P_BANK)                  ; 0B17  db31
 	dec b                           ; 0B19  05
-	jr z, L0B29                     ; 0B1A  280d         page 0: only b0
+	jr z, .one_bit                  ; 0B1A  280d         page 0: only b0
 	rrca                            ; 0B1C  0f
 	dec b                           ; 0B1D  05
-	jr z, L0B2D                     ; 0B1E  280d         page 1: b3-b1 shifted down
+	jr z, .three_bits               ; 0B1E  280d         page 1: b3-b1 shifted down
 	rrca                            ; 0B20  0f
 	rrca                            ; 0B21  0f
 	rrca                            ; 0B22  0f
 	dec b                           ; 0B23  05
-	jr z, L0B2D                     ; 0B24  2807         page 2: b6-b4
+	jr z, .three_bits               ; 0B24  2807         page 2: b6-b4
 	rrca                            ; 0B26  0f
 	rrca                            ; 0B27  0f
 	rrca                            ; 0B28  0f
-L0B29:
+.one_bit:
 	and 0x01                        ; 0B29  e601         page 0 / 3: one bit
-	jr L0B2F                        ; 0B2B  1802
-L0B2D:
+	jr .return                      ; 0B2B  1802
+.three_bits:
 	and 0x07                        ; 0B2D  e607         page 1 / 2: three bits
-L0B2F:
+.return:
 	pop bc                          ; 0B2F  c1
 	ret                             ; 0B30  c9
 
@@ -2709,9 +2750,9 @@ SLOT1MAP_I:
 	ld a, b                         ; 0B39  78
 	ld b, 0x00                      ; 0B3A  0600
 	and a                           ; 0B3C  a7
-	jr z, L0B41                     ; 0B3D  2802
+	jr z, .set_slotmap              ; 0B3D  2802
 	ld b, 0x04                      ; 0B3F  0604         b2 = 04H: slot 1b mapped
-L0B41:
+.set_slotmap:
 	ld a, (SLOTMAPM)                ; 0B41  3a8df0
 	and 0xFB                        ; 0B44  e6fb         clear b2
 	or b                            ; 0B46  b0
@@ -2739,12 +2780,12 @@ SLOT2MAP_I:
 	ld a, b                         ; 0B59  78
 	ld b, 0x00                      ; 0B5A  0600
 	and a                           ; 0B5C  a7
-	jr z, L0B66                     ; 0B5D  2807
+	jr z, .set_slotmap              ; 0B5D  2807
 	ld b, 0x20                      ; 0B5F  0620         A = 1: b5
 	dec a                           ; 0B61  3d
-	jr z, L0B66                     ; 0B62  2802
+	jr z, .set_slotmap              ; 0B62  2802
 	ld b, 0x10                      ; 0B64  0610         A >= 2: b4
-L0B66:
+.set_slotmap:
 	ld a, (SLOTMAPM)                ; 0B66  3a8df0
 	and 0xCF                        ; 0B69  e6cf         clear b5, b4
 	or b                            ; 0B6B  b0
@@ -2798,27 +2839,27 @@ BANKJP_I:
 	ex de, hl                       ; 0B99  eb
 	ld a, h                         ; 0B9A  7c
 	add a, a                        ; 0B9B  87           b7 of the target -> CY, b6 -> sign
-	jr c, L0BA8                     ; 0B9C  380a         8000H or higher
-	jp m, L0BBC                     ; 0B9E  fabc0b       4000H-7FFFH
+	jr c, .upper_half               ; 0B9C  380a         8000H or higher
+	jp m, .page1_bank3              ; 0B9E  fabc0b       4000H-7FFFH
 	in a, (P_BANK)                  ; 0BA1  db31
 	and 0xF0                        ; 0BA3  e6f0         0000H-3FFFH: pages 0 and 1 = bank 0
-	jp L0BC2                        ; 0BA5  c3c20b
-L0BA8:
-	jp m, L0BB4                     ; 0BA8  fab40b       C000H or higher?
+	jp .switch_jump                 ; 0BA5  c3c20b
+.upper_half:
+	jp m, .c000_up                  ; 0BA8  fab40b       C000H or higher?
 	in a, (P_BANK)                  ; 0BAB  db31
 	and 0x8F                        ; 0BAD  e68f
 	or 0x60                         ; 0BAF  f660         8000H-BFFFH: page 2 = bank 6
-	jp L0BC2                        ; 0BB1  c3c20b
-L0BB4:
+	jp .switch_jump                 ; 0BB1  c3c20b
+.c000_up:
 	res 7, h                        ; 0BB4  cbbc         C000H-FFFFH: target - 8000H, page 1 = bank 0
 	in a, (P_BANK)                  ; 0BB6  db31
 	and 0xF1                        ; 0BB8  e6f1
-	jr L0BC2                        ; 0BBA  1806
-L0BBC:
+	jr .switch_jump                 ; 0BBA  1806
+.page1_bank3:
 	in a, (P_BANK)                  ; 0BBC  db31         4000H-7FFFH: page 1 = bank 3
 	and 0xF1                        ; 0BBE  e6f1
 	or 0x06                         ; 0BC0  f606
-L0BC2:
+.switch_jump:
 	out (P_BANK), a                 ; 0BC2  d331         page switch
 	pop de                          ; 0BC4  d1
 	pop af                          ; 0BC5  f1
@@ -2887,20 +2928,20 @@ POFF_I:
 	di                              ; 0BEB  f3
 	in a, (P_OPB)                   ; 0BEC  db1f         port 1FH b7: ON key held?
 	rla                             ; 0BEE  17
-	jr nc, L0BF3                    ; 0BEF  3002         no: go on
+	jr nc, .power_off               ; 0BEF  3002         no: go on
 	ei                              ; 0BF1  fb           yes: no power-off now
 	ret                             ; 0BF2  c9
-L0BF3:
+.power_off:
 	call LCDWAIT                    ; 0BF3  cdea08
 	ld a, 0x3E                      ; 0BF6  3e3e         3EH: HD61202 display off
 	out (P_LCD1C), a                ; 0BF8  d350
-	call S0820                      ; 0BFA  cd2008       record the modules in MODCFG1/2
+	call RSTEXT4_I                  ; 0BFA  cd2008       record the modules in MODCFG1/2
 	ld hl, ZZ                       ; 0BFD  2108fa       signature AAH x4 = normal off
 	ld b, 0x04                      ; 0C00  0604
-L0C02:
+.sign_off:
 	ld (hl), 0xAA                   ; 0C02  36aa
 	inc hl                          ; 0C04  23
-	djnz L0C02                      ; 0C05  10fb
+	djnz .sign_off                  ; 0C05  10fb
 	ld a, 0x03                      ; 0C07  3e03         module function 3 = power off
 	ld de, (ROM4MAP)                ; 0C09  ed5baef0     E = ROM4MAP, D = ROM6MAP
 	ld l, 0x02                      ; 0C0D  2e02         entry 02H of each module
@@ -2971,10 +3012,10 @@ APO_I:
 	di                              ; 0C4A  f3
 	in a, (P_OPB)                   ; 0C4B  db1f         port 1FH b7: ON key held?
 	rla                             ; 0C4D  17
-	jr nc, L0C52                    ; 0C4E  3002         no: go on
+	jr nc, .power_off               ; 0C4E  3002         no: go on
 	ei                              ; 0C50  fb
 	ret                             ; 0C51  c9
-L0C52:
+.power_off:
 	call LCDWAIT                    ; 0C52  cdea08
 	ld a, 0x3E                      ; 0C55  3e3e         3EH: HD61202 display off
 	out (P_LCD1C), a                ; 0C57  d350
@@ -2991,13 +3032,13 @@ L0C52:
 	ld a, (PORT3D_M)                ; 0C68  3a7df0       old port 3DH mirror
 	push af                         ; 0C6B  f5
 	ld (SAVESP), sp                 ; 0C6C  ed73daf0     SP saved for APORESUME
-	call S0820                      ; 0C70  cd2008       record the modules in MODCFG1/2
+	call RSTEXT4_I                  ; 0C70  cd2008       record the modules in MODCFG1/2
 	ld hl, ZZ                       ; 0C73  2108fa
 	ld b, 0x04                      ; 0C76  0604         A5H x4 = resumable
-L0C78:
+.sign_resume:
 	ld (hl), 0xA5                   ; 0C78  36a5
 	inc hl                          ; 0C7A  23
-	djnz L0C78                      ; 0C7B  10fb
+	djnz .sign_resume               ; 0C7B  10fb
 	ld a, 0x04                      ; 0C7D  3e04         module function 4 = auto power-off
 	ld de, (ROM4MAP)                ; 0C7F  ed5baef0
 	ld hl, 0x4002                   ; 0C83  210240       entry 02H at 4002H (H is reset by CALLMODS)
@@ -3068,6 +3109,12 @@ BANKPEEK_I:
 	ld a, (hl)                      ; 0CCA  7e           A := byte
 	pop bc                          ; 0CCB  c1
 	ret                             ; 0CCC  c9
+
+
+
+;------------------------------------------------------------------------------
+; 0CCDH - Writes A to (HL) in bank C (BANKPOKE, 0238H)
+;------------------------------------------------------------------------------
 BANKPOKE_I:
 	push bc                         ; 0CCD  c5           BANKPOKE entry
 	push af                         ; 0CCE  f5
@@ -3115,10 +3162,10 @@ SELBANKC:
 BASBOOT:
 	push af                         ; 0CE8  f5
 	cp 0x01                         ; 0CE9  fe01         ALL RESET?
-	jr nz, L0CF2                    ; 0CEB  2005
+	jr nz, .test_reset              ; 0CEB  2005
 	ld hl, TITLE                    ; 0CED  21d5f1       yes: TITLE := S0
 	ld (hl), 0x00                   ; 0CF0  3600
-L0CF2:
+.test_reset:
 	cp 0x10                         ; 0CF2  fe10         < 10H: a reset, not a power-on
 	call c, SYMDEFLT                ; 0CF4  dc5310       reset: default status symbols
 	call EDRESET                    ; 0CF7  cd0c03       reset the editor
@@ -3152,29 +3199,29 @@ L0CF2:
 	call SSLOTMP                    ; 0D44  cd3b00       set up the slot map for S0
 	ld hl, BMODE                    ; 0D47  21bcf1
 	bit 6, (hl)                     ; 0D4A  cb76         BMODE.6: MODE 1 (PC-1500 mode) active?
-	jr z, L0D56                     ; 0D4C  2808         no: select a program module
+	jr z, .mode1_off                ; 0D4C  2808         no: select a program module
 	ld a, 0x01                      ; 0D4E  3e01         yes: try to keep it
 	call RAMODSET_I                 ; 0D50  cd2317       bank 3 RAMODSET: A = 0 if accepted
 	and a                           ; 0D53  a7
-	jr z, L0D5B                     ; 0D54  2805         accepted: keep MODE 1
-L0D56:
+	jr z, .compare_s0               ; 0D54  2805         accepted: keep MODE 1
+.mode1_off:
 	res 6, (hl)                     ; 0D56  cbb6         MODE 1 refused or off
 	call PRGMODSEL                  ; 0D58  cd0810       F860H-F863H := S1/S2 program module
-L0D5B:
+.compare_s0:
 	ld hl, (ZZ)                     ; 0D5B  2a08fa       S0 descriptor changed by SSLOTMP?
 	ld de, (S0DESC)                 ; 0D5E  ed5b29f0
 	and a                           ; 0D62  a7
 	sbc hl, de                      ; 0D63  ed52
-	jr nz, L0D71                    ; 0D65  200a         yes: configuration changed
+	jr nz, .flag_new0               ; 0D65  200a         yes: configuration changed
 	ld a, (0xFA0A)                  ; 0D67  3a0afa
 	ld b, a                         ; 0D6A  47
 	ld a, (S0MTB)                   ; 0D6B  3a2af0
 	cp b                            ; 0D6E  b8
-	jr z, L0D76                     ; 0D6F  2805         S0MTB unchanged: no "NEW0?"
-L0D71:
+	jr z, .module_slots             ; 0D6F  2805         S0MTB unchanged: no "NEW0?"
+.flag_new0:
 	ld hl, 0xFA23                   ; 0D71  2123fa       S0 layout changed: "NEW0?"
 	set 7, (hl)                     ; 0D74  cbfe
-L0D76:
+.module_slots:
 	call SETPRSLOT                  ; 0D76  cd3e00       F050H-F05BH: ROM / RAM modules of slots 1, 2
 	pop af                          ; 0D79  f1
 	push af                         ; 0D7A  f5
@@ -3190,72 +3237,72 @@ L0D76:
 	ld b, a                         ; 0D89  47
 	dec hl                          ; 0D8A  2b
 	or (hl)                         ; 0D8B  b6
-	jp z, L0E45                     ; 0D8C  ca450e       nothing flagged: no message
+	jp z, BOOTAUTO                  ; 0D8C  ca450e       nothing flagged: no message
 	pop de                          ; 0D8F  d1           drop the saved start cause
 	ld de, 0xFB10                   ; 0D90  1110fb       message buffer FB10H
 	bit 7, (hl)                     ; 0D93  cb7e         FA23H.7: configuration changed?
-	jr z, L0DA1                     ; 0D95  280a         no: no "NEW0?"
+	jr z, .test_check               ; 0D95  280a         no: no "NEW0?"
 	ld a, b                         ; 0D97  78           A := B across the LDIR
 	ld hl, 0x0E24                   ; 0D98  21240e       "NEW0? " (6 characters)
 	ld bc, 0x0006                   ; 0D9B  010600
 	ldir                            ; 0D9E  edb0
 	ld b, a                         ; 0DA0  47
-L0DA1:
+.test_check:
 	ld a, (0xFA23)                  ; 0DA1  3a23fa       any problem code besides "NEW0?"?
 	and 0x7F                        ; 0DA4  e67f
 	or b                            ; 0DA6  b0
-	jr z, L0E14                     ; 0DA7  286b         none: message complete
+	jr z, .show_message             ; 0DA7  286b         none: message complete
 	ld hl, 0x0E2A                   ; 0DA9  212a0e       ":CHECK " (7 characters)
 	ld bc, 0x0007                   ; 0DAC  010700
 	ld a, (0xFA23)                  ; 0DAF  3a23fa
 	and 0x80                        ; 0DB2  e680
-	jr nz, L0DB8                    ; 0DB4  2002         NEW0? shown: keep the colon
+	jr nz, .copy_check              ; 0DB4  2002         NEW0? shown: keep the colon
 	inc hl                          ; 0DB6  23           else skip the colon
 	dec c                           ; 0DB7  0d
-L0DB8:
+.copy_check:
 	ldir                            ; 0DB8  edb0
 	ld a, (0xFA23)                  ; 0DBA  3a23fa       FA23H b6..b0 as codes '1'..'5', '7', '9'
 	add a, a                        ; 0DBD  87
 	ld c, 0x31                      ; 0DBE  0e31         C = code character '1'
 	ld b, 0x07                      ; 0DC0  0607
-L0DC2:
+.next_digit:
 	push af                         ; 0DC2  f5
 	ld a, c                         ; 0DC3  79
 	cp 0x36                         ; 0DC4  fe36         code '6'?
-	jr nz, L0DD1                    ; 0DC6  2009
+	jr nz, .test_code8              ; 0DC6  2009
 	ld a, (0xFA21)                  ; 0DC8  3a21fa       yes: from FA21H.6
 	and 0x40                        ; 0DCB  e640
 	call nz, PUTCHC                 ; 0DCD  c4a80f
 	inc c                           ; 0DD0  0c
-L0DD1:
+.test_code8:
 	ld a, c                         ; 0DD1  79
 	cp 0x38                         ; 0DD2  fe38         code '8'?
-	jr nz, L0DDF                    ; 0DD4  2009
+	jr nz, .test_flag               ; 0DD4  2009
 	ld a, (0xFA22)                  ; 0DD6  3a22fa       yes: from FA22H.0
 	and 0x01                        ; 0DD9  e601
 	call nz, PUTCHC                 ; 0DDB  c4a80f
 	inc c                           ; 0DDE  0c
-L0DDF:
+.test_flag:
 	pop af                          ; 0DDF  f1
 	rla                             ; 0DE0  17
 	call c, PUTCHC                  ; 0DE1  dca80f       flag set: append code C
 	inc c                           ; 0DE4  0c
-	djnz L0DC2                      ; 0DE5  10db
+	djnz .next_digit                ; 0DE5  10db
 	ld a, (0xFA24)                  ; 0DE7  3a24fa       FA24H b7..b0 as 'A'..'H'
 	ld c, 0x41                      ; 0DEA  0e41
 	ld b, 0x08                      ; 0DEC  0608
-L0DEE:
+.next_fa24_bit:
 	rla                             ; 0DEE  17
 	call c, PUTCHC                  ; 0DEF  dca80f
 	inc c                           ; 0DF2  0c
-	djnz L0DEE                      ; 0DF3  10f9
+	djnz .next_fa24_bit             ; 0DF3  10f9
 	ld a, (0xFA21)                  ; 0DF5  3a21fa       FA21H b0..b5, then b7
 	ld b, 0x06                      ; 0DF8  0606
-L0DFA:
+.next_fa21_bit:
 	rra                             ; 0DFA  1f
 	call c, PUTCHC                  ; 0DFB  dca80f
 	inc c                           ; 0DFE  0c
-	djnz L0DFA                      ; 0DFF  10f9
+	djnz .next_fa21_bit             ; 0DFF  10f9
 	rra                             ; 0E01  1f           skip FA21H.6 (used as '6' above)
 	rra                             ; 0E02  1f
 	call c, PUTCHC                  ; 0E03  dca80f
@@ -3263,12 +3310,12 @@ L0DFA:
 	ld a, (0xFA22)                  ; 0E07  3a22fa       FA22H b1..b7
 	ld b, 0x07                      ; 0E0A  0607
 	rra                             ; 0E0C  1f           skip FA22H.0 (used as '8' above)
-L0E0D:
+.next_fa22_bit:
 	rra                             ; 0E0D  1f
 	call c, PUTCHC                  ; 0E0E  dca80f
 	inc c                           ; 0E11  0c
-	djnz L0E0D                      ; 0E12  10f9
-L0E14:
+	djnz .next_fa22_bit             ; 0E12  10f9
+.show_message:
 	ld a, 0x0D                      ; 0E14  3e0d         CR ends the message
 	ld (de), a                      ; 0E16  12
 	call SLIST                      ; 0E17  cd8602       reset the LIST pointer
@@ -3284,46 +3331,50 @@ TXTCHKAR:
 TXTLDAR:
 	.db "LOAD", 0x22, 0x22, ",R", 0x0D ; 0E3C               'LOAD"",R' CR -- typed into the key buffer to boot AUTORUN.BAS
 
-; No problems: WAKE$ strings, AUTORUN.BAS, ARUN programs, or plain BASIC.
+
+
+;------------------------------------------------------------------------------
+; 0E45H - Boot without problems: WAKE$ strings, AUTORUN.BAS, ARUN programs, or plain BASIC
 ; A = start cause from the stack.  Boot texts used above (data at 0E24H-0E44H): TXTNEW0
 ; "NEW0? " (6 bytes), TXTCHKAR ":CHECK " + "AUTORUN BAS" (file name copied from 0E31H),
 ; TXTLDAR 'LOAD"' at 0E3CH and '",R' + CR at 0E41H (typed into the key buffer).
-L0E45:
+;------------------------------------------------------------------------------
+BOOTAUTO:
 	pop af                          ; 0E45  f1
 	bit 6, a                        ; 0E46  cb77         b6: WAKE$(0) start cause
-	jr z, L0E67                     ; 0E48  281d
+	jr z, .test_wake1               ; 0E48  281d
 	xor a                           ; 0E4A  af           A := 0 = string terminator
 	ld hl, WAKE0                    ; 0E4B  2100ff       WAKE$(0): 0-terminated, max. 32
 	ld bc, 0x0020                   ; 0E4E  012000
 	cpir                            ; 0E51  edb1         find the terminator
 	ld a, 0x1F                      ; 0E53  3e1f         A := 31
-	jr z, L0E5B                     ; 0E55  2804         found: length = 31 - C
+	jr z, .type_wake0               ; 0E55  2804         found: length = 31 - C
 	ld a, 0x20                      ; 0E57  3e20         not found: length 32
 	ld c, 0x00                      ; 0E59  0e00
-L0E5B:
+.type_wake0:
 	sub c                           ; 0E5B  91           A := length
-	jr z, L0E67                     ; 0E5C  2809         empty: skip; *** A = 0, so b7 test fails
+	jr z, .test_wake1               ; 0E5C  2809         empty: skip; *** A = 0, so b7 test fails
 	ld de, WAKE0                    ; 0E5E  1100ff
 	call KBUFSET                    ; 0E61  cd6c01       type it into the key buffer
 	jp BASREADY                     ; 0E64  c3960f       then BASIC command mode
-L0E67:
+.test_wake1:
 	bit 7, a                        ; 0E67  cb7f         b7: WAKE$(1) start cause (RS-232C CI?)
-	jr z, L0E88                     ; 0E69  281d
+	jr z, .test_run_mode            ; 0E69  281d
 	xor a                           ; 0E6B  af
 	ld hl, WAKE1                    ; 0E6C  2120ff       WAKE$(1), same scheme
 	ld bc, 0x0020                   ; 0E6F  012000
 	cpir                            ; 0E72  edb1
 	ld a, 0x1F                      ; 0E74  3e1f
-	jr z, L0E7C                     ; 0E76  2804
+	jr z, .type_wake1               ; 0E76  2804
 	ld a, 0x20                      ; 0E78  3e20
 	ld c, 0x00                      ; 0E7A  0e00
-L0E7C:
+.type_wake1:
 	sub c                           ; 0E7C  91
-	jr z, L0E88                     ; 0E7D  2809
+	jr z, .test_run_mode            ; 0E7D  2809
 	ld de, WAKE1                    ; 0E7F  1120ff
 	call KBUFSET                    ; 0E82  cd6c01
 	jp BASREADY                     ; 0E85  c3960f
-L0E88:
+.test_run_mode:
 	ld b, 0x01                      ; 0E88  0601         B = 1: status symbol byte 1
 	call SMBLREAD                   ; 0E8A  cd3901
 	and 0x40                        ; 0E8D  e640         b6: RUN mode selected?
@@ -3334,12 +3385,12 @@ L0E88:
 	ldir                            ; 0E9B  edb0
 	ld hl, 0x400E                   ; 0E9D  210e40       module entry 400EH: AUTORUN.BAS search
 	ld a, (ROM4MAP)                 ; 0EA0  3aaef0       A := map of modules at 4000H
-L0EA3:
+.scan_modules:
 	ld c, a                         ; 0EA3  4f
 	ld b, 0x07                      ; 0EA4  0607         B counts banks 7 .. 1
-L0EA6:
+.next_bank:
 	rrc c                           ; 0EA6  cb09         bank present?
-	jr nc, L0EC2                    ; 0EA8  3018
+	jr nc, .skip_bank               ; 0EA8  3018
 	ld a, b                         ; 0EAA  78           page 1 := bank B
 	add a, a                        ; 0EAB  87
 	ld d, a                         ; 0EAC  57
@@ -3355,31 +3406,31 @@ L0EA6:
 	pop hl                          ; 0EBD  e1
 	pop bc                          ; 0EBE  c1
 	and a                           ; 0EBF  a7           A = 0: module has AUTORUN.BAS
-	jr z, L0ED0                     ; 0EC0  280e
-L0EC2:
-	djnz L0EA6                      ; 0EC2  10e2
+	jr z, .autorun_found            ; 0EC0  280e
+.skip_bank:
+	djnz .next_bank                 ; 0EC2  10e2
 	ld a, h                         ; 0EC4  7c           all 4000H modules done?
 	cp 0x60                         ; 0EC5  fe60         already at 6000H: none found
-	jr z, L0F18                     ; 0EC7  284f
+	jr z, .try_s1                   ; 0EC7  284f
 	ld h, 0x60                      ; 0EC9  2660         else go on with the modules at 6000H
 	ld a, (ROM6MAP)                 ; 0ECB  3aaff0       A := map of modules at 6000H
-	jr L0EA3                        ; 0ECE  18d3
-L0ED0:
+	jr .scan_modules                ; 0ECE  18d3
+.autorun_found:
 	ld hl, 0x0E3C                   ; 0ED0  213c0e       found: type LOAD"dev:AUTORUN.BAS",R + CR
 	ld de, KEYBUF                   ; 0ED3  11dff0
 	ld bc, 0x0005                   ; 0ED6  010500
 	ldir                            ; 0ED9  edb0
 	ld hl, LINEINFO                 ; 0EDB  21c8f3       device name, up to 4 characters
 	ld b, 0x04                      ; 0EDE  0604
-L0EE0:
+.copy_device:
 	ld a, (hl)                      ; 0EE0  7e
 	and a                           ; 0EE1  a7
-	jr z, L0EE9                     ; 0EE2  2805
+	jr z, .add_colon                ; 0EE2  2805
 	ld (de), a                      ; 0EE4  12
 	inc hl                          ; 0EE5  23
 	inc de                          ; 0EE6  13
-	djnz L0EE0                      ; 0EE7  10f7
-L0EE9:
+	djnz .copy_device               ; 0EE7  10f7
+.add_colon:
 	ld a, 0x3A                      ; 0EE9  3e3a         ':'
 	ld (de), a                      ; 0EEB  12
 	inc de                          ; 0EEC  13
@@ -3404,10 +3455,10 @@ L0EE9:
 	xor a                           ; 0F11  af
 	ld (KBRP), a                    ; 0F12  3280f0       read pointer := 0
 	jp BASREADY                     ; 0F15  c3960f       back to BASIC (status symbols not restored)
-L0F18:
+.try_s1:
 	ld a, (S1MTB)                   ; 0F18  3a16f0       S1 holds a program module?
 	cp 0xFE                         ; 0F1B  fefe         no (MTB >= FEH): try S2
-	jr nc, L0F37                    ; 0F1D  3018
+	jr nc, .try_s2                  ; 0F1D  3018
 	ld a, (0xF01B)                  ; 0F1F  3a1bf0       bank index of the S1 program start
 	ld b, a                         ; 0F22  47
 	call SELADTBL                   ; 0F23  cd7e10       map its bank into page 2
@@ -3416,11 +3467,11 @@ L0F18:
 	ld hl, (0xF01C)                 ; 0F2D  2a1cf0
 	call ARUNCHK                    ; 0F30  cd6210       CY = non-empty and starts with ARUN
 	ld a, 0x01                      ; 0F33  3e01         TITLE value for S1
-	jr c, L0F75                     ; 0F35  383e         starts with ARUN: run it
-L0F37:
+	jr c, .run_arun                 ; 0F35  383e         starts with ARUN: run it
+.try_s2:
 	ld a, (S2MTB)                   ; 0F37  3a20f0       S2 holds a program module?
 	cp 0xFE                         ; 0F3A  fefe
-	jr nc, L0F56                    ; 0F3C  3018
+	jr nc, .try_s0                  ; 0F3C  3018
 	ld a, (0xF025)                  ; 0F3E  3a25f0
 	ld b, a                         ; 0F41  47
 	call SELADTBL                   ; 0F42  cd7e10
@@ -3429,8 +3480,8 @@ L0F37:
 	ld hl, (0xF026)                 ; 0F4C  2a26f0
 	call ARUNCHK                    ; 0F4F  cd6210       same test for S2
 	ld a, 0x02                      ; 0F52  3e02         TITLE value for S2
-	jr c, L0F75                     ; 0F54  381f
-L0F56:
+	jr c, .run_arun                 ; 0F54  381f
+.try_s0:
 	ld a, (PRGBANKS)                ; 0F56  3a2bf0       S0: start / end big-endian, b15 inverted
 	ld b, a                         ; 0F59  47
 	call SELADTBL                   ; 0F5A  cd7e10
@@ -3444,7 +3495,7 @@ L0F56:
 	call ARUNCHK                    ; 0F6E  cd6210       S0 starts with ARUN?
 	ld a, 0x00                      ; 0F71  3e00         TITLE value for S0
 	jr nc, BASREADY                 ; 0F73  3021         no ARUN anywhere: plain BASIC
-L0F75:
+.run_arun:
 	ld (TITLE), a                   ; 0F75  32d5f1       TITLE := program area found
 	ld a, b                         ; 0F78  78           A := bank index of the program start
 	push af                         ; 0F79  f5
@@ -3523,17 +3574,18 @@ CLRPRGMEM:
 	ld a, (S0DESC)                  ; 0FB8  3a29f0       D := S0DESC (start high byte), E := 0
 	ld d, a                         ; 0FBB  57
 	ld e, 0x00                      ; 0FBC  1e00
-L0FBE:
+.next_bank:
 	ld a, b                         ; 0FBE  78           last entry (5) reached?
 	cp 0x05                         ; 0FBF  fe05
-	jr z, L0FDA                     ; 0FC1  2817
+	jr z, CLRPRGMEMTAIL             ; 0FC1  2817
 	call SELADTBL                   ; 0FC3  cd7e10       map the bank of entry B at page 2
 	ld hl, 0xC000                   ; 0FC6  2100c0       fill up to C000H
 
 
 
 ;------------------------------------------------------------------------------
-; 0FC9H - Fill from DE up to HL (exclusive) with C, then the next ADTBL entry from 8000H
+; 0FC9H - Fill from DE up to HL (exclusive) with C, then the next ADTBL entry
+; The next entry starts at 8000H.
 ; Part of CLRPRGMEM (the new version makes the fill a subroutine).  Count := HL - DE,
 ; start := DE.  *** A count of 0 fills 65536 bytes (DEC before the test).
 ;------------------------------------------------------------------------------
@@ -3541,45 +3593,51 @@ FILLHL:
 	and a                           ; 0FC9  a7
 	sbc hl, de                      ; 0FCA  ed52         DE := count, HL := start
 	ex de, hl                       ; 0FCC  eb
-L0FCD:
+.loop:
 	ld (hl), c                      ; 0FCD  71           byte := C
 	inc hl                          ; 0FCE  23
 	dec de                          ; 0FCF  1b           *** count 0 wraps to 65535
 	ld a, e                         ; 0FD0  7b
 	or d                            ; 0FD1  b2
-	jr nz, L0FCD                    ; 0FD2  20f9
+	jr nz, .loop                    ; 0FD2  20f9
 	inc b                           ; 0FD4  04           next bank entry
 	ld de, 0x8000                   ; 0FD5  110080       it starts at 8000H
-	jr L0FBE                        ; 0FD8  18e4
-L0FDA:
+	jr CLRPRGMEM.next_bank          ; 0FD8  18e4
+
+
+
+;------------------------------------------------------------------------------
+; 0FDAH - Last part of CLRPRGMEM: the last bank, then internal RAM up to FCBPTR
+;------------------------------------------------------------------------------
+CLRPRGMEMTAIL:
 	call SELADTBL                   ; 0FDA  cd7e10       last bank: from DE up to C000H, if DE < C000H
 	ld a, d                         ; 0FDD  7a
 	cp 0xC0                         ; 0FDE  fec0         start at C000H or above?
-	jr nc, L0FF0                    ; 0FE0  300e
+	jr nc, .internal_ram            ; 0FE0  300e
 	ld hl, 0xC000                   ; 0FE2  2100c0
 	and a                           ; 0FE5  a7
 	sbc hl, de                      ; 0FE6  ed52
 	ex de, hl                       ; 0FE8  eb
-L0FE9:
+.loop:
 	ld (hl), c                      ; 0FE9  71
 	inc hl                          ; 0FEA  23
 	dec de                          ; 0FEB  1b
 	ld a, e                         ; 0FEC  7b
 	or d                            ; 0FED  b2
-	jr nz, L0FE9                    ; 0FEE  20f9
-L0FF0:
+	jr nz, .loop                    ; 0FEE  20f9
+.internal_ram:
 	ld hl, (FCBPTR)                 ; 0FF0  2a4ef0       then internal RAM up to the file buffers
 	ld de, 0xC000                   ; 0FF3  1100c0       fill from C000H up to FCBPTR
 	and a                           ; 0FF6  a7
 	sbc hl, de                      ; 0FF7  ed52
 	ex de, hl                       ; 0FF9  eb
-L0FFA:
+.fill_internal:
 	ld (hl), c                      ; 0FFA  71
 	inc hl                          ; 0FFB  23
 	dec de                          ; 0FFC  1b
 	ld a, e                         ; 0FFD  7b
 	or d                            ; 0FFE  b2
-	jr nz, L0FFA                    ; 0FFF  20f9
+	jr nz, .fill_internal           ; 0FFF  20f9
 	call SYMDEFLT                   ; 1001  cd5310       default status symbols
 	call SYSRESET                   ; 1004  cd3b02       SYSRESET: no return
 	ret                             ; 1007  c9
@@ -3604,19 +3662,19 @@ PRGMODSEL:
 	ld a, (TITLE)                   ; 1019  3ad5f1       current area (TITLE and 3)
 	and 0x03                        ; 101C  e603
 	cp 0x02                         ; 101E  fe02         S2: try S2 first, then S1
-	jr nc, L1029                    ; 1020  3007
+	jr nc, .s2_first                ; 1020  3007
 	call PRGMODS1                   ; 1022  cd2d10       S0 / S1: S1 first, then S2
 	ret c                           ; 1025  d8           found
 	jp PRGMODS2                     ; 1026  c33310
-L1029:
+.s2_first:
 	call PRGMODS2                   ; 1029  cd3310
 	ret c                           ; 102C  d8
 PRGMODS1:
 	ld ix, S1DESC                   ; 102D  dd2115f0     descriptor of S1
-	jr L1037                        ; 1031  1804
+	jr PRGMODS2.test_slot           ; 1031  1804
 PRGMODS2:
 	ld ix, S2DESC                   ; 1033  dd211ff0     descriptor of S2
-L1037:
+.test_slot:
 	ld a, (ix + 0x01)               ; 1037  dd7e01       xMTB < 6: slot holds a program module
 	cp 0x06                         ; 103A  fe06
 	ret nc                          ; 103C  d0           no: CY clear
@@ -3667,14 +3725,14 @@ JPHL2:
 ;------------------------------------------------------------------------------
 ARUNCHK:
 	cp b                            ; 1062  b8           bank indices differ: not empty
-	jr nz, L106C                    ; 1063  2007
+	jr nz, .test_token              ; 1063  2007
 	and a                           ; 1065  a7
 	sbc hl, de                      ; 1066  ed52         same bank: start = end?
-	jr nz, L106C                    ; 1068  2002         no: look at the first token
-L106A:
+	jr nz, .test_token              ; 1068  2002         no: look at the first token
+.ret_nc:
 	and a                           ; 106A  a7           NC: not a program starting with ARUN
 	ret                             ; 106B  c9
-L106C:
+.test_token:
 	ld h, d                         ; 106C  62           first token behind line number + length
 	ld l, e                         ; 106D  6b
 	inc hl                          ; 106E  23
@@ -3682,11 +3740,11 @@ L106C:
 	inc hl                          ; 1070  23
 	ld a, (hl)                      ; 1071  7e
 	cp 0xF1                         ; 1072  fef1         F1H: first byte of the ARUN token
-	jr nz, L106A                    ; 1074  20f4
+	jr nz, .ret_nc                  ; 1074  20f4
 	inc hl                          ; 1076  23
 	ld a, (hl)                      ; 1077  7e
 	cp 0x81                         ; 1078  fe81         81H: second byte
-	jr nz, L106A                    ; 107A  20ee
+	jr nz, .ret_nc                  ; 107A  20ee
 	scf                             ; 107C  37           CY = ARUN found
 	ret                             ; 107D  c9
 
@@ -3705,9 +3763,9 @@ SELADTBL:
 	ld hl, TITLE                    ; 1080  21d5f1       entry A at F1D5H + A
 	add a, l                        ; 1083  85
 	ld l, a                         ; 1084  6f
-	jr nc, L1088                    ; 1085  3001
+	jr nc, .set_bank                ; 1085  3001
 	inc h                           ; 1087  24
-L1088:
+.set_bank:
 	ld a, (hl)                      ; 1088  7e
 	and 0x70                        ; 1089  e670         bank bits b6-b4
 	ld l, a                         ; 108B  6f
@@ -3779,19 +3837,25 @@ PERPOLL0:
 	push de                         ; 10AF  d5
 	push hl                         ; 10B0  e5
 	ld b, 0x00                      ; 10B1  0600         B = poll type 0
-	jr L10BA                        ; 10B3  1805
+	jr PERPOLL1.poll                ; 10B3  1805
+
+
+
+;------------------------------------------------------------------------------
+; 10B5H - Asks the peripherals whether they want attention, poll type B = 1
+;------------------------------------------------------------------------------
 PERPOLL1:
 	push bc                         ; 10B5  c5
 	push de                         ; 10B6  d5
 	push hl                         ; 10B7  e5
 	ld b, 0x01                      ; 10B8  0601         B = poll type 1
-L10BA:
+.poll:
 	in a, (P_LHIF)                  ; 10BA  db1b         LH-5811 IF b1: BREAK latched?
 	and 0x02                        ; 10BC  e602
-	jr nz, L10F1                    ; 10BE  2031         yes: report nothing
+	jr nz, .none                    ; 10BE  2031         yes: report nothing
 	ld hl, ROM4MAP                  ; 10C0  21aef0
 	bit 3, (hl)                     ; 10C3  cb5e         b3: bank 4 module (CE-1600P) present?
-	jr z, L10E1                     ; 10C5  281a
+	jr z, .poll_pc1500              ; 10C5  281a
 	in a, (P_BANK)                  ; 10C7  db31
 	push af                         ; 10C9  f5
 	and 0xF1                        ; 10CA  e6f1
@@ -3808,27 +3872,27 @@ L10BA:
 	out (P_BANK), a                 ; 10DB  d331         page 1 back
 	push de                         ; 10DD  d5
 	pop af                          ; 10DE  f1
-	jr c, L10F6                     ; 10DF  3815         CY: wants attention
-L10E1:
+	jr c, .attention                ; 10DF  3815         CY: wants attention
+.poll_pc1500:
 	ld hl, 0xF0B0                   ; 10E1  21b0f0       PC-1500 peripheral interface active?
 	bit 6, (hl)                     ; 10E4  cb76         F0B0H.6
-	jr z, L10F1                     ; 10E6  2809
+	jr z, .none                     ; 10E6  2809
 	ld a, b                         ; 10E8  78           A := (B + 1) * 2, i.e. 2 or 4
 	inc a                           ; 10E9  3c
 	add a, a                        ; 10EA  87
 	call CE150POLL                  ; 10EB  cd621b       PC-1500 peripheral poll
 	and a                           ; 10EE  a7
-	jr nz, L10F6                    ; 10EF  2005         nonzero: wants attention
-L10F1:
+	jr nz, .attention               ; 10EF  2005         nonzero: wants attention
+.none:
 	xor a                           ; 10F1  af           A = 0 and NC
-L10F2:
+.return:
 	pop hl                          ; 10F2  e1
 	pop de                          ; 10F3  d1
 	pop bc                          ; 10F4  c1
 	ret                             ; 10F5  c9
-L10F6:
+.attention:
 	scf                             ; 10F6  37           CY: wants attention
-	jr L10F2                        ; 10F7  18f9
+	jr .return                      ; 10F7  18f9
 
 
 
@@ -3875,7 +3939,7 @@ BI2BCD_I:
 	jr nz, INT2BCD                  ; 1115  2005         no: unsigned conversion
 	ld a, d                         ; 1117  7a           high byte of DE
 	and 0x80                        ; 1118  e680
-	jr nz, L111F                    ; 111A  2003         b15 set: convert -DE and mark negative
+	jr nz, INT2BCDNEG               ; 111A  2003         b15 set: convert -DE and mark negative
 
 
 
@@ -3886,8 +3950,13 @@ INT2BCD:
 	rst 0x18                        ; 111C  df           BANKJP BANKJP to bank 0 (19D6H)
 	.dw INT2BCD_I                   ; 111D  d619         -> bank 0: 19D6
 
+
+
+;------------------------------------------------------------------------------
+; 111FH - Converts negative DE to BCD in XX for a CE-1600P caller
 ; CE-1600P caller and DE negative: convert -DE, then set the sign byte of XX.
-L111F:
+;------------------------------------------------------------------------------
+INT2BCDNEG:
 	ld hl, 0x0000                   ; 111F  210000       DE := 0 - DE
 	sbc hl, de                      ; 1122  ed52         CY = 0 here (AND cleared it)
 	ex de, hl                       ; 1124  eb
@@ -3907,14 +3976,26 @@ L111F:
 ;------------------------------------------------------------------------------
 SETMDSKSIZ_I:
 	ld c, 0x90                      ; 1130  0e90         SETMDSKSIZ (01E4H): IOCS 90H
-	jr L113B                        ; 1132  1807
+	jr INITMDSK_I.set_device        ; 1132  1807
+
+
+
+;------------------------------------------------------------------------------
+; 1134H - WPCHK (01E1H): file IOCS 87H for RAM disk "S1"
+;------------------------------------------------------------------------------
 WPCHK_I:
 	ld c, 0x87                      ; 1134  0e87         WPCHK (01E1H): IOCS 87H
-	jr L113B                        ; 1136  1803
+	jr INITMDSK_I.set_device        ; 1136  1803
+
+
+
+;------------------------------------------------------------------------------
+; 1138H - INITMDSK (01E7H): file IOCS 83H for RAM disk "S1", C = slot
+;------------------------------------------------------------------------------
 INITMDSK_I:
 	ld b, c                         ; 1138  41           INITMDSK (01E7H): IOCS 83H, B = slot
 	ld c, 0x83                      ; 1139  0e83
-L113B:
+.set_device:
 	ld de, 0x11BD                   ; 113B  11bd11       DE+1 = 11BEH: device name "S1"
 
 
@@ -3947,10 +4028,10 @@ FILE_I:
 	exx                             ; 114F  d9
 	pop de                          ; 1150  d1
 	cp 0x1A                         ; 1151  fe1a         IOCS 1AH = SET DMA?
-	jr z, L119D                     ; 1153  2848         yes: handled here
+	jr z, SETDMA.run_setdma         ; 1153  2848         yes: handled here
 	inc de                          ; 1155  13           DE -> device name (FCB+1)
 	ld c, 0x01                      ; 1156  0e01         first module number to try: 1
-L1158:
+.next_module:
 	call EXROMBANK                  ; 1158  cdc202       next module >= C, page 1 = its bank
 	jr c, FILEERR                   ; 115B  3845         none left: error 155
 	push hl                         ; 115D  e5
@@ -3959,28 +4040,28 @@ L1158:
 	inc hl                          ; 1161  23
 	ld h, (hl)                      ; 1162  66
 	ld l, a                         ; 1163  6f
-L1164:
+.next_device:
 	ld a, (hl)                      ; 1164  7e
 	cp 0x00                         ; 1165  fe00         end of table (name byte 0)?
-	jr z, L117D                     ; 1167  2814         yes: next module
+	jr z, .table_end                ; 1167  2814         yes: next module
 	push hl                         ; 1169  e5
 	ld b, 0x04                      ; 116A  0604         compare the 4 name bytes
 	push de                         ; 116C  d5
 	call CMPNB                      ; 116D  cdb511
 	pop de                          ; 1170  d1
-	jr z, L1181                     ; 1171  280e         equal: take the device code
+	jr z, .device_found             ; 1171  280e         equal: take the device code
 	pop hl                          ; 1173  e1
 	ld a, 0x05                      ; 1174  3e05
 	add a, l                        ; 1176  85
 	ld l, a                         ; 1177  6f
-	jr nc, L1164                    ; 1178  30ea
+	jr nc, .next_device             ; 1178  30ea
 	inc h                           ; 117A  24
-	jr L1164                        ; 117B  18e7
-L117D:
+	jr .next_device                 ; 117B  18e7
+.table_end:
 	pop hl                          ; 117D  e1
 	inc c                           ; 117E  0c
-	jr L1158                        ; 117F  18d7
-L1181:
+	jr .next_module                 ; 117F  18d7
+.device_found:
 	ld a, (hl)                      ; 1181  7e           HL -> device code after the name
 	ld (DEVNAME), a                 ; 1182  3216fc       DEVNAME := device code
 	pop hl                          ; 1185  e1           drop entry pointer, then HL = module base
@@ -4016,7 +4097,7 @@ SETDMA:
 	ld (0xFC46), de                 ; 1197  ed5346fc     DMA address := DE
 	xor a                           ; 119B  af
 	ret                             ; 119C  c9
-L119D:
+.run_setdma:
 	ld hl, SETDMA                   ; 119D  219711       IOCS 1AH: run SETDMA as the handler
 	jr GOHANDLER                    ; 11A0  18ed
 
@@ -4029,6 +4110,12 @@ FILEERR:
 	ld a, 0x9B                      ; 11A2  3e9b         error 155: no module knows the device
 	ld (ERL), a                     ; 11A4  329bf8       ERL := 9BH
 	ld a, 0x80                      ; 11A7  3e80         A = 80H (CY from EXROMBANK)
+
+
+
+;------------------------------------------------------------------------------
+; 11A9H - Restores ports 3DH and 31H from the stack and returns, A and F kept
+;------------------------------------------------------------------------------
 BCRESTORE:
 	ex af, af'                      ; 11A9  08           keep the callee's A and flags in A'
 	pop af                          ; 11AA  f1
@@ -4049,9 +4136,9 @@ CMPNB:
 	cp (hl)                         ; 11B6  be
 	inc hl                          ; 11B7  23
 	inc de                          ; 11B8  13
-	jr nz, L11BD                    ; 11B9  2002         mismatch: NZ
+	jr nz, .return                  ; 11B9  2002         mismatch: NZ
 	djnz CMPNB                      ; 11BB  10f8
-L11BD:
+.return:
 	ret                             ; 11BD  c9
 
 
@@ -4062,11 +4149,15 @@ L11BD:
 DEVS1:
 	.db 0x53, 0x31, 0x00, 0x00      ; 11BE  53310000
 
-; (01AEH) Execute a PC-1500 command (XCALL etc.)
+
+
+;------------------------------------------------------------------------------
+; 11C2H - (01AEH) Execute a PC-1500 command (XCALL etc.)
 ; Calls EXCOMM1500 (bank 3 40AEH); the result bits in A select how to go on.
 ; (Before it: the 4-byte device name table entry "S1" of the RAM-disk entries
 ; at 11BEH is data.)
-L11C2:
+;------------------------------------------------------------------------------
+COMM1500_I:
 	call EXCOMM1500                 ; 11C2  cdab01       result bits in A
 	or a                            ; 11C5  b7
 	ret z                           ; 11C6  c8
@@ -4074,7 +4165,7 @@ L11C2:
 	ccf                             ; 11C8  3f
 	jp nc, EOCHK3                   ; 11C9  d26502
 	rra                             ; 11CC  1f           b1: return A = D
-	jr c, L11E6                     ; 11CD  3817
+	jr c, .ret_d                    ; 11CD  3817
 	rra                             ; 11CF  1f           b2: continue in the upper BASIC half at 6BB0H
 	jp c, PROMPT                    ; 11D0  da1e6d
 	rra                             ; 11D3  1f           b3: continue in hidden ROM 3b at 7E08H
@@ -4091,7 +4182,7 @@ L11C2:
 	nop                             ; 11DF  00
 	ld a, (LBCUR)                   ; 11E0  3ac1f1       A = current logical bank (LBCUR)
 	jp AUTORUN                      ; 11E3  c38f02
-L11E6:
+.ret_d:
 	ld a, d                         ; 11E6  7a
 	ret                             ; 11E7  c9
 
@@ -4137,7 +4228,7 @@ EXROMCOM_I:
 	push af                         ; 1206  f5
 	push de                         ; 1207  d5           token
 	ld (CMDTOK), de                 ; 1208  ed535ff3     CMDTOK := token
-	jr L1260                        ; 120C  1852         to the table search, ROMBIT unchanged
+	jr COMMADR_I.builtin_table      ; 120C  1852         to the table search, ROMBIT unchanged
 
 
 
@@ -4165,47 +4256,47 @@ COMMADR_I:
 	ld (ROMBIT), hl                 ; 1224  22bff1
 	ld a, d                         ; 1227  7a
 	cp 0xF0                         ; 1228  fef0         F0xxH token: PC-1500 compatible command?
-	jr nz, L1260                    ; 122A  2034         no: normal search
+	jr nz, .builtin_table           ; 122A  2034         no: normal search
 	ld a, (OPNDV)                   ; 122C  3ad1f9       F9D1H: attached PC-1500 peripheral (OPN DV)
 	cp 0x40                         ; 122F  fe40         OPNDV < 40H: module code?
-	jr c, L1240                     ; 1231  380d         yes: search that module first
+	jr c, .peripheral_module        ; 1231  380d         yes: search that module first
 	cp 0x60                         ; 1233  fe60         60H too?
-	jr z, L1240                     ; 1235  2809         yes (but module bits 0: ends as none)
+	jr z, .peripheral_module        ; 1235  2809         yes (but module bits 0: ends as none)
 	call FOTOK1500                  ; 1237  cda501
 	pop de                          ; 123A  d1
-	jr nc, L12B2                    ; 123B  3075         found: return it
+	jr nc, TOKEXIT.found_1500       ; 123B  3075         found: return it
 	push de                         ; 123D  d5
-	jr L1260                        ; 123E  1820
+	jr .builtin_table               ; 123E  1820
 
 ; A peripheral module number from F9D1H: search that module's table first.
 ; OPNDV b3-b1 = module (bank 1-7), b0 = 6000H half (module numbers 8-15).
-L1240:
+.peripheral_module:
 	srl a                           ; 1240  cb3f
 	ld c, 0x00                      ; 1242  0e00
-	jr nc, L1248                    ; 1244  3002
+	jr nc, .module_number           ; 1244  3002
 	ld c, 0x08                      ; 1246  0e08
-L1248:
+.module_number:
 	and 0x07                        ; 1248  e607
-	jr z, L1260                     ; 124A  2814         none: normal search
+	jr z, .builtin_table            ; 124A  2814         none: normal search
 	add a, c                        ; 124C  81           C = module number
 	ld c, a                         ; 124D  4f
 	push bc                         ; 124E  c5
 	call NEXTTOKT                   ; 124F  cd1513       next module >= C with a token table
 	ld a, c                         ; 1252  79
 	pop bc                          ; 1253  c1
-	jr c, L1260                     ; 1254  380a
+	jr c, .builtin_table            ; 1254  380a
 	cp c                            ; 1256  b9           the module asked for?
-	jr nz, L1260                    ; 1257  2007
+	jr nz, .builtin_table           ; 1257  2007
 	call TOKFIND                    ; 1259  cdb512       search its table
 	ld c, 0x00                      ; 125C  0e00         *** C := 0: PCMDBANK = 0 for a module?
-	jr nc, L1287                    ; 125E  3027         found: take it
+	jr nc, .found                   ; 125E  3027         found: take it
 
 ; The built-in table (bank 6), then all modules in turn.
-L1260:
+.builtin_table:
 	ld a, (ROMBIT)                  ; 1260  3abff1       ROMBIT b7: built-in table eligible?
 	add a, a                        ; 1263  87
 	ld c, 0x00                      ; 1264  0e00
-	jr nc, L127A                    ; 1266  3012         no: modules only
+	jr nc, .next_module             ; 1266  3012         no: modules only
 	in a, (P_BANK)                  ; 1268  db31         page 2 := bank 6
 	and 0x8F                        ; 126A  e68f
 	or 0x60                         ; 126C  f660
@@ -4213,20 +4304,20 @@ L1260:
 	ld hl, 0xB6DE                   ; 1270  21deb6       built-in token table
 	call TOKFIND                    ; 1273  cdb512
 	ld c, 0x00                      ; 1276  0e00         C := 0 = built-in
-	jr nc, L1287                    ; 1278  300d         found
+	jr nc, .found                   ; 1278  300d         found
 
 ; Next module with a token table; none left: the PC-1500 table.
-L127A:
+.next_module:
 	inc c                           ; 127A  0c           next module number
 	call NEXTTOKT                   ; 127B  cd1513       next module with a table
-	jr c, L12A4                     ; 127E  3824         none left: PC-1500 table
+	jr c, TOKEXIT.pc1500_table      ; 127E  3824         none left: PC-1500 table
 	push bc                         ; 1280  c5
 	call TOKFIND                    ; 1281  cdb512
 	pop bc                          ; 1284  c1
-	jr c, L127A                     ; 1285  38f3         not in this table: next module
+	jr c, .next_module              ; 1285  38f3         not in this table: next module
 
 ; Found: remember the module (PCMDBANK) and fetch the handler address.
-L1287:
+.found:
 	ld a, c                         ; 1287  79
 	ld (PCMDBANK), a                ; 1288  32bef1
 	inc hl                          ; 128B  23
@@ -4235,11 +4326,15 @@ L1287:
 	dec hl                          ; 128E  2b
 	call TOKADDR                    ; 128F  cd7a18       HL = handler address, A = bank byte
 	pop de                          ; 1292  d1
-	jr nz, L12A1                    ; 1293  200c         no handler (b7): keep searching
+	jr nz, TOKEXIT.no_handler       ; 1293  200c         no handler (b7): keep searching
 	ld c, a                         ; 1295  4f           C = handler bank
 
-; Common exit: restore ports 31H and 3DH, A = attribute, C = handler bank.
-L1296:
+
+
+;------------------------------------------------------------------------------
+; 1296H - Common exit: restores ports 31H and 3DH, A = attribute, C = handler bank
+;------------------------------------------------------------------------------
+TOKEXIT:
 	pop af                          ; 1296  f1
 	out (P_BANK), a                 ; 1297  d331
 	pop af                          ; 1299  f1
@@ -4247,21 +4342,21 @@ L1296:
 	out (P_ROMSEL), a               ; 129D  d33d
 	ex af, af'                      ; 129F  08
 	ret                             ; 12A0  c9
-L12A1:
+.no_handler:
 	push de                         ; 12A1  d5
-	jr L127A                        ; 12A2  18d6
+	jr COMMADR_I.next_module        ; 12A2  18d6
 
 ; All module tables tried: the PC-1500 command table, if allowed.
-L12A4:
+.pc1500_table:
 	ld a, (0xF1C0)                  ; 12A4  3ac0f1       PC-1500 table allowed (F1C0H.7)?
 	add a, a                        ; 12A7  87
 	jp nc, TOKFAIL                  ; 12A8  d29813       no: not found
 	call TOK1500                    ; 12AB  cda801       PC-1500 command table
 	jp c, TOKFAIL                   ; 12AE  da9813       not there either: not found
 	pop de                          ; 12B1  d1
-L12B2:
+.found_1500:
 	ex af, af'                      ; 12B2  08
-	jr L1296                        ; 12B3  18e1
+	jr TOKEXIT                      ; 12B3  18e1
 
 
 
@@ -4278,27 +4373,27 @@ L12B2:
 TOKFIND:
 	ld bc, 0x0039                   ; 12B5  013900
 	add hl, bc                      ; 12B8  09
-L12B9:
+.next_entry:
 	ld a, (hl)                      ; 12B9  7e
 	or a                            ; 12BA  b7
-	jr z, L12D0                     ; 12BB  2813         tok lo 0: end of table, not found
+	jr z, .not_found                ; 12BB  2813         tok lo 0: end of table, not found
 	cp e                            ; 12BD  bb           tok lo equal?
 	inc hl                          ; 12BE  23
-	jr nz, L12C4                    ; 12BF  2003
+	jr nz, .skip_entry              ; 12BF  2003
 	ld a, (hl)                      ; 12C1  7e           tok hi equal too: found, Z
 	cp d                            ; 12C2  ba
 	ret z                           ; 12C3  c8
-L12C4:
+.skip_entry:
 	ld a, 0x04                      ; 12C4  3e04         skip attr, len, name, next bank and address
 	inc hl                          ; 12C6  23
 	inc hl                          ; 12C7  23
 	add a, (hl)                     ; 12C8  86
 	add a, l                        ; 12C9  85
 	ld l, a                         ; 12CA  6f
-	jr nc, L12B9                    ; 12CB  30ec
+	jr nc, .next_entry              ; 12CB  30ec
 	inc h                           ; 12CD  24
-	jr L12B9                        ; 12CE  18e9
-L12D0:
+	jr .next_entry                  ; 12CE  18e9
+.not_found:
 	scf                             ; 12D0  37
 	ret                             ; 12D1  c9
 
@@ -4328,41 +4423,41 @@ EXROMBANK_I:
 ;------------------------------------------------------------------------------
 NEXTMOD:
 	ld iy, ROMBIT                   ; 12DA  fd21bff1
-L12DE:
+.try_module:
 	ld a, c                         ; 12DE  79
 	cp 0x10                         ; 12DF  fe10         above 15?
-	jr nc, L1313                    ; 12E1  3030         yes: none left
+	jr nc, .none_left               ; 12E1  3030         yes: none left
 	cp 0x08                         ; 12E3  fe08         module 8-15?
-	jr nc, L12F2                    ; 12E5  300b
+	jr nc, .at_6000                 ; 12E5  300b
 	ld l, a                         ; 12E7  6f
 	ld h, 0x40                      ; 12E8  2640
 	ld a, (ROM4MAP)                 ; 12EA  3aaef0       present banks, 4000H half
 	and (iy + 0x00)                 ; 12ED  fda600       and enabled in ROMBIT
-	jr L12FF                        ; 12F0  180d
-L12F2:
-	jr z, L1310                     ; 12F2  281c         module 8: does not exist
+	jr .test_present                ; 12F0  180d
+.at_6000:
+	jr z, .next_number              ; 12F2  281c         module 8: does not exist
 	sub 0x08                        ; 12F4  d608         bank 1-7 at 6000H
 	ld l, a                         ; 12F6  6f
 	ld h, 0x60                      ; 12F7  2660
 	ld a, (ROM6MAP)                 ; 12F9  3aaff0       present banks, 6000H half
 	and (iy + 0x01)                 ; 12FC  fda601       and enabled in ROMBIT+1
-L12FF:
+.test_present:
 	add a, a                        ; 12FF  87           map bit of module L -> CY
 	ld b, l                         ; 1300  45
-L1301:
+.shift_map:
 	add a, a                        ; 1301  87
-	djnz L1301                      ; 1302  10fd
-	jr nc, L1310                    ; 1304  300a         absent or disabled: next number
+	djnz .shift_map                 ; 1302  10fd
+	jr nc, .next_number             ; 1304  300a         absent or disabled: next number
 	in a, (P_BANK)                  ; 1306  db31         page 1 := its bank
 	and 0xF1                        ; 1308  e6f1
 	sla l                           ; 130A  cb25
 	or l                            ; 130C  b5
 	out (P_BANK), a                 ; 130D  d331
 	ret                             ; 130F  c9
-L1310:
+.next_number:
 	inc c                           ; 1310  0c
-	jr L12DE                        ; 1311  18cb
-L1313:
+	jr .try_module                  ; 1311  18cb
+.none_left:
 	scf                             ; 1313  37           CY: no module left
 	ret                             ; 1314  c9
 
@@ -4408,21 +4503,21 @@ TOKLEN_I:
 	push af                         ; 1334  f5
 	push de                         ; 1335  d5
 	call TOKFINDB6                  ; 1336  cd6318       enable all, search the built-in table
-	jr nc, L1348                    ; 1339  300d         found
-L133B:
+	jr nc, .get_length              ; 1339  300d         found
+.next_module:
 	inc c                           ; 133B  0c           next module
 	call NEXTTOKT                   ; 133C  cd1513
 	jr c, TOKFAIL                   ; 133F  3857         none left: not found
 	push bc                         ; 1341  c5
 	call TOKFIND                    ; 1342  cdb512
 	pop bc                          ; 1345  c1
-	jr c, L133B                     ; 1346  38f3
-L1348:
+	jr c, .next_module              ; 1346  38f3
+.get_length:
 	inc hl                          ; 1348  23
 	inc hl                          ; 1349  23
 	ld a, (hl)                      ; 134A  7e           keyword length
 	or a                            ; 134B  b7           0: keep searching
-	jr z, L133B                     ; 134C  28ed
+	jr z, .next_module              ; 134C  28ed
 	ex af, af'                      ; 134E  08
 	pop de                          ; 134F  d1
 	pop af                          ; 1350  f1
@@ -4455,21 +4550,21 @@ TOK2ASC_I:
 	push de                         ; 1369  d5
 	push hl                         ; 136A  e5
 	call TOKFINDB6                  ; 136B  cd6318       enable all, search the built-in table
-	jr nc, L137D                    ; 136E  300d
-L1370:
+	jr nc, .copy_keyword            ; 136E  300d
+.next_module:
 	inc c                           ; 1370  0c           next module
 	call NEXTTOKT                   ; 1371  cd1513
 	jr c, TOKFAIL1                  ; 1374  3821         none left: not found
 	push bc                         ; 1376  c5
 	call TOKFIND                    ; 1377  cdb512
 	pop bc                          ; 137A  c1
-	jr c, L1370                     ; 137B  38f3
-L137D:
+	jr c, .next_module              ; 137B  38f3
+.copy_keyword:
 	inc hl                          ; 137D  23
 	inc hl                          ; 137E  23
 	ld a, (hl)                      ; 137F  7e           keyword length
 	or a                            ; 1380  b7
-	jr z, L1370                     ; 1381  28ed         0: keep searching
+	jr z, .next_module              ; 1381  28ed         0: keep searching
 	ld b, 0x00                      ; 1383  0600
 	ld c, a                         ; 1385  4f
 	pop de                          ; 1386  d1
@@ -4519,19 +4614,19 @@ SKIPLINE:
 	ld a, 0x0D                      ; 13A9  3e0d
 	ex af, af'                      ; 13AB  08
 	ld a, 0x1F                      ; 13AC  3e1f
-L13AE:
+.next_char:
 	cp (hl)                         ; 13AE  be           1FH escape?
-	jr z, L13B9                     ; 13AF  2808
+	jr z, .skip_escape              ; 13AF  2808
 	ex af, af'                      ; 13B1  08
 	cp (hl)                         ; 13B2  be           CR: end of line?
-	jr z, L13BC                     ; 13B3  2807
+	jr z, .line_end                 ; 13B3  2807
 	inc hl                          ; 13B5  23
 	ex af, af'                      ; 13B6  08
-	jr L13AE                        ; 13B7  18f5
-L13B9:
+	jr .next_char                   ; 13B7  18f5
+.skip_escape:
 	add hl, de                      ; 13B9  19           skip the 4-byte escape
-	jr L13AE                        ; 13BA  18f2
-L13BC:
+	jr .next_char                   ; 13BA  18f2
+.line_end:
 	inc hl                          ; 13BC  23
 	ex de, hl                       ; 13BD  eb
 	pop hl                          ; 13BE  e1
@@ -4564,7 +4659,7 @@ LINSRHREL_I:
 	or a                            ; 13CB  b7
 	sbc hl, bc                      ; 13CC  ed42         current line - target
 	pop de                          ; 13CE  d1
-	jr c, L13FA                     ; 13CF  3829         current < target: search ahead from DE
+	jr c, .search_ahead             ; 13CF  3829         current < target: search ahead from DE
 	ex af, af'                      ; 13D1  08
 	ld a, (CURTOP)                  ; 13D2  3a9ef8       block start, stored hi^80H, lo
 	xor 0x80                        ; 13D5  ee80         DE := block start, logical
@@ -4578,12 +4673,12 @@ LINSRHREL_I:
 	ld l, c                         ; 13E2  69
 	ld a, (LBINTP)                  ; 13E3  3acef1       INTERPRET logical bank = CURRENT?
 	cp c                            ; 13E6  b9
-	jr z, L13EF                     ; 13E7  2806         same: page 2 already right
+	jr z, .page_ready               ; 13E7  2806         same: page 2 already right
 	call TADCNV_I                   ; 13E9  cd0d16       bank bits for C and address DE
 	call SELPG2                     ; 13EC  cdfb15       map them into page 2
-L13EF:
+.page_ready:
 	pop bc                          ; 13EF  c1
-L13F0:
+.search:
 	call LINSRH2_I                  ; 13F0  cd0414
 	pop hl                          ; 13F3  e1
 	ex af, af'                      ; 13F4  08           keep the result and flags
@@ -4593,11 +4688,11 @@ L13F0:
 	ret                             ; 13F9  c9
 
 ; Target is ahead: continue after the current line, in the interpreter's bank.
-L13FA:
+.search_ahead:
 	call SKIPLINE                   ; 13FA  cda413
 	ld a, (LBINTP)                  ; 13FD  3acef1       L = INTERPRET logical bank
 	ld l, a                         ; 1400  6f
-	jp L13F0                        ; 1401  c3f013
+	jp .search                      ; 1401  c3f013
 
 
 
@@ -4615,26 +4710,26 @@ L13FA:
 LINSRH2_I:
 	push hl                         ; 1404  e5
 	ex de, hl                       ; 1405  eb
-L1406:
+.next_line:
 	ld a, (hl)                      ; 1406  7e
 	ld d, a                         ; 1407  57
 	inc hl                          ; 1408  23
 	ld e, (hl)                      ; 1409  5e
 	cp 0xFF                         ; 140A  feff         FFH: end of program
-	jr z, L1446                     ; 140C  2838
+	jr z, .not_found                ; 140C  2838
 	or e                            ; 140E  b3           0000H: continue in the next bank
-	jr z, L1436                     ; 140F  2825
+	jr z, .next_bank                ; 140F  2825
 	ex de, hl                       ; 1411  eb
 	sbc hl, bc                      ; 1412  ed42         line - target
-	jr nc, L141F                    ; 1414  3009         line >= target: found
+	jr nc, .found                   ; 1414  3009         line >= target: found
 	ex de, hl                       ; 1416  eb
 	inc hl                          ; 1417  23           HL -> length byte
 	ld d, 0x00                      ; 1418  1600
 	ld e, (hl)                      ; 141A  5e
 	inc de                          ; 141B  13
 	add hl, de                      ; 141C  19
-	jr L1406                        ; 141D  18e7
-L141F:
+	jr .next_line                   ; 141D  18e7
+.found:
 	ex de, hl                       ; 141F  eb
 	ld d, (hl)                      ; 1420  56
 	dec hl                          ; 1421  2b
@@ -4652,7 +4747,7 @@ L141F:
 	ret                             ; 1435  c9
 
 ; Line number 0000H: the program goes on in the next logical bank at 8000H.
-L1436:
+.next_bank:
 	pop hl                          ; 1436  e1
 	push bc                         ; 1437  c5
 	inc l                           ; 1438  2c           next bank
@@ -4662,7 +4757,7 @@ L1436:
 	call SELPG2                     ; 1440  cdfb15       map into page 2
 	pop bc                          ; 1443  c1
 	jr LINSRH2_I                    ; 1444  18be         search there
-L1446:
+.not_found:
 	pop hl                          ; 1446  e1
 	scf                             ; 1447  37
 	ret                             ; 1448  c9
@@ -4679,24 +4774,24 @@ LBSCH2_I:
 	call LABCOPY                    ; 1449  cdc814
 	call SRCHTITLE                  ; 144C  cd1115       SRCHSLOT := TITLE
 	or a                            ; 144F  b7           slot 0 (S0)?
-	jr z, L146F                     ; 1450  281d         yes: S0 program
+	jr z, .slot0                    ; 1450  281d         yes: S0 program
 	cp 0x01                         ; 1452  fe01         slot 1 (S1)?
-	jr z, L147E                     ; 1454  2828         yes
+	jr z, .slot1                    ; 1454  2828         yes
 	ld de, (0xF023)                 ; 1456  ed5b23f0     S2: program start (F023H) and bank (F025H)
 	ld a, (0xF025)                  ; 145A  3a25f0
 	ld c, a                         ; 145D  4f
-L145E:
+.search_bank:
 	call SETSRCH                    ; 145E  cd5715       LBSRCH, SRCHTOP := C, DE
 	call LABINBANK                  ; 1461  cd8814       search from there on
-	jr nc, L146D                    ; 1464  3007
+	jr nc, .ret_nc                  ; 1464  3007
 	call NEXTSBANK                  ; 1466  cda115       next bank of the slot?
-	jr c, L145E                     ; 1469  38f3         yes: continue
+	jr c, .search_bank              ; 1469  38f3         yes: continue
 	scf                             ; 146B  37
 	ret                             ; 146C  c9
-L146D:
+.ret_nc:
 	or a                            ; 146D  b7
 	ret                             ; 146E  c9
-L146F:
+.slot0:
 	ld de, (PRGSTART)               ; 146F  ed5b65f8     S0: PRGSTART as logical address
 	ld a, e                         ; 1473  7b
 	xor 0x80                        ; 1474  ee80
@@ -4704,12 +4799,12 @@ L146F:
 	ld d, a                         ; 1477  57
 	ld a, (PRGBANKS)                ; 1478  3a2bf0       first bank of S0
 	ld c, a                         ; 147B  4f
-	jr L145E                        ; 147C  18e0
-L147E:
+	jr .search_bank                 ; 147C  18e0
+.slot1:
 	ld de, (0xF019)                 ; 147E  ed5b19f0     S1: program start and bank
 	ld a, (0xF01B)                  ; 1482  3a1bf0
 	ld c, a                         ; 1485  4f
-	jr L145E                        ; 1486  18d6
+	jr .search_bank                 ; 1486  18d6
 
 
 
@@ -4722,13 +4817,13 @@ LABINBANK:
 	push bc                         ; 1488  c5
 	call TADCNV_I                   ; 1489  cd0d16
 	call SELPG2                     ; 148C  cdfb15       map into page 2
-L148F:
+.test_line:
 	push de                         ; 148F  d5
 	ex de, hl                       ; 1490  eb
 	call LINELABEL                  ; 1491  cdd414       line starts with the label?
 	pop de                          ; 1494  d1
-	jr c, L14B2                     ; 1495  381b         end of bank or program
-	jr nz, L14BE                    ; 1497  2025         no match: next line
+	jr c, .bank_end                 ; 1495  381b         end of bank or program
+	jr nz, .next_line               ; 1497  2025         no match: next line
 	pop bc                          ; 1499  c1
 	push hl                         ; 149A  e5
 	ld a, c                         ; 149B  79           LBFOUND := bank
@@ -4749,19 +4844,19 @@ L148F:
 	ret                             ; 14B1  c9
 
 ; End of a bank: Z = 0000H (go to the next bank), NZ = FFH (end of program).
-L14B2:
-	jr z, L14B7                     ; 14B2  2803         0000H marker?
+.bank_end:
+	jr z, .next_bank                ; 14B2  2803         0000H marker?
 	scf                             ; 14B4  37           FFH: not found, CY
 	pop bc                          ; 14B5  c1
 	ret                             ; 14B6  c9
-L14B7:
+.next_bank:
 	pop bc                          ; 14B7  c1           next logical bank
 	inc c                           ; 14B8  0c
 	ld de, 0x8000                   ; 14B9  110080       from 8000H
 	jr LABINBANK                    ; 14BC  18ca
 
 ; No match: skip the line (length + 3 bytes) and test the next one.
-L14BE:
+.next_line:
 	ex de, hl                       ; 14BE  eb
 	ld b, 0x00                      ; 14BF  0600
 	inc c                           ; 14C1  0c           length + 3
@@ -4769,7 +4864,7 @@ L14BE:
 	inc c                           ; 14C3  0c
 	add hl, bc                      ; 14C4  09
 	ex de, hl                       ; 14C5  eb
-	jr L148F                        ; 14C6  18c7
+	jr .test_line                   ; 14C6  18c7
 
 
 
@@ -4780,9 +4875,9 @@ LABCOPY:
 	ld a, b                         ; 14C8  78
 	or c                            ; 14C9  b1
 	ld de, 0xF3DB                   ; 14CA  11dbf3
-	jr z, L14D1                     ; 14CD  2802
+	jr z, .terminate                ; 14CD  2802
 	ldir                            ; 14CF  edb0         copy the label
-L14D1:
+.terminate:
 	xor a                           ; 14D1  af
 	ld (de), a                      ; 14D2  12
 	ret                             ; 14D3  c9
@@ -4797,28 +4892,28 @@ L14D1:
 LINELABEL:
 	ld a, (hl)                      ; 14D4  7e
 	cp 0xFF                         ; 14D5  feff         FFH: end of program?
-	jr z, L14EE                     ; 14D7  2815
+	jr z, .program_end              ; 14D7  2815
 	inc hl                          ; 14D9  23
 	ld b, (hl)                      ; 14DA  46
 	or b                            ; 14DB  b0           0000H: next bank
-	jr z, L14EF                     ; 14DC  2811
+	jr z, .ret_cy                   ; 14DC  2811
 	inc hl                          ; 14DE  23
 	ld c, (hl)                      ; 14DF  4e
 	inc hl                          ; 14E0  23
 	ld a, 0x22                      ; 14E1  3e22         first body char a quote?
 	cp (hl)                         ; 14E3  be
-	jr nz, L14F1                    ; 14E4  200b         no: not a label line
+	jr nz, .no_match                ; 14E4  200b         no: not a label line
 	inc hl                          ; 14E6  23
 	call LABCMP                     ; 14E7  cdf314       compare with the label
-	jr nc, L14F1                    ; 14EA  3005         different: NZ
+	jr nc, .no_match                ; 14EA  3005         different: NZ
 	xor a                           ; 14EC  af           Z: label found
 	ret                             ; 14ED  c9
-L14EE:
+.program_end:
 	or a                            ; 14EE  b7           NZ: end of program (CY set below)
-L14EF:
+.ret_cy:
 	scf                             ; 14EF  37
 	ret                             ; 14F0  c9
-L14F1:
+.no_match:
 	or a                            ; 14F1  b7
 	ret                             ; 14F2  c9
 
@@ -4830,25 +4925,25 @@ L14F1:
 LABCMP:
 	push bc                         ; 14F3  c5
 	ld de, 0xF3DA                   ; 14F4  11daf3
-L14F7:
+.next_char:
 	inc de                          ; 14F7  13
 	ld a, (de)                      ; 14F8  1a
 	cpi                             ; 14F9  eda1         compare with the line text
-	jr z, L14F7                     ; 14FB  28fa         equal: next char
+	jr z, .next_char                ; 14FB  28fa         equal: next char
 	or a                            ; 14FD  b7           label ended (0)?
-	jr nz, L150B                    ; 14FE  200b
+	jr nz, .different               ; 14FE  200b
 	dec hl                          ; 1500  2b           then text must end: quote or CR
 	ld a, 0x22                      ; 1501  3e22
 	cp (hl)                         ; 1503  be
-	jr z, L150E                     ; 1504  2808
+	jr z, .equal                    ; 1504  2808
 	ld a, 0x0D                      ; 1506  3e0d
 	cp (hl)                         ; 1508  be
-	jr z, L150E                     ; 1509  2803
-L150B:
+	jr z, .equal                    ; 1509  2803
+.different:
 	or a                            ; 150B  b7
 	pop bc                          ; 150C  c1
 	ret                             ; 150D  c9
-L150E:
+.equal:
 	scf                             ; 150E  37           CY: equal
 	pop bc                          ; 150F  c1
 	ret                             ; 1510  c9
@@ -4880,29 +4975,29 @@ LABSCH_I:
 	push af                         ; 151B  f5
 	call LABCOPY                    ; 151C  cdc814       label copied to F3DBH
 	ld a, 0x02                      ; 151F  3e02         start with slot 2
-L1521:
+.try_slot:
 	ld (SRCHSLOT), a                ; 1521  32bdf1
 	call SLOTPRG                    ; 1524  cd6815       program start of the slot: DE, C = bank
-	jr c, L1536                     ; 1527  380d         slot has none: next slot
-L1529:
+	jr c, .next_slot                ; 1527  380d         slot has none: next slot
+.search_bank:
 	call SETSRCH                    ; 1529  cd5715       LBSRCH, SRCHTOP := C, DE
 	call LABINBANK                  ; 152C  cd8814       search from there on
-	jr nc, L1545                    ; 152F  3014         NC: found
+	jr nc, .found                   ; 152F  3014         NC: found
 	call NEXTSBANK                  ; 1531  cda115       next bank of the slot?
-	jr c, L1529                     ; 1534  38f3         yes: continue
-L1536:
+	jr c, .search_bank              ; 1534  38f3         yes: continue
+.next_slot:
 	ld a, (SRCHSLOT)                ; 1536  3abdf1       next lower slot
 	or a                            ; 1539  b7
-	jr z, L153F                     ; 153A  2803         slot 0 done: not found
+	jr z, .not_found                ; 153A  2803         slot 0 done: not found
 	dec a                           ; 153C  3d
-	jr L1521                        ; 153D  18e2
-L153F:
+	jr .try_slot                    ; 153D  18e2
+.not_found:
 	pop af                          ; 153F  f1
 	out (P_BANK), a                 ; 1540  d331
 	pop de                          ; 1542  d1
 	scf                             ; 1543  37
 	ret                             ; 1544  c9
-L1545:
+.found:
 	pop af                          ; 1545  f1
 	out (P_BANK), a                 ; 1546  d331
 	pop de                          ; 1548  d1
@@ -4940,34 +5035,34 @@ SETSRCH:
 ;------------------------------------------------------------------------------
 SLOTPRG:
 	cp 0x02                         ; 1568  fe02         slot 2?
-	jr nz, L157C                    ; 156A  2010
+	jr nz, .test_slot1              ; 156A  2010
 	ld a, (S2MTB)                   ; 156C  3a20f0       S2MTB >= FEH: no program
 	cp 0xFE                         ; 156F  fefe
-	jr nc, L159F                    ; 1571  302c
+	jr nc, .no_program              ; 1571  302c
 	ld de, (0xF023)                 ; 1573  ed5b23f0     S2 program start
 	ld a, (0xF025)                  ; 1577  3a25f0       S2 first bank
-	jr L159C                        ; 157A  1820
-L157C:
+	jr .ret_nc                      ; 157A  1820
+.test_slot1:
 	cp 0x01                         ; 157C  fe01         slot 1?
-	jr nz, L1590                    ; 157E  2010
+	jr nz, .slot0                   ; 157E  2010
 	ld a, (S1MTB)                   ; 1580  3a16f0       S1MTB >= FEH: no program
 	cp 0xFE                         ; 1583  fefe
-	jr nc, L159F                    ; 1585  3018
+	jr nc, .no_program              ; 1585  3018
 	ld de, (0xF019)                 ; 1587  ed5b19f0     S1 program start
 	ld a, (0xF01B)                  ; 158B  3a1bf0       S1 first bank
-	jr L159C                        ; 158E  180c
-L1590:
+	jr .ret_nc                      ; 158E  180c
+.slot0:
 	ld de, (PRGSTART)               ; 1590  ed5b65f8
 	ld a, e                         ; 1594  7b
 	xor 0x80                        ; 1595  ee80
 	ld e, d                         ; 1597  5a
 	ld d, a                         ; 1598  57
 	ld a, (PRGBANKS)                ; 1599  3a2bf0
-L159C:
+.ret_nc:
 	ld c, a                         ; 159C  4f
 	or a                            ; 159D  b7
 	ret                             ; 159E  c9
-L159F:
+.no_program:
 	scf                             ; 159F  37           CY: none
 	ret                             ; 15A0  c9
 
@@ -4982,31 +5077,31 @@ NEXTSBANK:
 	push hl                         ; 15A1  e5           save HL
 	call SLOTENDBK                  ; 15A2  cdc815       last bank of the slot
 	cp c                            ; 15A5  b9           searching its last bank?
-	jr nz, L15BF                    ; 15A6  2017         no: skip the FFH bytes
+	jr nz, .skip_ff_run             ; 15A6  2017         no: skip the FFH bytes
 	call SLOTEND                    ; 15A8  cddf15       program end of the slot
 	dec hl                          ; 15AB  2b           last program byte
-L15AC:
+.skip_ff:
 	or a                            ; 15AC  b7
 	push hl                         ; 15AD  e5
 	sbc hl, de                      ; 15AE  ed52         DE beyond the program end?
 	pop hl                          ; 15B0  e1
-	jr c, L15BC                     ; 15B1  3809         yes: nothing left
+	jr c, .nothing_left             ; 15B1  3809         yes: nothing left
 	inc de                          ; 15B3  13           next byte
 	ld a, (de)                      ; 15B4  1a
 	cp 0xFF                         ; 15B5  feff         FFH: keep skipping
-	jr z, L15AC                     ; 15B7  28f3
+	jr z, .skip_ff                  ; 15B7  28f3
 	pop hl                          ; 15B9  e1
 	scf                             ; 15BA  37           CY: search on
 	ret                             ; 15BB  c9
-L15BC:
+.nothing_left:
 	pop hl                          ; 15BC  e1
 	or a                            ; 15BD  b7           NC: done
 	ret                             ; 15BE  c9
-L15BF:
+.skip_ff_run:
 	inc de                          ; 15BF  13           skip the FFH run
 	ld a, (de)                      ; 15C0  1a
 	cp 0xFF                         ; 15C1  feff
-	jr z, L15BF                     ; 15C3  28fa
+	jr z, .skip_ff_run              ; 15C3  28fa
 	pop hl                          ; 15C5  e1
 	scf                             ; 15C6  37           CY: search on
 	ret                             ; 15C7  c9
@@ -5019,15 +5114,15 @@ L15BF:
 SLOTENDBK:
 	ld a, (SRCHSLOT)                ; 15C8  3abdf1
 	cp 0x02                         ; 15CB  fe02
-	jr nz, L15D3                    ; 15CD  2004
+	jr nz, .test_slot1              ; 15CD  2004
 	ld a, (0xF028)                  ; 15CF  3a28f0
 	ret                             ; 15D2  c9
-L15D3:
+.test_slot1:
 	cp 0x01                         ; 15D3  fe01
-	jr nz, L15DB                    ; 15D5  2004
+	jr nz, .slot0                   ; 15D5  2004
 	ld a, (0xF01E)                  ; 15D7  3a1ef0
 	ret                             ; 15DA  c9
-L15DB:
+.slot0:
 	ld a, (PRGBANKE)                ; 15DB  3a2cf0
 	ret                             ; 15DE  c9
 
@@ -5039,15 +5134,15 @@ L15DB:
 SLOTEND:
 	ld a, (SRCHSLOT)                ; 15DF  3abdf1
 	cp 0x02                         ; 15E2  fe02
-	jr nz, L15EA                    ; 15E4  2004
+	jr nz, .test_slot1              ; 15E4  2004
 	ld hl, (0xF026)                 ; 15E6  2a26f0
 	ret                             ; 15E9  c9
-L15EA:
+.test_slot1:
 	cp 0x01                         ; 15EA  fe01
-	jr nz, L15F2                    ; 15EC  2004
+	jr nz, .slot0                   ; 15EC  2004
 	ld hl, (0xF01C)                 ; 15EE  2a1cf0
 	ret                             ; 15F1  c9
-L15F2:
+.slot0:
 	ld hl, (PRGEND)                 ; 15F2  2a67f8
 	ld a, l                         ; 15F5  7d
 	xor 0x80                        ; 15F6  ee80
@@ -5090,13 +5185,13 @@ L1608:
 TADCNV_I:
 	ld a, 0x05                      ; 160D  3e05
 	cp c                            ; 160F  b9
-	jr z, L162A                     ; 1610  2818         yes: special case
+	jr z, .bank5                    ; 1610  2818         yes: special case
 	ld a, d                         ; 1612  7a
 	cp 0xC0                         ; 1613  fec0         address >= C000H: internal RAM
-	jr nc, L1635                    ; 1615  301e         yes: no switching
-L1617:
+	jr nc, TADNOSW                  ; 1615  301e         yes: no switching
+.test_window:
 	cp 0x80                         ; 1617  fe80         below 8000H: not in the window
-	jr c, L1635                     ; 1619  381a
+	jr c, TADNOSW                   ; 1619  381a
 	push hl                         ; 161B  e5
 	ld a, c                         ; 161C  79           table entry of bank C
 	ld hl, TITLE                    ; 161D  21d5f1
@@ -5105,17 +5200,23 @@ L1617:
 	ld a, (hl)                      ; 1622  7e
 	pop hl                          ; 1623  e1
 	or a                            ; 1624  b7           empty: no switching
-	jr z, L1635                     ; 1625  280e
+	jr z, TADNOSW                   ; 1625  280e
 	and 0x70                        ; 1627  e670         bits 6-4
 	ret                             ; 1629  c9
-L162A:
+.bank5:
 	ld a, d                         ; 162A  7a
 	cp 0xC0                         ; 162B  fec0
-	jr c, L1617                     ; 162D  38e8
+	jr c, .test_window              ; 162D  38e8
 	ld a, (0xF1DA)                  ; 162F  3adaf1       F1DAH: entry 5 covers C000H-FFFFH too
 	and 0x70                        ; 1632  e670
 	ret                             ; 1634  c9
-L1635:
+
+
+
+;------------------------------------------------------------------------------
+; 1635H - Returns CY: no switching needed or bank empty
+;------------------------------------------------------------------------------
+TADNOSW:
 	scf                             ; 1635  37           CY: no switching
 	ret                             ; 1636  c9
 
@@ -5134,13 +5235,13 @@ L1635:
 LOGADR_I:
 	ld a, d                         ; 1637  7a
 	cp 0xC0                         ; 1638  fec0         C000H-FFFFH?
-	jr nc, L1659                    ; 163A  301d         yes: internal RAM
+	jr nc, .internal_ram            ; 163A  301d         yes: internal RAM
 	cp 0x80                         ; 163C  fe80         8000H-BFFFH?
-	jr nc, L165D                    ; 163E  301d
+	jr nc, .keep_address            ; 163E  301d
 	and 0xBF                        ; 1640  e6bf         0000H-7FFFH: window at 8000H
 	or 0x80                         ; 1642  f680
 	ld b, a                         ; 1644  47
-L1645:
+.get_bank_bits:
 	ld c, e                         ; 1645  4b           BC = physical address
 	ld a, d                         ; 1646  7a
 	and 0xC0                        ; 1647  e6c0
@@ -5153,17 +5254,17 @@ L1645:
 	ld a, (hl)                      ; 1651  7e
 	pop hl                          ; 1652  e1
 	or a                            ; 1653  b7           empty bank: CY
-	jr z, L1635                     ; 1654  28df
+	jr z, TADNOSW                   ; 1654  28df
 	and 0x70                        ; 1656  e670
 	ret                             ; 1658  c9
-L1659:
+.internal_ram:
 	xor a                           ; 1659  af           internal RAM: A = 0, BC = DE
 	ld b, d                         ; 165A  42
 	ld c, e                         ; 165B  4b
 	ret                             ; 165C  c9
-L165D:
+.keep_address:
 	ld b, a                         ; 165D  47           8000H-BFFFH: address unchanged
-	jr L1645                        ; 165E  18e5
+	jr .get_bank_bits               ; 165E  18e5
 
 
 
@@ -5185,24 +5286,24 @@ LOGEND_I:
 	ld d, a                         ; 1669  57
 	ld a, (PRGBANKE)                ; 166A  3a2cf0       bank of the program end
 	cp 0x05                         ; 166D  fe05         bank 5: address as is
-	jr nz, L1673                    ; 166F  2002
+	jr nz, .test_bank4              ; 166F  2002
 	pop af                          ; 1671  f1
 	ret                             ; 1672  c9
-L1673:
+.test_bank4:
 	cp 0x04                         ; 1673  fe04         bank 4?
-	jr nz, L167D                    ; 1675  2006
+	jr nz, .test_bank3              ; 1675  2006
 	res 7, d                        ; 1677  cbba         window 4000H-7FFFH
 	set 6, d                        ; 1679  cbf2
 	pop af                          ; 167B  f1
 	ret                             ; 167C  c9
-L167D:
+.test_bank3:
 	cp 0x03                         ; 167D  fe03         bank 3?
-	jr nz, L1687                    ; 167F  2006
+	jr nz, .other_bank              ; 167F  2006
 	res 7, d                        ; 1681  cbba         window 0000H-3FFFH
 	res 6, d                        ; 1683  cbb2
 	pop af                          ; 1685  f1
 	ret                             ; 1686  c9
-L1687:
+.other_bank:
 	ld de, 0x0000                   ; 1687  110000       other bank: 0000H
 	pop af                          ; 168A  f1
 	ret                             ; 168B  c9
@@ -5230,9 +5331,9 @@ EXCOMMEXE_I:
 	ld (PORT3D_M), a                ; 1695  327df0
 	out (P_ROMSEL), a               ; 1698  d33d
 	ld (EXCMDPTR), de               ; 169A  ed53b2f1     EXCMDPTR := processing pointer
-L169E:
+.reload_token:
 	ld de, (CMDTOK)                 ; 169E  ed5b5ff3
-L16A2:
+.next_module:
 	ld a, (PCMDBANK)                ; 16A2  3abef1       continue after the module that had it last
 	and 0x7F                        ; 16A5  e67f
 	ld c, a                         ; 16A7  4f
@@ -5247,9 +5348,9 @@ L16A2:
 	push bc                         ; 16B9  c5
 	call TOKFIND                    ; 16BA  cdb512       search its table
 	pop bc                          ; 16BD  c1
-	jr c, L16A2                     ; 16BE  38e2         not there: next module
+	jr c, .next_module              ; 16BE  38e2         not there: next module
 	call TOKADDR                    ; 16C0  cd7a18       handler address, bank byte
-	jr nz, L169E                    ; 16C3  20d9         no handler: go on with the next module
+	jr nz, .reload_token            ; 16C3  20d9         no handler: go on with the next module
 	ld b, a                         ; 16C5  47           bank bits of the handler
 	in a, (P_BANK)                  ; 16C6  db31
 	and 0xF1                        ; 16C8  e6f1
@@ -5271,8 +5372,14 @@ L16A2:
 EXCMDRET:
 	jr nc, EXCMDOK                  ; 16D6  300f         NC: handled
 	cp 0x66                         ; 16D8  fe66         66H: try the next module
-	jr z, L169E                     ; 16DA  28c2
-L16DC:
+	jr z, EXCOMMEXE_I.reload_token  ; 16DA  28c2
+
+
+
+;------------------------------------------------------------------------------
+; 16DCH - Error exit of a command handler: ports restored, CY, A = error code
+;------------------------------------------------------------------------------
+EXCMDERR:
 	ex af, af'                      ; 16DC  08           error: keep A
 	pop af                          ; 16DD  f1
 	call SET3D_HL                   ; 16DE  cd1a17
@@ -5281,6 +5388,12 @@ L16DC:
 	ex af, af'                      ; 16E4  08
 	scf                             ; 16E5  37
 	ret                             ; 16E6  c9
+
+
+
+;------------------------------------------------------------------------------
+; 16E7H - Good exit of a command handler: ports restored, NC, A = 0
+;------------------------------------------------------------------------------
 EXCMDOK:
 	pop af                          ; 16E7  f1
 	ld (PORT3D_M), a                ; 16E8  327df0
@@ -5299,22 +5412,22 @@ EXCMDOK:
 EXCMD1500:
 	ld a, 0xE8                      ; 16F2  3ee8         E8xxH token?
 	cp d                            ; 16F4  ba
-	jr nz, L16FF                    ; 16F5  2008
+	jr nz, .other_token             ; 16F5  2008
 	ld a, 0x59                      ; 16F7  3e59         59H - E
 	sub e                           ; 16F9  93
-	jr z, L170A                     ; 16FA  280e         E859H
+	jr z, .use_func                 ; 16FA  280e         E859H
 	dec a                           ; 16FC  3d           E858H?
-	jr z, L170A                     ; 16FD  280b
-L16FF:
+	jr z, .use_func                 ; 16FD  280b
+.other_token:
 	push de                         ; 16FF  d5           other token
 	call TOK1500                    ; 1700  cda801       PC-1500 command table
 	pop de                          ; 1703  d1
-	jr nc, L170D                    ; 1704  3007         found: call the handler
+	jr nc, .call_handler            ; 1704  3007         found: call the handler
 	ld a, 0x66                      ; 1706  3e66         not found: A = 66H
-	jr L16DC                        ; 1708  18d2
-L170A:
+	jr EXCMDERR                     ; 1708  18d2
+.use_func:
 	ld hl, 0x0202                   ; 170A  210202       COM$ / INSTAT: through FUNC (0202H)
-L170D:
+.call_handler:
 	ld bc, EXCMDRET2                ; 170D  011617       handler returns to EXCMDRET2
 	push bc                         ; 1710  c5
 	push hl                         ; 1711  e5
@@ -5322,7 +5435,7 @@ L170D:
 	ret                             ; 1715  c9
 EXCMDRET2:
 	jr nc, EXCMDOK                  ; 1716  30cf         NC: done (EXCMDOK)
-	jr L16DC                        ; 1718  18c2
+	jr EXCMDERR                     ; 1718  18c2
 
 
 
@@ -5353,15 +5466,15 @@ RAMODSET_I:
 	push hl                         ; 1723  e5
 	push de                         ; 1724  d5
 	or a                            ; 1725  b7
-	jr z, L1734                     ; 1726  280c         mode 0?
+	jr z, .mode0                    ; 1726  280c         mode 0?
 	call PC15MAPCLR                 ; 1728  cd4717       F860H-F863H := empty view
 	call PC15MAP                    ; 172B  cd5b17       choose the area the LH-5803 sees
 	pop de                          ; 172E  d1
 	pop hl                          ; 172F  e1
-	jr nz, L1744                    ; 1730  2012         failed: error 110
+	jr nz, .error_110               ; 1730  2012         failed: error 110
 	xor a                           ; 1732  af           A = 0
 	ret                             ; 1733  c9
-L1734:
+.mode0:
 	push bc                         ; 1734  c5           BC saved too
 	call SSLOTMP                    ; 1735  cd3b00
 	call PC15MAPCLR                 ; 1738  cd4717
@@ -5372,7 +5485,7 @@ L1734:
 	pop de                          ; 1741  d1
 	pop hl                          ; 1742  e1
 	ret                             ; 1743  c9
-L1744:
+.error_110:
 	ld a, 0x6E                      ; 1744  3e6e         error 110
 	ret                             ; 1746  c9
 
@@ -5411,11 +5524,11 @@ PC15MAP:
 	ret nz                          ; 1761  c0           no: NZ
 	ld a, l                         ; 1762  7d
 	cp 0xC0                         ; 1763  fec0         base page >= C0H?
-	jr c, L176C                     ; 1765  3805         no: S0 as the program
+	jr c, .use_s0                   ; 1765  3805         no: S0 as the program
 	call PC15MAPMOD                 ; 1767  cd7117       base in internal RAM: use a module
 	xor a                           ; 176A  af           A = 0, Z
 	ret                             ; 176B  c9
-L176C:
+.use_s0:
 	call PC15MAPS0                  ; 176C  cdc717
 	xor a                           ; 176F  af
 	ret                             ; 1770  c9
@@ -5423,40 +5536,40 @@ L176C:
 
 
 ;------------------------------------------------------------------------------
-; 1771H - S0 is in internal RAM: take a one-bank program module from S1, else S2.
+; 1771H - S0 is in internal RAM: take a one-bank program module from S1, else S2
 ;------------------------------------------------------------------------------
 PC15MAPMOD:
 	ld hl, S1MTB                    ; 1771  2116f0
 	ld a, (hl)                      ; 1774  7e           S1 unused (FFH)?
 	cp 0xFF                         ; 1775  feff
-	jr z, L178E                     ; 1777  2815         yes: try S2
+	jr z, .try_s2                   ; 1777  2815         yes: try S2
 	inc hl                          ; 1779  23
 	inc hl                          ; 177A  23
 	cp (hl)                         ; 177B  be           first = last: one-bank module?
-	jr nz, L178E                    ; 177C  2010
+	jr nz, .try_s2                  ; 177C  2010
 	call ADTBLONE                   ; 177E  cdb617       keep only that ADTBL entry
 	call S2NOPRG                    ; 1781  cd2d18       S2 gets no program
 	ld a, 0x01                      ; 1784  3e01         program slot 1
 	call SELPRG                     ; 1786  cdc41f
 	ld hl, S1DESC                   ; 1789  2115f0
-	jr L17A9                        ; 178C  181b
-L178E:
+	jr .set_map                     ; 178C  181b
+.try_s2:
 	ld hl, S2MTB                    ; 178E  2120f0       S2 map entry
 	ld a, (hl)                      ; 1791  7e           S2 unused?
 	cp 0xFF                         ; 1792  feff
-	jr z, L17AB                     ; 1794  2815
+	jr z, .no_module                ; 1794  2815
 	inc hl                          ; 1796  23
 	inc hl                          ; 1797  23
 	cp (hl)                         ; 1798  be           one-bank module?
-	jr nz, L17AB                    ; 1799  2010
+	jr nz, .no_module               ; 1799  2010
 	call ADTBLONE                   ; 179B  cdb617       keep only that ADTBL entry
 	call S1NOPRG                    ; 179E  cd3318       S1 gets no program
 	ld a, 0x02                      ; 17A1  3e02         program slot 2
 	call SELPRG                     ; 17A3  cdc41f
 	ld hl, S2DESC                   ; 17A6  211ff0
-L17A9:
+.set_map:
 	jr PC15MAPSET                   ; 17A9  1863
-L17AB:
+.no_module:
 	xor a                           ; 17AB  af           none: slot 0
 	call SELPRG                     ; 17AC  cdc41f
 	call S2NOPRG                    ; 17AF  cd2d18       S2 and S1 without program
@@ -5477,39 +5590,40 @@ ADTBLONE:
 	pop de                          ; 17BD  d1
 	xor a                           ; 17BE  af
 	ld b, 0x05                      ; 17BF  0605         clear entries 1-5
-L17C1:
+.clear_entry:
 	inc de                          ; 17C1  13
 	ld (de), a                      ; 17C2  12
-	djnz L17C1                      ; 17C3  10fc
+	djnz .clear_entry               ; 17C3  10fc
 	ld (hl), c                      ; 17C5  71
 	ret                             ; 17C6  c9
 
 
 
 ;------------------------------------------------------------------------------
-; 17C7H - S0 is a RAM bank module: one-bank program module in S1 or S2 for the view, else S0 only.
-; The S0DESC test is in the patch area at L1B72, which comes back to L17CA / L17D7.
+; 17C7H - S0 is a RAM bank module: use a one-bank module in S1 or S2, else S0
+; One-bank program module in S1 or S2 for the view, else S0 only.
+; The S0DESC test is in the patch area at PC15MAPPATCH, which comes back to .try_s1 / .s0_only.
 ;------------------------------------------------------------------------------
 PC15MAPS0:
-	jp L1B72                        ; 17C7  c3721b       base page 80H? (L1B72)
-L17CA:
+	jp PC15MAPPATCH                 ; 17C7  c3721b       base page 80H? (PC15MAPPATCH)
+.try_s1:
 	call ISMOD4                     ; 17CA  cd0618       S1 one-bank module?
-	jr z, L17DC                     ; 17CD  280d         yes: use it
+	jr z, .use_s1                   ; 17CD  280d         yes: use it
 	ld hl, S2MTB                    ; 17CF  2120f0
 	call ISMOD4                     ; 17D2  cd0618       S2 one-bank module?
-	jr z, L17EC                     ; 17D5  2815         yes: use it
-L17D7:
+	jr z, .use_s2                   ; 17D5  2815         yes: use it
+.s0_only:
 	xor a                           ; 17D7  af           program slot 0
-	call S3F72                      ; 17D8  cd723f       entry 5 only, S1 and S2 without program
+	call SELS0ONLY                  ; 17D8  cd723f       entry 5 only, S1 and S2 without program
 	ret                             ; 17DB  c9
-L17DC:
+.use_s1:
 	call ADTBLCLR3                  ; 17DC  cdfc17       S1 as the program: ADTBL entries 1-3 cleared
 	call S2NOPRG                    ; 17DF  cd2d18
 	ld a, 0x01                      ; 17E2  3e01
 	call SELPRG                     ; 17E4  cdc41f       program slot 1
 	ld hl, S1DESC                   ; 17E7  2115f0
 	jr PC15MAPSET                   ; 17EA  1822
-L17EC:
+.use_s2:
 	call ADTBLCLR3                  ; 17EC  cdfc17       S2 as the program: ADTBL entries 1-3 cleared
 	call S1NOPRG                    ; 17EF  cd3318
 	ld a, 0x02                      ; 17F2  3e02
@@ -5594,7 +5708,8 @@ S1NOPRG:
 
 
 ;------------------------------------------------------------------------------
-; 1839H - (0300H) LPRINT through the CE-1600P (bank 4 402CH), preserving PROCPTR (FE00H)
+; 1839H - (0300H) LPRINT through the CE-1600P (bank 4 402CH), keeps PROCPTR
+; PROCPTR = FE00H.
 ; Error 27 (1BH) when no CE-1600P ROM is present (ROM4MAP bit 3).
 ;
 ;   Error conditions: CY and A = 1BH (27): no CE-1600P
@@ -5620,7 +5735,13 @@ NOCE1600P:
 	ld a, 0x1B                      ; 184D  3e1b         error 27
 	scf                             ; 184F  37
 	ret                             ; 1850  c9
-L1851:
+
+
+
+;------------------------------------------------------------------------------
+; 1851H - Entry of ALLOFF2 from the jump table: falls into ALLOFF2_I
+;------------------------------------------------------------------------------
+ALLOFF2_ENT:
 	nop                             ; 1851  00
 
 
@@ -5711,18 +5832,24 @@ BCDBIN_I:
 	ld a, (hl)                      ; 188C  7e
 	sbc hl, bc                      ; 188D  ed42
 	cp 0xB3                         ; 188F  feb3         string (XX+4 >= B3H)?
-	jr c, L1897                     ; 1891  3804         no: a number
+	jr c, ERR07.number              ; 1891  3804         no: a number
+
+
+
+;------------------------------------------------------------------------------
+; 1893H - Report error 07H: XX holds a string (CY)
+;------------------------------------------------------------------------------
 ERR07:
 	scf                             ; 1893  37
 	ld a, 0x07                      ; 1894  3e07         error 7: string
 	ret                             ; 1896  c9
-L1897:
+.number:
 	call XXISINT                    ; 1897  cd5a1c       integer form (XX+4 = B2H)?
-	jr c, L18A7                     ; 189A  380b         no: BCD
+	jr c, ERR13.bcd_number          ; 189A  380b         no: BCD
 	ld a, 0x00                      ; 189C  3e00         A = 0
 	ret z                           ; 189E  c8           value 0: Z
 	bit 7, d                        ; 189F  cb7a         negative integer?
-	jr z, L18E5                     ; 18A1  2842         no: DE = value
+	jr z, BCD2INT.ret_ok            ; 18A1  2842         no: DE = value
 
 
 
@@ -5733,7 +5860,7 @@ ERR13:
 	scf                             ; 18A3  37
 	ld a, 0x13                      ; 18A4  3e13         error 19: out of range
 	ret                             ; 18A6  c9
-L18A7:
+.bcd_number:
 	ld b, (hl)                      ; 18A7  46
 	inc hl                          ; 18A8  23
 	ld a, (hl)                      ; 18A9  7e
@@ -5752,10 +5879,10 @@ BCD2INT:
 	ld a, b                         ; 18AD  78
 	bit 7, a                        ; 18AE  cb7f         exponent < 0: |value| < 1 -> 0
 	ld de, 0x0000                   ; 18B0  110000
-	jr z, L18B7                     ; 18B3  2802
+	jr z, .test_size                ; 18B3  2802
 	xor a                           ; 18B5  af
 	ret                             ; 18B6  c9
-L18B7:
+.test_size:
 	cp 0x05                         ; 18B7  fe05         more than 5 digits: overflow
 	jp p, ERR13                     ; 18B9  f2a318       error 19
 	inc hl                          ; 18BC  23
@@ -5765,29 +5892,29 @@ L18B7:
 	ld c, 0x02                      ; 18C0  0e02         2 digits per byte
 	inc b                           ; 18C2  04           B := exponent + 1 = integer digits
 	xor a                           ; 18C3  af
-L18C4:
+.next_digit:
 	rld                             ; 18C4  ed6f
 	call MUL10ADD                   ; 18C6  cd8e21       DE := DE * 10 + A
-	jr nc, L18CF                    ; 18C9  3004         no overflow: go on
+	jr nc, .count_digit             ; 18C9  3004         no overflow: go on
 	rrd                             ; 18CB  ed67         overflow: restore the mantissa byte
 	jr ERR13                        ; 18CD  18d4         error 19
-L18CF:
+.count_digit:
 	dec c                           ; 18CF  0d           byte used up?
-	jr nz, L18D7                    ; 18D0  2005
+	jr nz, .test_last               ; 18D0  2005
 	ld c, 0x02                      ; 18D2  0e02         yes: reload the counter
 	rld                             ; 18D4  ed6f
 	inc hl                          ; 18D6  23
-L18D7:
-	djnz L18C4                      ; 18D7  10eb
+.test_last:
+	djnz .next_digit                ; 18D7  10eb
 	or a                            ; 18D9  b7           A <> 0: odd digit count, not restored?
-	jr z, L18E0                     ; 18DA  2804
+	jr z, .even_count               ; 18DA  2804
 	rrd                             ; 18DC  ed67         yes: restore the last byte
-	jr L18E5                        ; 18DE  1805
-L18E0:
+	jr .ret_ok                      ; 18DE  1805
+.even_count:
 	dec c                           ; 18E0  0d           c = 1?: odd count, last digit was 0
-	jr nz, L18E5                    ; 18E1  2002
+	jr nz, .ret_ok                  ; 18E1  2002
 	rrd                             ; 18E3  ed67         yes: restore
-L18E5:
+.ret_ok:
 	inc a                           ; 18E5  3c
 	ld a, 0x00                      ; 18E6  3e00
 	ret                             ; 18E8  c9
@@ -5826,17 +5953,17 @@ BCBINS_I:
 	ret c                           ; 1905  d8           overflow: error 19 (A = 13H)
 	ret z                           ; 1906  c8           value 0: done
 	bit 7, (hl)                     ; 1907  cb7e         negative (sign in XX+1)?
-	jr z, L190C                     ; 1909  2801
+	jr z, .test_range               ; 1909  2801
 	dec de                          ; 190B  1b           yes: DE - 1, so that 32768 is accepted
-L190C:
+.test_range:
 	ld a, d                         ; 190C  7a           magnitude above 32767?
 	rla                             ; 190D  17
 	jr c, ERR13                     ; 190E  3893         yes: error 19
 	bit 7, (hl)                     ; 1910  cb7e
-	jr z, L1918                     ; 1912  2804
+	jr z, .ret_ok                   ; 1912  2804
 	inc de                          ; 1914  13           undo the decrement
 	call NEGDE                      ; 1915  cd1d19       DE := -DE
-L1918:
+.ret_ok:
 	ld a, d                         ; 1918  7a           Z = value 0, A = 0
 	or e                            ; 1919  b3
 	ld a, 0x00                      ; 191A  3e00
@@ -5874,19 +6001,19 @@ MUL16:
 	ld h, a                         ; 1928  67
 	ld l, a                         ; 1929  6f
 	ld a, 0x10                      ; 192A  3e10         16 bits
-L192C:
+.next_bit:
 	add hl, hl                      ; 192C  29           product <<= 1
-	jr c, L193A                     ; 192D  380b         overflow: CY
+	jr c, .return                   ; 192D  380b         overflow: CY
 	ex de, hl                       ; 192F  eb           DE <<= 1: multiplier bit -> CY
 	add hl, hl                      ; 1930  29
 	ex de, hl                       ; 1931  eb
-	jr nc, L1937                    ; 1932  3003         bit set: add BC
+	jr nc, .count_bit               ; 1932  3003         bit set: add BC
 	add hl, bc                      ; 1934  09
-	jr c, L193A                     ; 1935  3803         overflow: CY
-L1937:
+	jr c, .return                   ; 1935  3803         overflow: CY
+.count_bit:
 	dec a                           ; 1937  3d
-	jr nz, L192C                    ; 1938  20f2
-L193A:
+	jr nz, .next_bit                ; 1938  20f2
+.return:
 	pop bc                          ; 193A  c1
 	pop de                          ; 193B  d1
 	ret                             ; 193C  c9
@@ -5899,7 +6026,7 @@ L193A:
 CMPFEFF:
 	push hl                         ; 193D  e5
 	ld hl, 0xFEFF                   ; 193E  21fffe
-	jr L1944                        ; 1941  1801
+	jr CMPHLDE.compare              ; 1941  1801
 
 
 
@@ -5908,7 +6035,7 @@ CMPFEFF:
 ;------------------------------------------------------------------------------
 CMPHLDE:
 	push hl                         ; 1943  e5
-L1944:
+.compare:
 	and a                           ; 1944  a7
 	sbc hl, de                      ; 1945  ed52         flags of HL - DE
 	pop hl                          ; 1947  e1
@@ -5926,13 +6053,13 @@ PRGEMPTY:
 	ld a, (0xFE3E)                  ; 194A  3a3efe       start bank (FE3EH)
 	ld hl, 0xFE41                   ; 194D  2141fe
 	cp (hl)                         ; 1950  be           same as the end bank (FE41H)?
-	jr nz, L195E                    ; 1951  200b         no: not empty, NZ
+	jr nz, .return                  ; 1951  200b         no: not empty, NZ
 	push de                         ; 1953  d5
 	ld hl, (PRGSTA)                 ; 1954  2a3cfe       start address (FE3CH)
 	ld de, (PRGENDA)                ; 1957  ed5b3ffe     end address (FE3FH)
 	sbc hl, de                      ; 195B  ed52         Z = start = end: empty
 	pop de                          ; 195D  d1
-L195E:
+.return:
 	pop hl                          ; 195E  e1
 	ret                             ; 195F  c9
 
@@ -5964,11 +6091,11 @@ PRGADR_I:
 PRGADRA:
 	push hl                         ; 196A  e5
 	or a                            ; 196B  b7
-	jr nz, L198F                    ; 196C  2021         slot 1 or 2: copy its descriptor
+	jr nz, .slot1_or_2              ; 196C  2021         slot 1 or 2: copy its descriptor
 
 ; Slot 0: PRGSTART / PRGEND are stored hi, lo (bytes swapped here, hi | 80H);
 ; PRGBANKS holds the start bank (L) and the end bank (H).
-L196E:
+.use_s0:
 	ld hl, (PRGSTART)               ; 196E  2a65f8       start: hi,lo -> lo,hi with b7 set
 	ld a, l                         ; 1971  7d
 	ld l, h                         ; 1972  6c
@@ -5985,36 +6112,36 @@ L196E:
 	or 0x80                         ; 1987  f680
 	ld l, a                         ; 1989  6f
 	ld (0xFE40), hl                 ; 198A  2240fe       FE40H := end hi, FE41H := end bank
-	jr L19B7                        ; 198D  1828
+	jr .return                      ; 198D  1828
 
 ; Slot 1 / 2: HL -> start / end descriptor (6 bytes, MTB 3 bytes before)
-L198F:
+.slot1_or_2:
 	ld hl, 0xF019                   ; 198F  2119f0       S1 descriptor
 	dec a                           ; 1992  3d
-	jr z, L19A1                     ; 1993  280c         slot 1?
+	jr z, .test_module              ; 1993  280c         slot 1?
 	ld hl, 0xF023                   ; 1995  2123f0       S2 descriptor
 	dec a                           ; 1998  3d
-	jr z, L19A1                     ; 1999  2806         slot 2?
+	jr z, .test_module              ; 1999  2806         slot 2?
 
 ; No program module (or slot > 2): TITLE := 0 and use S0.
-L199B:
+.no_program:
 	xor a                           ; 199B  af
 	ld (TITLE), a                   ; 199C  32d5f1       TITLE := 0
-	jr L196E                        ; 199F  18cd
-L19A1:
+	jr .use_s0                      ; 199F  18cd
+.test_module:
 	ld de, 0x0003                   ; 19A1  110300       MTB byte is 3 bytes before the descriptor
 	and a                           ; 19A4  a7
 	sbc hl, de                      ; 19A5  ed52
 	ld a, (hl)                      ; 19A7  7e
 	add hl, de                      ; 19A8  19
 	cp 0xFE                         ; 19A9  fefe         no program module (MTB >= FEH)?
-	jr nc, L199B                    ; 19AB  30ee         yes: use S0
+	jr nc, .no_program              ; 19AB  30ee         yes: use S0
 	ld de, PRGSTA                   ; 19AD  113cfe       copy 6 bytes to FE3CH-FE41H
 	push bc                         ; 19B0  c5
 	ld bc, 0x0006                   ; 19B1  010600
 	ldir                            ; 19B4  edb0
 	pop bc                          ; 19B6  c1
-L19B7:
+.return:
 	pop hl                          ; 19B7  e1
 	ret                             ; 19B8  c9
 
@@ -6043,9 +6170,9 @@ CLRN:
 EOCHK2_I:
 	ld a, (hl)                      ; 19C0  7e
 	cp 0x0D                         ; 19C1  fe0d         CR?
-	jr z, L19D2                     ; 19C3  280d         yes: end
+	jr z, .end_found                ; 19C3  280d         yes: end
 	cp 0x3A                         ; 19C5  fe3a         ':'?
-	jr z, L19D2                     ; 19C7  2809
+	jr z, .end_found                ; 19C7  2809
 	cp 0xF2                         ; 19C9  fef2         ELSE prefix F2H?
 	ret nz                          ; 19CB  c0           no: NZ
 	inc hl                          ; 19CC  23
@@ -6053,7 +6180,7 @@ EOCHK2_I:
 	dec hl                          ; 19CE  2b
 	cp 0x83                         ; 19CF  fe83         second byte 83H (ELSE)?
 	ret nz                          ; 19D1  c0           no: NZ
-L19D2:
+.end_found:
 	ld (PROCPTR), hl                ; 19D2  2200fe       end found: PROCPTR := HL, Z
 	ret                             ; 19D5  c9
 
@@ -6072,6 +6199,12 @@ L19D2:
 ;------------------------------------------------------------------------------
 INT2BCD_I:
 	ld hl, XX                       ; 19D6  2100fa
+
+
+
+;------------------------------------------------------------------------------
+; 19D9H - Converts unsigned integer DE to a BCD number in the register at HL
+;------------------------------------------------------------------------------
 INT2BCDHL:
 	push hl                         ; 19D9  e5
 	ld a, 0x08                      ; 19DA  3e08         clear the 8 bytes of the register
@@ -6081,7 +6214,7 @@ INT2BCDHL:
 	inc hl                          ; 19E1  23
 	inc hl                          ; 19E2  23
 	ld bc, 0x0005                   ; 19E3  010500       C = power index (5..2), B = digits stored
-L19E6:
+.next_power:
 	push hl                         ; 19E6  e5
 	ld hl, PWR10W - 4               ; 19E7  211c1a       PWR10W - 4: indexed by 2..5
 	push bc                         ; 19EA  c5
@@ -6093,44 +6226,44 @@ L19E6:
 	inc hl                          ; 19F0  23
 	ld b, (hl)                      ; 19F1  46
 	ex de, hl                       ; 19F2  eb
-L19F3:
+.subtract:
 	inc a                           ; 19F3  3c
 	sbc hl, bc                      ; 19F4  ed42         count how often the power fits
-	jr nc, L19F3                    ; 19F6  30fb
+	jr nc, .subtract                ; 19F6  30fb
 	add hl, bc                      ; 19F8  09           restore the remainder
 	dec a                           ; 19F9  3d
 	pop bc                          ; 19FA  c1
 	ex de, hl                       ; 19FB  eb
 	pop hl                          ; 19FC  e1
 	and a                           ; 19FD  a7
-	jr nz, L1A04                    ; 19FE  2004         digit zero?
+	jr nz, .store_digit             ; 19FE  2004         digit zero?
 	or b                            ; 1A00  b0           yes, nothing stored yet: skip it
-	jr z, L1A10                     ; 1A01  280d
+	jr z, .count_power              ; 1A01  280d
 	xor a                           ; 1A03  af
-L1A04:
+.store_digit:
 	inc b                           ; 1A04  04           one more digit
 	bit 0, b                        ; 1A05  cb40         odd count: high nibble
-	jr z, L1A0D                     ; 1A07  2804
+	jr z, .low_nibble               ; 1A07  2804
 	rrd                             ; 1A09  ed67         first nibble of the byte
-	jr L1A10                        ; 1A0B  1803
-L1A0D:
+	jr .count_power                 ; 1A0B  1803
+.low_nibble:
 	or (hl)                         ; 1A0D  b6           second nibble, next byte
 	ld (hl), a                      ; 1A0E  77
 	inc hl                          ; 1A0F  23
-L1A10:
+.count_power:
 	ld a, 0x01                      ; 1A10  3e01
 	dec c                           ; 1A12  0d
 	cp c                            ; 1A13  b9
-	jr c, L19E6                     ; 1A14  38d0
-	jr z, L1A1D                     ; 1A16  2805         only the units are left?
+	jr c, .next_power               ; 1A14  38d0
+	jr z, .units_digit              ; 1A16  2805         only the units are left?
 	pop hl                          ; 1A18  e1           exponent = digit count - 1
 	dec b                           ; 1A19  05
 	ld (hl), b                      ; 1A1A  70
 	xor a                           ; 1A1B  af
 	ret                             ; 1A1C  c9
-L1A1D:
+.units_digit:
 	ld a, e                         ; 1A1D  7b           units digit = remainder
-	jr L1A04                        ; 1A1E  18e4
+	jr .store_digit                 ; 1A1E  18e4
 
 
 
@@ -6161,126 +6294,126 @@ PWR10W:
 ASC2NUM:
 	ld a, (ELEMKIND)                ; 1A28  3a81f8       kind of the previous element
 	cp 0x05                         ; 1A2B  fe05         ')'?
-	jr z, L1A33                     ; 1A2D  2804
+	jr z, .error_1                  ; 1A2D  2804
 	cp 0x01                         ; 1A2F  fe01         operand?
-	jr nz, L1A37                    ; 1A31  2004
-L1A33:
+	jr nz, .clear_work              ; 1A31  2004
+.error_1:
 	ld a, 0x01                      ; 1A33  3e01         yes: error 1
 	scf                             ; 1A35  37
 	ret                             ; 1A36  c9
-L1A37:
+.clear_work:
 	ld de, XX                       ; 1A37  1100fa       DE -> text, HL -> XX
 	ex de, hl                       ; 1A3A  eb
 	ld ix, 0xFE30                   ; 1A3B  dd2130fe     IX -> parse flags FE30H
 	ld b, 0x08                      ; 1A3F  0608         clear XX (8 bytes) and the flags
 	xor a                           ; 1A41  af
-L1A42:
+.clear_byte:
 	ld (hl), a                      ; 1A42  77
 	inc hl                          ; 1A43  23
-	djnz L1A42                      ; 1A44  10fc
+	djnz .clear_byte                ; 1A44  10fc
 	ld (0xFE30), a                  ; 1A46  3230fe
 	ld hl, 0xFA02                   ; 1A49  2102fa       HL -> mantissa (XX+2)
-L1A4C:
+.skip_zeros:
 	ld a, (de)                      ; 1A4C  1a           skip leading zeros
 	cp 0x30                         ; 1A4D  fe30
 	inc de                          ; 1A4F  13
-	jr z, L1A4C                     ; 1A50  28fa
+	jr z, .skip_zeros               ; 1A50  28fa
 	dec de                          ; 1A52  1b
 	ld bc, 0x000A                   ; 1A53  010a00       C = digits still allowed (10)
 	cp 0x2E                         ; 1A56  fe2e         text starts with '.'?
-	jr nz, L1A70                    ; 1A58  2016
+	jr nz, .test_digit              ; 1A58  2016
 	set 7, (ix + 0x00)              ; 1A5A  ddcb00fe     flag b7: '.' before any digit
-	jr L1AAD                        ; 1A5E  184d
+	jr .advance                     ; 1A5E  184d
 
 ; Mantissa loop: digits go into XX+2.. (high nibble first); B counts the
 ; integer digits (or the leading zeros after a leading '.').
-L1A60:
+.next_char:
 	cp 0x2E                         ; 1A60  fe2e         '.'?
-	jr nz, L1A70                    ; 1A62  200c
+	jr nz, .test_digit              ; 1A62  200c
 	bit 7, (ix + 0x00)              ; 1A64  ddcb007e     '.' already seen first?
-	jr nz, L1AAD                    ; 1A68  2043         yes: ignore this one
+	jr nz, .advance                 ; 1A68  2043         yes: ignore this one
 	set 5, (ix + 0x00)              ; 1A6A  ddcb00ee     b5: '.' after digits
-	jr L1AAD                        ; 1A6E  183d
-L1A70:
+	jr .advance                     ; 1A6E  183d
+.test_digit:
 	cp 0x30                         ; 1A70  fe30         digit '0'-'9'?
-	jr c, L1AB1                     ; 1A72  383d
+	jr c, .mantissa_end             ; 1A72  383d
 	cp 0x3A                         ; 1A74  fe3a
-	jr nc, L1AB1                    ; 1A76  3039
+	jr nc, .mantissa_end            ; 1A76  3039
 	sub 0x30                        ; 1A78  d630
-	jr c, L1AB1                     ; 1A7A  3835
-	jr nz, L1A8A                    ; 1A7C  200c         zero digit?
+	jr c, .mantissa_end             ; 1A7A  3835
+	jr nz, .store_digit             ; 1A7C  200c         zero digit?
 	ld a, (0xFE30)                  ; 1A7E  3a30fe       zero right after a leading '.' ...
 	sla a                           ; 1A81  cb27
-	jr nc, L1A89                    ; 1A83  3004
+	jr nc, .zero_digit              ; 1A83  3004
 	sla a                           ; 1A85  cb27
-	jr nc, L1AA5                    ; 1A87  301c         ... and no digit yet: not stored
-L1A89:
+	jr nc, .count_digit             ; 1A87  301c         ... and no digit yet: not stored
+.zero_digit:
 	xor a                           ; 1A89  af
-L1A8A:
+.store_digit:
 	dec c                           ; 1A8A  0d           10 digits stored already?
-	jp m, L1AA5                     ; 1A8B  faa51a       yes: drop it (*** C wraps after 138 digits)
+	jp m, .count_digit              ; 1A8B  faa51a       yes: drop it (*** C wraps after 138 digits)
 	bit 0, c                        ; 1A8E  cb41         odd position: high nibble
-	jr z, L1A96                     ; 1A90  2804
+	jr z, .low_nibble               ; 1A90  2804
 	rrd                             ; 1A92  ed67
-	jr L1A99                        ; 1A94  1803
-L1A96:
+	jr .flag_stored                 ; 1A94  1803
+.low_nibble:
 	or (hl)                         ; 1A96  b6           even: low nibble, next byte
 	ld (hl), a                      ; 1A97  77
 	inc hl                          ; 1A98  23
-L1A99:
+.flag_stored:
 	bit 7, (ix + 0x00)              ; 1A99  ddcb007e     leading '.': digit stored, b6 := 1
-	jr z, L1AA5                     ; 1A9D  2806
+	jr z, .count_digit              ; 1A9D  2806
 	set 6, (ix + 0x00)              ; 1A9F  ddcb00f6
-	jr L1AAD                        ; 1AA3  1808
-L1AA5:
+	jr .advance                     ; 1AA3  1808
+.count_digit:
 	ld a, (0xFE30)                  ; 1AA5  3a30fe       count integer digits / leading zeros only
 	and 0x60                        ; 1AA8  e660
-	jr nz, L1AAD                    ; 1AAA  2001
+	jr nz, .advance                 ; 1AAA  2001
 	inc b                           ; 1AAC  04
-L1AAD:
+.advance:
 	inc de                          ; 1AAD  13           next character
 	ld a, (de)                      ; 1AAE  1a
-	jr L1A60                        ; 1AAF  18af
+	jr .next_char                   ; 1AAF  18af
 
 ; End of the mantissa; an exponent 'E[+-]nn' may follow.
-L1AB1:
+.mantissa_end:
 	ld a, b                         ; 1AB1  78
 	ld (0xFE31), a                  ; 1AB2  3231fe       FE31H := B
 	ld b, 0x00                      ; 1AB5  0600         B = exponent sign (0 = +, FFH = -)
 	ld a, (de)                      ; 1AB7  1a
 	cp 0x45                         ; 1AB8  fe45         'E': exponent follows
-	jr nz, L1B00                    ; 1ABA  2044
+	jr nz, .total_exponent          ; 1ABA  2044
 	ld hl, 0x3030                   ; 1ABC  213030       HL = ASCII '00': last two digits
-L1ABF:
+.exp_sign_char:
 	inc de                          ; 1ABF  13
 	ld a, (de)                      ; 1AC0  1a
 	call ISDIGIT                    ; 1AC1  cdf021       digit?
-	jr nz, L1ADB                    ; 1AC4  2015         yes: shift it into HL
+	jr nz, .exp_digit               ; 1AC4  2015         yes: shift it into HL
 	cp 0x2E                         ; 1AC6  fe2e         '.' ignored
-	jr z, L1ADD                     ; 1AC8  2813
+	jr z, .next_exp_char            ; 1AC8  2813
 	cp 0x45                         ; 1ACA  fe45         another 'E' ignored
-	jr z, L1ABF                     ; 1ACC  28f1
+	jr z, .exp_sign_char            ; 1ACC  28f1
 	cp 0x2B                         ; 1ACE  fe2b         '+' ignored
-	jr z, L1ABF                     ; 1AD0  28ed
+	jr z, .exp_sign_char            ; 1AD0  28ed
 	cp 0x2D                         ; 1AD2  fe2d         '-'?
-	jr nz, L1AEC                    ; 1AD4  2016
+	jr nz, .exp_end                 ; 1AD4  2016
 	ld a, b                         ; 1AD6  78           yes: toggle the sign in B
 	cpl                             ; 1AD7  2f
 	ld b, a                         ; 1AD8  47
-	jr L1ABF                        ; 1AD9  18e4
-L1ADB:
+	jr .exp_sign_char               ; 1AD9  18e4
+.exp_digit:
 	ld h, l                         ; 1ADB  65           shift the digit into HL
 	ld l, a                         ; 1ADC  6f
-L1ADD:
+.next_exp_char:
 	inc de                          ; 1ADD  13
 	ld a, (de)                      ; 1ADE  1a
 	cp 0x45                         ; 1ADF  fe45         'E' or '.' ignored too
-	jr z, L1ADD                     ; 1AE1  28fa
+	jr z, .next_exp_char            ; 1AE1  28fa
 	cp 0x2E                         ; 1AE3  fe2e
-	jr z, L1ADD                     ; 1AE5  28f6
+	jr z, .next_exp_char            ; 1AE5  28f6
 	call ISDIGIT                    ; 1AE7  cdf021
-	jr nz, L1ADB                    ; 1AEA  20ef
-L1AEC:
+	jr nz, .exp_digit               ; 1AEA  20ef
+.exp_end:
 	push de                         ; 1AEC  d5           end of the exponent text
 	xor a                           ; 1AED  af
 	ld de, 0x3030                   ; 1AEE  113030
@@ -6293,38 +6426,38 @@ L1AEC:
 	add a, l                        ; 1AF8  85
 	pop de                          ; 1AF9  d1
 	inc b                           ; 1AFA  04           B + 1 = 0 only for '-'
-	jr nz, L1AFF                    ; 1AFB  2002
+	jr nz, .keep_exponent           ; 1AFB  2002
 	neg                             ; 1AFD  ed44         negate the exponent
-L1AFF:
+.keep_exponent:
 	ld b, a                         ; 1AFF  47
 
 ; Exponent of the result = digit count - 1 (count negated after a leading '.')
 ; + exponent after 'E'.  Above 99: error 16; below -99: the result is 0.
-L1B00:
+.total_exponent:
 	ld a, (0xFE31)                  ; 1B00  3a31fe       digit count
 	bit 7, (ix + 0x00)              ; 1B03  ddcb007e     leading '.'?
-	jr z, L1B0B                     ; 1B07  2802
+	jr z, .add_exponent             ; 1B07  2802
 	cpl                             ; 1B09  2f
 	inc a                           ; 1B0A  3c
-L1B0B:
+.add_exponent:
 	dec a                           ; 1B0B  3d           - 1
 	add a, b                        ; 1B0C  80           + exponent after 'E'
 	cp 0x64                         ; 1B0D  fe64         exponent 0..99?
-	jr c, L1B19                     ; 1B0F  3808
+	jr c, .store_exponent           ; 1B0F  3808
 	bit 7, a                        ; 1B11  cb7f         positive?
 	jr z, NUMOVFL                   ; 1B13  281c         yes: error 16
 	cp 0x9D                         ; 1B15  fe9d         below -99?
-	jr c, L1B22                     ; 1B17  3809         yes: underflow, result 0
-L1B19:
+	jr c, .zero_result              ; 1B17  3809         yes: underflow, result 0
+.store_exponent:
 	ld (XX), a                      ; 1B19  3200fa       XX := exponent
 	ld a, (0xFA02)                  ; 1B1C  3a02fa       first mantissa byte
 	or a                            ; 1B1F  b7
-	jr nz, L1B2A                    ; 1B20  2008         nonzero: done
-L1B22:
+	jr nz, .done                    ; 1B20  2008         nonzero: done
+.zero_result:
 	ld hl, XX                       ; 1B22  2100fa       value 0: clear XX
 	ld a, 0x08                      ; 1B25  3e08
 	call CLRN                       ; 1B27  cdb919
-L1B2A:
+.done:
 	xor a                           ; 1B2A  af
 	inc a                           ; 1B2B  3c
 	ld (ELEMKIND), a                ; 1B2C  3281f8       F881H := 1: operand
@@ -6356,11 +6489,11 @@ BCDNIB:
 	ld (de), a                      ; 1B39  12           byte to (DE)?
 	inc de                          ; 1B3A  13
 	srl c                           ; 1B3B  cb39         old bit 0 of C -> CY (second nibble?)
-	jr nc, L1B43                    ; 1B3D  3004
+	jr nc, .first_nibble            ; 1B3D  3004
 	rld                             ; 1B3F  ed6f
 	inc hl                          ; 1B41  23
 	ret                             ; 1B42  c9
-L1B43:
+.first_nibble:
 	inc c                           ; 1B43  0c
 	ret                             ; 1B44  c9
 
@@ -6405,12 +6538,18 @@ CE150POLL:
 	ld (hl), 0x73                   ; 1B6A  3673         F3B6H := 73H
 	ld de, 0x7BB0                   ; 1B6C  11b07b       DE = 7BB0H
 	jp RSLT150                      ; 1B6F  c3a201       -> RSLT150 (bank 3)
-L1B72:
+
+
+
+;------------------------------------------------------------------------------
+; 1B72H - Patch of PC15MAPS0: use S0 only if its base page is 80H
+;------------------------------------------------------------------------------
+PC15MAPPATCH:
 	ld a, (S0DESC)                  ; 1B72  3a29f0       S0DESC byte 0
 	cp 0x80                         ; 1B75  fe80         base page 80H?
-	jp z, L17D7                     ; 1B77  cad717       yes: use S0 only
+	jp z, PC15MAPS0.s0_only         ; 1B77  cad717       yes: use S0 only
 	ld hl, S1MTB                    ; 1B7A  2116f0       no: S1 / S2 one-bank module?
-	jp L17CA                        ; 1B7D  c3ca17
+	jp PC15MAPS0.try_s1             ; 1B7D  c3ca17
 
 
 
@@ -6425,11 +6564,14 @@ L1B72:
 EXROMWK_I:
 	ld a, c                         ; 1B80  79
 	cp 0x05                         ; 1B81  fe05         module 5?
-	jr nz, L1BE5                    ; 1B83  2060
+	jr nz, EXROMWKTAIL.allocate     ; 1B83  2060
 	inc de                          ; 1B85  13           yes: one byte more
-	jp L1BE2                        ; 1B86  c3e21b       F013H := 5 (at L1BE2)
+	jp EXROMWKTAIL                  ; 1B86  c3e21b       F013H := 5 (at EXROMWKTAIL)
 
-; Execute a PC-1500 command token (EXCOMM1500, 01ABH)
+
+
+;------------------------------------------------------------------------------
+; 1B89H - Execute a PC-1500 command token (EXCOMM1500, 01ABH)
 ; In MODE 1 (BMODE b6) port 31H is first set so that page 1 = bank 3 and page 2 =
 ; the bank of the first non-zero ADTBL entry (the program the LH5803 works on);
 ; then bank 3 40AEH (EXCOMM1500_B3) runs the token in the LH5803 ROM and port
@@ -6439,25 +6581,26 @@ EXROMWK_I:
 ;   Entry parameters: HL = PROCPTR, token in F360H / CMDTOK
 ; Modified registers: as EXCOMM1500_B3 (bank 3): PROCPTR, DE = U, A = LHREG_A
 ;   Error conditions: None
-L1B89:
+;------------------------------------------------------------------------------
+EXCOMM1500_I:
 	in a, (P_BANK)                  ; 1B89  db31         save port 31H
 	push af                         ; 1B8B  f5
 	ld a, (BMODE)                   ; 1B8C  3abcf1       MODE 1 (BMODE b6)?
 	bit 6, a                        ; 1B8F  cb77
-	jr z, L1BA1                     ; 1B91  280e         no: call it as it is
+	jr z, .run_token                ; 1B91  280e         no: call it as it is
 	push hl                         ; 1B93  e5
 	ld hl, ADTBL                    ; 1B94  21d6f1       first non-zero ADTBL entry of 5
 	ld b, 0x05                      ; 1B97  0605
-L1B99:
+.next_entry:
 	ld a, (hl)                      ; 1B99  7e
 	or a                            ; 1B9A  b7
-	jr nz, L1BAD                    ; 1B9B  2010         found: map its bank
+	jr nz, .map_entry_bank          ; 1B9B  2010         found: map its bank
 	inc hl                          ; 1B9D  23
-	djnz L1B99                      ; 1B9E  10f9
-L1BA0:
+	djnz .next_entry                ; 1B9E  10f9
+.restore_hl:
 	pop hl                          ; 1BA0  e1
-L1BA1:
-	call S1BAA                      ; 1BA1  cdaa1b       run the token in bank 3
+.run_token:
+	call .call_bank3                ; 1BA1  cdaa1b       run the token in bank 3
 	ex af, af'                      ; 1BA4  08           keep the result A and F
 	pop af                          ; 1BA5  f1           restore port 31H
 	out (P_BANK), a                 ; 1BA6  d331
@@ -6465,27 +6608,31 @@ L1BA1:
 	ret                             ; 1BA9  c9
 
 ; Jump to EXCOMM1500 in bank 3 (40AEH)
-S1BAA:
+.call_bank3:
 	rst 0x18                        ; 1BAA  df           BANKJP
 	.dw 0x40AE                      ; 1BAB  ae40         -> bank 3: 40AE T_EXCOMM1500
-L1BAD:
+.map_entry_bank:
 	and 0x70                        ; 1BAD  e670         page 2 := bank of the entry (b6-b4)
 	or 0x06                         ; 1BAF  f606         page 1 := bank 3
 	out (P_BANK), a                 ; 1BB1  d331
-	jr L1BA0                        ; 1BB3  18eb
+	jr .restore_hl                  ; 1BB3  18eb
 
-; Output a tone sequence (BOUT, 01B4H) with the sub-CPU interrupt masked
+
+
+;------------------------------------------------------------------------------
+; 1BB5H - Output a tone sequence (BOUT, 01B4H) with the sub-CPU interrupt masked
 ; Clears port 35H b6 (sub-CPU interrupt) while bank 6 8087H (the sound IOCS) plays,
 ; then restores the mask; A and F of BOUT are kept.  The new version has no such
 ; wrapper: its BOUT goes to bank 3 directly.
-L1BB5:
+;------------------------------------------------------------------------------
+BOUT_I:
 	ex af, af'                      ; 1BB5  08
 	in a, (P_ZMSK)                  ; 1BB6  db35         old interrupt mask
 	push af                         ; 1BB8  f5
 	and 0xBF                        ; 1BB9  e6bf         sub-CPU interrupt (b6) off
 	out (P_ZMSK), a                 ; 1BBB  d335
 	ex af, af'                      ; 1BBD  08
-	call S1BC7                      ; 1BBE  cdc71b       play it
+	call .call_bank6                ; 1BBE  cdc71b       play it
 	ex af, af'                      ; 1BC1  08
 	pop af                          ; 1BC2  f1           restore the mask
 	out (P_ZMSK), a                 ; 1BC3  d335
@@ -6493,7 +6640,7 @@ L1BB5:
 	ret                             ; 1BC6  c9
 
 ; Jump to BOUT in bank 6 (8087H)
-S1BC7:
+.call_bank6:
 	rst 0x18                        ; 1BC7  df           BANKJP -> bank 6 8087H (BOUT)
 	.dw 0x8087                      ; 1BC8  8780         -> bank 6: 8087 T_BOUT
 
@@ -6518,9 +6665,15 @@ GETRES2:
 	dec de                          ; 1BDF  1b           HL -> last character written
 	ex de, hl                       ; 1BE0  eb
 	ret                             ; 1BE1  c9
-L1BE2:
+
+
+
+;------------------------------------------------------------------------------
+; 1BE2H - Last part of EXROMWK_I: F013H := 5 for module 5, then allocate
+;------------------------------------------------------------------------------
+EXROMWKTAIL:
 	ld (0xF013), a                  ; 1BE2  3213f0       F013H := 5
-L1BE5:
+.allocate:
 	rst 0x18                        ; 1BE5  df           BANKJP allocate it (bank 3 4075H)
 	.dw 0x4075                      ; 1BE6  7540         -> bank 3: 4075 T_SLOTCHK1AA6
 L1BE8:
@@ -6534,47 +6687,47 @@ L1BE8:
 	ex af, af'                      ; 1BF6  08
 	inc de                          ; 1BF7  13
 	ld b, 0x09                      ; 1BF8  0609
-L1BFA:
+.next_digit:
 	call BCDNIB                     ; 1BFA  cd371b
-	djnz L1BFA                      ; 1BFD  10fb
+	djnz .next_digit                ; 1BFD  10fb
 	ex de, hl                       ; 1BFF  eb
-L1C00:
+.strip_zeros:
 	dec hl                          ; 1C00  2b
 	ld a, 0x2E                      ; 1C01  3e2e
 	cp (hl)                         ; 1C03  be
-	jr z, L1C0C                     ; 1C04  2806
+	jr z, .exponent                 ; 1C04  2806
 	ld a, 0x30                      ; 1C06  3e30
 	cp (hl)                         ; 1C08  be
-	jr z, L1C00                     ; 1C09  28f5
+	jr z, .strip_zeros              ; 1C09  28f5
 	inc hl                          ; 1C0B  23
-L1C0C:
+.exponent:
 	ld a, (0xFE29)                  ; 1C0C  3a29fe
 	sla a                           ; 1C0F  cb27
-	jr nc, L1C32                    ; 1C11  301f
+	jr nc, .end_of_text             ; 1C11  301f
 	ld b, 0x45                      ; 1C13  0645
 	ld (hl), b                      ; 1C15  70
 	inc hl                          ; 1C16  23
 	or a                            ; 1C17  b7
 	ld b, 0x20                      ; 1C18  0620
-	jr z, L1C1E                     ; 1C1A  2802
+	jr z, .store_sign               ; 1C1A  2802
 	ld b, 0x2D                      ; 1C1C  062d
-L1C1E:
+.store_sign:
 	ld (hl), b                      ; 1C1E  70
 	inc hl                          ; 1C1F  23
 	ld a, (0xFE28)                  ; 1C20  3a28fe
 	ld d, 0x30                      ; 1C23  1630
-L1C25:
+.count_tens:
 	sub 0x0A                        ; 1C25  d60a
-	jr c, L1C2C                     ; 1C27  3803
+	jr c, .store_digits             ; 1C27  3803
 	inc d                           ; 1C29  14
-	jr L1C25                        ; 1C2A  18f9
-L1C2C:
+	jr .count_tens                  ; 1C2A  18f9
+.store_digits:
 	add a, 0x3A                     ; 1C2C  c63a
 	ld (hl), d                      ; 1C2E  72
 	inc hl                          ; 1C2F  23
 	ld (hl), a                      ; 1C30  77
 	inc hl                          ; 1C31  23
-L1C32:
+.end_of_text:
 	xor a                           ; 1C32  af
 	ld (hl), a                      ; 1C33  77
 	ret                             ; 1C34  c9
@@ -6589,7 +6742,7 @@ L1C32:
 LNTOKCHK:
 	ld a, 0xF1                      ; 1C35  3ef1         prefix F1H?
 	cp d                            ; 1C37  ba
-	jr nz, L1C49                    ; 1C38  200f
+	jr nz, .test_f2                 ; 1C38  200f
 	ld a, e                         ; 1C3A  7b
 	cp 0x94                         ; 1C3B  fe94         GOSUB?
 	ret z                           ; 1C3D  c8
@@ -6599,18 +6752,18 @@ LNTOKCHK:
 	ret z                           ; 1C43  c8
 	cp 0xAE                         ; 1C44  feae         THEN?
 	ret z                           ; 1C46  c8
-L1C47:
+.other_token:
 	scf                             ; 1C47  37           none of them: CY
 	ret                             ; 1C48  c9
-L1C49:
+.test_f2:
 	ld a, 0xF2                      ; 1C49  3ef2         prefix F2H?
 	cp d                            ; 1C4B  ba
-	jr nz, L1C47                    ; 1C4C  20f9
+	jr nz, .other_token             ; 1C4C  20f9
 	ld a, e                         ; 1C4E  7b
 	cp 0x8D                         ; 1C4F  fe8d         RESUME?
 	ret z                           ; 1C51  c8
 	cp 0x83                         ; 1C52  fe83         ELSE?
-	jr nz, L1C47                    ; 1C54  20f1
+	jr nz, .other_token             ; 1C54  20f1
 	inc hl                          ; 1C56  23           ELSE: step over the token
 	inc hl                          ; 1C57  23
 	and a                           ; 1C58  a7
@@ -6634,14 +6787,14 @@ XXISINT:
 	ld a, (hl)                      ; 1C5F  7e           XX+4: type byte
 	cp 0xB2                         ; 1C60  feb2         integer form (B2H)?
 	scf                             ; 1C62  37
-	jr nz, L1C6B                    ; 1C63  2006         no: CY
+	jr nz, .return                  ; 1C63  2006         no: CY
 	inc hl                          ; 1C65  23
 	ld d, (hl)                      ; 1C66  56           D = XX+5
 	inc hl                          ; 1C67  23
 	ld a, (hl)                      ; 1C68  7e           E = XX+6
 	ld e, a                         ; 1C69  5f
 	or d                            ; 1C6A  b2           Z = value 0
-L1C6B:
+.return:
 	pop hl                          ; 1C6B  e1
 	ret                             ; 1C6C  c9
 
@@ -6656,18 +6809,18 @@ KANACHK:
 	cp 0x81                         ; 1C6D  fe81         below 81H: single byte
 	ret c                           ; 1C6F  d8
 	cp 0xA0                         ; 1C70  fea0         81H-9FH: maybe a two-byte character
-	jr c, L1C77                     ; 1C72  3803
+	jr c, .test_bmode               ; 1C72  3803
 	cp 0xE0                         ; 1C74  fee0         A0H-DFH: single byte (kana)
 	ret c                           ; 1C76  d8
-L1C77:
+.test_bmode:
 	push af                         ; 1C77  f5
 	ld a, (BMODE)                   ; 1C78  3abcf1       BMODE.7 (port 1FH b3)?
 	rla                             ; 1C7B  17
-	jr nc, L1C81                    ; 1C7C  3003
+	jr nc, .two_byte                ; 1C7C  3003
 	pop af                          ; 1C7E  f1
 	scf                             ; 1C7F  37           set: single byte, C
 	ret                             ; 1C80  c9
-L1C81:
+.two_byte:
 	pop af                          ; 1C81  f1
 	and a                           ; 1C82  a7           clear: two-byte lead, NC
 	ret                             ; 1C83  c9
@@ -6695,7 +6848,7 @@ TOCASHDR:
 SKIPSTMT:
 	call GETCDI_I                   ; 1C8C  cd6d20       classify the next element
 	bit 0, b                        ; 1C8F  cb40         plain character?
-	jr nz, L1CA1                    ; 1C91  200e         yes: test for CR / ':'
+	jr nz, .plain_char              ; 1C91  200e         yes: test for CR / ':'
 	push hl                         ; 1C93  e5
 	ld hl, 0xF283                   ; 1C94  2183f2       token: ELSE (F283H)?
 	and a                           ; 1C97  a7
@@ -6705,7 +6858,7 @@ SKIPSTMT:
 	inc hl                          ; 1C9D  23           yes: step over it
 	inc hl                          ; 1C9E  23
 	jr SKIPSTMT                     ; 1C9F  18eb
-L1CA1:
+.plain_char:
 	cp 0x0D                         ; 1CA1  fe0d         CR?
 	ret z                           ; 1CA3  c8           yes: HL -> CR
 	cp 0x3A                         ; 1CA4  fe3a         ':'?
@@ -6728,37 +6881,37 @@ DATSKP_I:
 	push bc                         ; 1CAB  c5
 	push de                         ; 1CAC  d5
 	ld c, 0x00                      ; 1CAD  0e00         C = quote flag
-L1CAF:
+.next_element:
 	call GETCDI_I                   ; 1CAF  cd6d20       classify the next element
-	jr c, L1CDC                     ; 1CB2  3828         end of program: stop
+	jr c, .return                   ; 1CB2  3828         end of program: stop
 	bit 0, b                        ; 1CB4  cb40         plain character?
-	jr nz, L1CC4                    ; 1CB6  200c
+	jr nz, .plain_char              ; 1CB6  200c
 	push hl                         ; 1CB8  e5
 	ld hl, 0xF283                   ; 1CB9  2183f2       token: ELSE (F283H)?
 	and a                           ; 1CBC  a7
 	sbc hl, de                      ; 1CBD  ed52         *** B=4: line number F283H = ELSE?
 	pop hl                          ; 1CBF  e1
-	jr z, L1CDC                     ; 1CC0  281a         yes: stop, HL on the ELSE
-	jr L1CAF                        ; 1CC2  18eb
-L1CC4:
+	jr z, .return                   ; 1CC0  281a         yes: stop, HL on the ELSE
+	jr .next_element                ; 1CC2  18eb
+.plain_char:
 	cp 0x22                         ; 1CC4  fe22         '"'?
-	jr nz, L1CCE                    ; 1CC6  2006
+	jr nz, .test_end                ; 1CC6  2006
 	push af                         ; 1CC8  f5           toggle the quote flag
 	ld a, c                         ; 1CC9  79
 	xor 0x01                        ; 1CCA  ee01
 	ld c, a                         ; 1CCC  4f
 	pop af                          ; 1CCD  f1
-L1CCE:
+.test_end:
 	cp 0x0D                         ; 1CCE  fe0d         CR: stop
-	jr z, L1CDC                     ; 1CD0  280a
+	jr z, .return                   ; 1CD0  280a
 	cp 0x3A                         ; 1CD2  fe3a         ':'?
-	jr nz, L1CAF                    ; 1CD4  20d9
+	jr nz, .next_element            ; 1CD4  20d9
 	ld a, c                         ; 1CD6  79           inside quotes?
 	and a                           ; 1CD7  a7
 	inc hl                          ; 1CD8  23           step over the ':'
-	jr nz, L1CAF                    ; 1CD9  20d4         yes: go on
+	jr nz, .next_element            ; 1CD9  20d4         yes: go on
 	dec hl                          ; 1CDB  2b           no: stop, HL on the ':'
-L1CDC:
+.return:
 	pop de                          ; 1CDC  d1
 	pop bc                          ; 1CDD  c1
 	ret                             ; 1CDE  c9
@@ -6766,8 +6919,9 @@ L1CDC:
 
 
 ;------------------------------------------------------------------------------
-; 1CDFH - Read the word at logical address DE (bank A) into DE (high byte first) (ext)
-; Used for line numbers.  Port 31H is restored; HL = address + 1 on return.
+; 1CDFH - Read the word at logical address DE (bank A) into DE (ext)
+; High byte first.  Used for line numbers.  Port 31H is restored; HL = address + 1 on
+; return.
 ;------------------------------------------------------------------------------
 CALLVAR:
 	call SAVEBANK                   ; 1CDF  cd1c25       save port 31H
@@ -6809,7 +6963,7 @@ SYSRESET_I:
 	pop af                          ; 1D17  f1
 	pop hl                          ; 1D18  e1
 	call NEWRSV_T                   ; 1D19  cd6439       clear reserve area (bank 3b 40C3H)
-	jr L1D21                        ; 1D1C  1803         continue in SCA_I behind its RUNSET3
+	jr RESETTAIL                    ; 1D1C  1803         continue in SCA_I behind its RUNSET3
 
 
 
@@ -6819,8 +6973,12 @@ SYSRESET_I:
 SCA_I:
 	call RUNSET3                    ; 1D1E  cd511d       reset the run state
 
-; Common tail of SYSRESET_I and SCA_I.
-L1D21:
+
+
+;------------------------------------------------------------------------------
+; 1D21H - Common tail of SYSRESET_I and SCA_I
+;------------------------------------------------------------------------------
+RESETTAIL:
 	xor a                           ; 1D21  af
 	ld (0xF88D), a                  ; 1D22  328df8       F88DH := 0
 	ld (0xFB0E), a                  ; 1D25  320efb       FB0EH := 0
@@ -6864,15 +7022,15 @@ BASPARES_I:
 
 
 ;------------------------------------------------------------------------------
-; 1D51H - RUNSET3: PRINT wait mode F871H := 3 (until ENTER) in MODE 0, 0 in MODE 1.
+; 1D51H - PRINT wait mode F871H := 3 (until ENTER) in MODE 0, 0 in MODE 1
 ;------------------------------------------------------------------------------
 RUNSET3:
 	ld a, (BMODE)                   ; 1D51  3abcf1       MODE 1 (BMODE.6)?
 	and 0x40                        ; 1D54  e640
 	ld a, 0x03                      ; 1D56  3e03         MODE 0: 3
-	jr z, L1D5B                     ; 1D58  2801
+	jr z, .store_mode               ; 1D58  2801
 	xor a                           ; 1D5A  af           MODE 1: 0
-L1D5B:
+.store_mode:
 	ld (0xF871), a                  ; 1D5B  3271f8       F871H := PRINT wait mode
 
 
@@ -6918,6 +7076,12 @@ RUNSET5:
 	ld a, l                         ; 1D9D  7d           FE64H := slot
 	ld (0xFE64), a                  ; 1D9E  3264fe
 	exx                             ; 1DA1  d9
+
+
+
+;------------------------------------------------------------------------------
+; 1DA2H - Empties the BASIC stacks (FORPTR := FF38H) and clears the error-routine flag
+;------------------------------------------------------------------------------
 BASTACKRES_I:
 	push hl                         ; 1DA2  e5
 	xor a                           ; 1DA3  af
@@ -6954,12 +7118,12 @@ PRGSTRT:
 	ld hl, S2MTB                    ; 1DCB  2120f0       S2MTB
 	ld a, (hl)                      ; 1DCE  7e
 	cp 0xFE                         ; 1DCF  fefe         program module (MTB < FEH)?
-	jr c, L1DEB                     ; 1DD1  3818         yes: take its descriptor
+	jr c, .read_descriptor          ; 1DD1  3818         yes: take its descriptor
 	dec b                           ; 1DD3  05           slot 1
 	ld hl, S1MTB                    ; 1DD4  2116f0
 	ld a, (hl)                      ; 1DD7  7e
 	cp 0xFE                         ; 1DD8  fefe         module in S1?
-	jr c, L1DEB                     ; 1DDA  380f
+	jr c, .read_descriptor          ; 1DDA  380f
 	dec b                           ; 1DDC  05           slot 0
 	ld de, (PRGSTART)               ; 1DDD  ed5b65f8     S0 start (stored hi, lo)
 	ld a, e                         ; 1DE1  7b
@@ -6967,8 +7131,8 @@ PRGSTRT:
 	ld e, d                         ; 1DE4  5a
 	ld d, a                         ; 1DE5  57
 	ld a, (PRGBANKS)                ; 1DE6  3a2bf0       start bank
-	jr L1DF3                        ; 1DE9  1808
-L1DEB:
+	jr .return_slot                 ; 1DE9  1808
+.read_descriptor:
 	inc hl                          ; 1DEB  23           start address is 3 bytes behind the MTB
 	inc hl                          ; 1DEC  23
 	inc hl                          ; 1DED  23
@@ -6977,7 +7141,7 @@ L1DEB:
 	ld d, (hl)                      ; 1DF0  56
 	inc hl                          ; 1DF1  23
 	ld a, (hl)                      ; 1DF2  7e           A = start bank
-L1DF3:
+.return_slot:
 	ld l, b                         ; 1DF3  68           L = slot
 	ret                             ; 1DF4  c9
 
@@ -7004,14 +7168,14 @@ WALKLIST:
 	call SELLBANK                   ; 1E03  cd0e24       map the bank at DE
 	ex de, hl                       ; 1E06  eb           HL = address, E = bank
 	pop de                          ; 1E07  d1
-L1E08:
+.next_record:
 	ld a, (hl)                      ; 1E08  7e           first byte of the record
 	inc a                           ; 1E09  3c           FFH = end of the program?
-	jr z, L1E33                     ; 1E0A  2827         yes: done
+	jr z, .end_found                ; 1E0A  2827         yes: done
 	dec a                           ; 1E0C  3d           00H: maybe a continuation mark
-	jr z, L1E1F                     ; 1E0D  2810
+	jr z, .test_continue            ; 1E0D  2810
 	inc hl                          ; 1E0F  23           line number low byte
-L1E10:
+.skip_line:
 	inc hl                          ; 1E10  23           HL -> length byte
 	ld c, (hl)                      ; 1E11  4e           C = length
 	ld b, 0x00                      ; 1E12  0600
@@ -7021,13 +7185,13 @@ L1E10:
 	dec ix                          ; 1E18  dd2b         IX -> start of this record
 	dec ix                          ; 1E1A  dd2b
 	add hl, bc                      ; 1E1C  09           HL -> next record
-	jr L1E08                        ; 1E1D  18e9
+	jr .next_record                 ; 1E1D  18e9
 
 ; First byte 00H: 00H 00H is a continuation mark, else an ordinary line (number < 256).
-L1E1F:
+.test_continue:
 	inc hl                          ; 1E1F  23
 	cp (hl)                         ; 1E20  be           second byte also 0?
-	jr nz, L1E10                    ; 1E21  20ed         no: ordinary line
+	jr nz, .skip_line               ; 1E21  20ed         no: ordinary line
 	inc e                           ; 1E23  1c           next bank
 	ld a, e                         ; 1E24  7b
 	push af                         ; 1E25  f5
@@ -7038,8 +7202,8 @@ L1E1F:
 	ld e, a                         ; 1E2E  5f
 	ld a, (hl)                      ; 1E2F  7e           first byte there
 	inc a                           ; 1E30  3c           FFH: end
-	jr nz, L1E08                    ; 1E31  20d5
-L1E33:
+	jr nz, .next_record             ; 1E31  20d5
+.end_found:
 	ld a, e                         ; 1E33  7b           DE = end address, A = bank
 	ex de, hl                       ; 1E34  eb
 	push ix                         ; 1E35  dde5         HL = last record start
@@ -7063,14 +7227,14 @@ L1E33:
 INTSLOT:
 	ld b, 0x08                      ; 1E3F  0608         8 slots
 	ld hl, 0xF32D                   ; 1E41  212df3       slot table
-L1E44:
+.next_slot:
 	cp (hl)                         ; 1E44  be           slot holds A?
-	jr z, L1E4C                     ; 1E45  2805
+	jr z, .claim                    ; 1E45  2805
 	inc hl                          ; 1E47  23
-	djnz L1E44                      ; 1E48  10fa
+	djnz .next_slot                 ; 1E48  10fa
 	scf                             ; 1E4A  37           none: CY
 	ret                             ; 1E4B  c9
-L1E4C:
+.claim:
 	ld (hl), c                      ; 1E4C  71           claim it: slot := C
 	ld a, 0x08                      ; 1E4D  3e08         index = 8 - B
 	sub b                           ; 1E4F  90
@@ -7095,24 +7259,24 @@ L1E4C:
 SLOTINFO:
 	ld l, 0x00                      ; 1E5A  2e00         L := 0
 	or a                            ; 1E5C  b7           slot 0?
-	jr nz, L1E67                    ; 1E5D  2008
+	jr nz, .slot1_or_2              ; 1E5D  2008
 	ld a, (S0DESC)                  ; 1E5F  3a29f0       S0: base page
 	ld h, a                         ; 1E62  67
 	ld a, (S0MTB)                   ; 1E63  3a2af0       S0: bank index
 	ret                             ; 1E66  c9
-L1E67:
+.slot1_or_2:
 	ld b, a                         ; 1E67  47           B = slot
 	cp 0x01                         ; 1E68  fe01         slot 1?
-	jr nz, L1E75                    ; 1E6A  2009
+	jr nz, .slot2                   ; 1E6A  2009
 	ld a, (S1DESC)                  ; 1E6C  3a15f0       S1 base page
 	ld h, a                         ; 1E6F  67
 	ld a, (S1MTB)                   ; 1E70  3a16f0       S1 bank index
-	jr L1E7C                        ; 1E73  1807
-L1E75:
+	jr .test_protect                ; 1E73  1807
+.slot2:
 	ld a, (S2DESC)                  ; 1E75  3a1ff0       S2 base page and bank index
 	ld h, a                         ; 1E78  67
 	ld a, (S2MTB)                   ; 1E79  3a20f0
-L1E7C:
+.test_protect:
 	ld (0xFE22), a                  ; 1E7C  3222fe       FE22H := MTB
 	ld a, b                         ; 1E7F  78
 	push hl                         ; 1E80  e5
@@ -7164,13 +7328,13 @@ WPTITLE:
 WPSLOT:
 	ld hl, S1EPROM                  ; 1EA6  2150f0       S1EPROM
 	dec a                           ; 1EA9  3d           slot 1?
-	jr z, L1EAF                     ; 1EAA  2803
+	jr z, .test_eprom               ; 1EAA  2803
 	ld hl, S2EPROM                  ; 1EAC  2156f0       S2EPROM
-L1EAF:
+.test_eprom:
 	ld a, (hl)                      ; 1EAF  7e
 	cp 0x80                         ; 1EB0  fe80         EPROM / protected (>= 80H)?
 	ld a, 0x67                      ; 1EB2  3e67         error 103
-	jr nc, L1EC3                    ; 1EB4  300d         yes: CY
+	jr nc, .ret_cy                  ; 1EB4  300d         yes: CY
 	inc hl                          ; 1EB6  23           +5: RAM size byte (F055H / F05BH)
 	inc hl                          ; 1EB7  23
 	inc hl                          ; 1EB8  23
@@ -7179,10 +7343,10 @@ L1EAF:
 	ld a, (hl)                      ; 1EBB  7e
 	or a                            ; 1EBC  b7
 	ld a, 0x9B                      ; 1EBD  3e9b         error 155
-	jr z, L1EC3                     ; 1EBF  2802         zero: no RAM, CY
+	jr z, .ret_cy                   ; 1EBF  2802         zero: no RAM, CY
 	xor a                           ; 1EC1  af           writable: NC, A = 0
 	ret                             ; 1EC2  c9
-L1EC3:
+.ret_cy:
 	scf                             ; 1EC3  37
 	ret                             ; 1EC4  c9
 
@@ -7194,6 +7358,12 @@ L1EC3:
 ;------------------------------------------------------------------------------
 INT2NUM:
 	ld hl, XX                       ; 1EC5  2100fa
+
+
+
+;------------------------------------------------------------------------------
+; 1EC8H - Convert a 16-bit integer in the register at HL (+4 = B2H) to BCD in place
+;------------------------------------------------------------------------------
 INT2NUMHL:
 	push hl                         ; 1EC8  e5
 	inc hl                          ; 1EC9  23
@@ -7202,23 +7372,23 @@ INT2NUMHL:
 	inc hl                          ; 1ECC  23
 	ld a, (hl)                      ; 1ECD  7e
 	cp 0xB2                         ; 1ECE  feb2         integer form?
-	jr z, L1ED4                     ; 1ED0  2802
+	jr z, .integer                  ; 1ED0  2802
 	pop hl                          ; 1ED2  e1           no: unchanged
 	ret                             ; 1ED3  c9
-L1ED4:
+.integer:
 	inc hl                          ; 1ED4  23           D, E = XX+5, XX+6
 	ld d, (hl)                      ; 1ED5  56
 	inc hl                          ; 1ED6  23
 	ld e, (hl)                      ; 1ED7  5e
 	xor a                           ; 1ED8  af
 	bit 7, d                        ; 1ED9  cb7a         negative?
-	jr z, L1EE6                     ; 1EDB  2809
+	jr z, .store_number             ; 1EDB  2809
 	ld hl, 0x0000                   ; 1EDD  210000
 	and a                           ; 1EE0  a7
 	sbc hl, de                      ; 1EE1  ed52         yes: magnitude
 	ex de, hl                       ; 1EE3  eb
 	or 0x80                         ; 1EE4  f680         sign byte b7
-L1EE6:
+.store_number:
 	pop hl                          ; 1EE6  e1
 	push af                         ; 1EE7  f5
 	push hl                         ; 1EE8  e5
@@ -7240,7 +7410,7 @@ L1EE6:
 NEWLINE2:
 	push hl                         ; 1EF1  e5
 	push de                         ; 1EF2  d5
-	jr L1F0A                        ; 1EF3  1815         continue in NEWLINE with E = row
+	jr NEWLINE.next_row             ; 1EF3  1815         continue in NEWLINE with E = row
 
 
 
@@ -7254,30 +7424,30 @@ NEWLINE:
 	push de                         ; 1EF6  d5
 	ld a, (BMODE)                   ; 1EF7  3abcf1       MODE 1 (BMODE.6)?
 	bit 6, a                        ; 1EFA  cb77
-	jr z, L1F07                     ; 1EFC  2809         no: use the cursor row
+	jr z, .use_cursor_row           ; 1EFC  2809         no: use the cursor row
 	ld a, 0x03                      ; 1EFE  3e03         row 3
 	call ERS1LN                     ; 1F00  cd4501       erase it (ERS1LN)
 	ld e, 0x03                      ; 1F03  1e03         cursor row := 3
-	jr L1F22                        ; 1F05  181b
-L1F07:
+	jr .set_cursor                  ; 1F05  181b
+.use_cursor_row:
 	call CRSRPOS                    ; 1F07  cd1801       D = column, E = row
-L1F0A:
+.next_row:
 	inc e                           ; 1F0A  1c           next row
 	ld a, 0x03                      ; 1F0B  3e03         last row 3
 	ld hl, DSPMODE                  ; 1F0D  2142fe
 	bit 2, (hl)                     ; 1F10  cb56         DSPMODE.2?
-	jr z, L1F16                     ; 1F12  2802
+	jr z, .test_window              ; 1F12  2802
 	ld a, 0x01                      ; 1F14  3e01         yes: last row 1
-L1F16:
+.test_window:
 	ld h, 0x00                      ; 1F16  2600
 	cp e                            ; 1F18  bb           new row within the window?
-	jr nc, L1F22                    ; 1F19  3007
+	jr nc, .set_cursor              ; 1F19  3007
 	dec e                           ; 1F1B  1d           no: stay on the last row
 	push de                         ; 1F1C  d5
 	call UPSCRL                     ; 1F1D  cd2d01       scroll up one row
 	pop de                          ; 1F20  d1
 	inc hl                          ; 1F21  23
-L1F22:
+.set_cursor:
 	ld d, 0x00                      ; 1F22  1600         column 0
 	ld a, e                         ; 1F24  7b
 	ld (EDROW0), a                  ; 1F25  3214fe       EDROW0-2 := row
@@ -7360,9 +7530,9 @@ MODWP:
 	ld hl, S1DESC                   ; 1F74  2115f0       S1 base page
 	pop af                          ; 1F77  f1
 	dec a                           ; 1F78  3d
-	jr z, L1F7E                     ; 1F79  2803
+	jr z, .read_type                ; 1F79  2803
 	ld hl, S2DESC                   ; 1F7B  211ff0       S2 base page
-L1F7E:
+.read_type:
 	ld h, (hl)                      ; 1F7E  66           H = base page: header = base page : 00H
 	ld l, 0x00                      ; 1F7F  2e00
 	ld de, 0x0007                   ; 1F81  110700       type byte at header + 7
@@ -7384,13 +7554,13 @@ FINDADT:
 	ld c, a                         ; 1F8D  4f
 	ld hl, ADTBL                    ; 1F8E  21d6f1       ADTBL
 	ld b, 0x05                      ; 1F91  0605         5 entries
-L1F93:
+.next_entry:
 	ld a, (hl)                      ; 1F93  7e
 	and 0x03                        ; 1F94  e603         slot bits
 	cp c                            ; 1F96  b9           match: HL -> entry
 	ret z                           ; 1F97  c8
 	inc hl                          ; 1F98  23
-	djnz L1F93                      ; 1F99  10f8
+	djnz .next_entry                ; 1F99  10f8
 	ret                             ; 1F9B  c9
 
 
@@ -7403,29 +7573,29 @@ L1F93:
 SLOTSTAT:
 	push af                         ; 1F9C  f5           keep the slot
 	call WPCHK                      ; 1F9D  cde101       RAM-disk write protect of slot A -> B
-	jr nc, L1FA4                    ; 1FA0  3002         WPCHK failed: B := 0
+	jr nc, .test_slot               ; 1FA0  3002         WPCHK failed: B := 0
 	ld b, 0x00                      ; 1FA2  0600
-L1FA4:
+.test_slot:
 	pop de                          ; 1FA4  d1           D = slot
 	ld a, b                         ; 1FA5  78           A = WPCHK result
 	push af                         ; 1FA6  f5
 	ld hl, S1MTB                    ; 1FA7  2116f0       S1MTB
 	dec d                           ; 1FAA  15           slot 1?
-	jr z, L1FB0                     ; 1FAB  2803
+	jr z, .test_mtb                 ; 1FAB  2803
 	ld hl, S2MTB                    ; 1FAD  2120f0       S2MTB
-L1FB0:
+.test_mtb:
 	ld a, (hl)                      ; 1FB0  7e
 	cp 0xFE                         ; 1FB1  fefe         program module (MTB < FEH)?
 	ld b, 0x40                      ; 1FB3  0640         yes: b6
-	jr c, L1FBD                     ; 1FB5  3806
+	jr c, .add_wpchk                ; 1FB5  3806
 	ld b, 0x00                      ; 1FB7  0600         FFH: nothing
-	jr nz, L1FBD                    ; 1FB9  2002
+	jr nz, .add_wpchk               ; 1FB9  2002
 	ld b, 0x20                      ; 1FBB  0620         FEH: RAM disk, b5
-L1FBD:
+.add_wpchk:
 	pop af                          ; 1FBD  f1           WPCHK flags back
-	jr c, L1FC2                     ; 1FBE  3802
+	jr c, .combine                  ; 1FBE  3802
 	or 0x10                         ; 1FC0  f610         NC: set b4
-L1FC2:
+.combine:
 	or b                            ; 1FC2  b0           combine
 	ret                             ; 1FC3  c9
 
@@ -7442,7 +7612,7 @@ L1FC2:
 ;------------------------------------------------------------------------------
 SELPRG:
 	or a                            ; 1FC4  b7           slot 0?
-	jr z, L2005                     ; 1FC5  283e
+	jr z, .slot0                    ; 1FC5  283e
 	ld h, a                         ; 1FC7  67           keep the slot in H
 	push hl                         ; 1FC8  e5
 	call SLOTSTAT                   ; 1FC9  cd9c1f       slot status
@@ -7452,10 +7622,10 @@ SELPRG:
 	ld a, h                         ; 1FD1  7c
 	ld hl, S1MTB                    ; 1FD2  2116f0       S1MTB
 	cp 0x02                         ; 1FD5  fe02         slot 2?
-	jr nz, L1FDD                    ; 1FD7  2004
+	jr nz, .select_module           ; 1FD7  2004
 	ld de, 0x000A                   ; 1FD9  110a00       yes: S2MTB = S1MTB + 0AH
 	add hl, de                      ; 1FDC  19
-L1FDD:
+.select_module:
 	ld b, (hl)                      ; 1FDD  46           B = MTB
 	ld (TITLE), a                   ; 1FDE  32d5f1       TITLE := slot
 	dec hl                          ; 1FE1  2b           S1DESC / S2DESC
@@ -7479,10 +7649,10 @@ L1FDD:
 	ld (CURTOP), a                  ; 1FFC  329ef8
 	ld a, e                         ; 1FFF  7b
 	ld (0xF89F), a                  ; 2000  329ff8       CURTOP+1 := lo
-	jr L2026                        ; 2003  1821
+	jr .set_addresses               ; 2003  1821
 
 ; Slot 0: the S0 area from S0DESC, PRGSTART and PRGBANKS.
-L2005:
+.slot0:
 	xor a                           ; 2005  af
 	ld (TITLE), a                   ; 2006  32d5f1       TITLE := 0
 	ld a, (S0DESC)                  ; 2009  3a29f0       S0 base page
@@ -7495,7 +7665,7 @@ L2005:
 	ld (LBCUR), a                   ; 201C  32c1f1       CURRENT := start bank
 	ld (LBINTP), a                  ; 201F  32cef1       INTERPRET := start bank
 	ld (CURTOP), de                 ; 2022  ed539ef8     CURTOP := start
-L2026:
+.set_addresses:
 	jp PRGADR_I                     ; 2026  c36019       set FE3CH-FE41H
 
 
@@ -7522,17 +7692,17 @@ HEX2DE:
 	push bc                         ; 2032  c5
 	ld de, 0x0000                   ; 2033  110000       DE := 0
 	ld b, 0x04                      ; 2036  0604         at most 4 digits
-L2038:
+.next_digit:
 	ld a, (hl)                      ; 2038  7e
 	call HEXDIG                     ; 2039  cd5220       hex digit -> C?
-	jp c, L2048                     ; 203C  da4820       no: stop
+	jp c, .return                   ; 203C  da4820       no: stop
 	call DESHL4                     ; 203F  cd4b20       DE <<= 4
 	ld a, e                         ; 2042  7b           add the digit
 	or c                            ; 2043  b1
 	ld e, a                         ; 2044  5f
 	inc hl                          ; 2045  23           next character
-	djnz L2038                      ; 2046  10f0
-L2048:
+	djnz .next_digit                ; 2046  10f0
+.return:
 	pop bc                          ; 2048  c1
 	pop af                          ; 2049  f1
 	ret                             ; 204A  c9
@@ -7559,19 +7729,19 @@ DESHL4:
 ;------------------------------------------------------------------------------
 HEXDIG:
 	sub 0x30                        ; 2052  d630         below '0'?
-	jp c, L206B                     ; 2054  da6b20
+	jp c, .no_digit                 ; 2054  da6b20
 	cp 0x0A                         ; 2057  fe0a         '0'-'9'?
-	jp c, L2068                     ; 2059  da6820
+	jp c, .ret_digit                ; 2059  da6820
 	sub 0x07                        ; 205C  d607         'A' -> 10
 	cp 0x0A                         ; 205E  fe0a         between '9' and 'A': CY
-	jp c, L206B                     ; 2060  da6b20
+	jp c, .no_digit                 ; 2060  da6b20
 	cp 0x10                         ; 2063  fe10         above 'F'?
-	jp nc, L206B                    ; 2065  d26b20
-L2068:
+	jp nc, .no_digit                ; 2065  d26b20
+.ret_digit:
 	ld c, a                         ; 2068  4f           C = digit, NC
 	xor a                           ; 2069  af
 	ret                             ; 206A  c9
-L206B:
+.no_digit:
 	scf                             ; 206B  37           not a hex digit: CY
 	ret                             ; 206C  c9
 
@@ -7597,51 +7767,51 @@ GETCDI_I:
 	ld b, 0x01                      ; 206D  0601         B := 1: plain character
 	ld a, (hl)                      ; 206F  7e
 	cp 0x0D                         ; 2070  fe0d         CR?
-	jr z, L209D                     ; 2072  2829         yes: end, HL not stepped
+	jr z, .return_nc                ; 2072  2829         yes: end, HL not stepped
 	cp 0x3A                         ; 2074  fe3a         ':'?
-	jr z, L209D                     ; 2076  2825
+	jr z, .return_nc                ; 2076  2825
 	cp 0xF2                         ; 2078  fef2         token prefix F2H?
-	jr nz, L2089                    ; 207A  200d
+	jr nz, .test_token              ; 207A  200d
 	ld d, a                         ; 207C  57           D = F2H, E = second byte
 	inc hl                          ; 207D  23
 	ld a, (hl)                      ; 207E  7e
 	ld e, a                         ; 207F  5f
 	dec hl                          ; 2080  2b
 	cp 0x83                         ; 2081  fe83         second byte 83H (ELSE)?
-	jr nz, L2088                    ; 2083  2003
+	jr nz, .reload_byte             ; 2083  2003
 	inc b                           ; 2085  04           yes: B = 2, HL stays on the ELSE
-	jr L209D                        ; 2086  1815
-L2088:
+	jr .return_nc                   ; 2086  1815
+.reload_byte:
 	ld a, (hl)                      ; 2088  7e           no: reload the first byte
-L2089:
+.test_token:
 	cp 0xE0                         ; 2089  fee0         E0H-FEH: first byte of a token
-	jr c, L20A2                     ; 208B  3815
+	jr c, .test_insert_mark         ; 208B  3815
 	cp 0xFF                         ; 208D  feff         FFH: end of the program?
-	jr nz, L2098                    ; 208F  2007
+	jr nz, .token                   ; 208F  2007
 	scf                             ; 2091  37           yes: CY, B = FFH
 	ld b, 0xFF                      ; 2092  06ff
 	ld (PROCPTR), hl                ; 2094  2200fe       PROCPTR := HL
 	ret                             ; 2097  c9
-L2098:
+.token:
 	inc b                           ; 2098  04           token: B = 2
-L2099:
+.get_two_bytes:
 	ld d, a                         ; 2099  57           D = first byte, E = second byte
 	inc hl                          ; 209A  23
 	ld e, (hl)                      ; 209B  5e
-L209C:
+.step_over:
 	inc hl                          ; 209C  23           step over the element
-L209D:
+.return_nc:
 	and a                           ; 209D  a7
 	ld (PROCPTR), hl                ; 209E  2200fe       PROCPTR := HL (next element), NC
 	ret                             ; 20A1  c9
-L20A2:
+.test_insert_mark:
 	cp 0x1E                         ; 20A2  fe1e         1EH: insert mark
-	jr nz, L20AA                    ; 20A4  2004
+	jr nz, .test_line_number        ; 20A4  2004
 	ld b, 0x10                      ; 20A6  0610         B = 10H, HL stays on the mark
-	jr L209D                        ; 20A8  18f3
-L20AA:
+	jr .return_nc                   ; 20A8  18f3
+.test_line_number:
 	cp 0x1F                         ; 20AA  fe1f         1FH: binary line number follows
-	jr nz, L20B8                    ; 20AC  200a
+	jr nz, .test_two_byte           ; 20AC  200a
 	inc hl                          ; 20AE  23           DE = line number, 4 bytes skipped
 	ld d, (hl)                      ; 20AF  56
 	inc hl                          ; 20B0  23
@@ -7649,12 +7819,12 @@ L20AA:
 	inc hl                          ; 20B2  23
 	inc hl                          ; 20B3  23
 	ld b, 0x04                      ; 20B4  0604
-	jr L209D                        ; 20B6  18e5
-L20B8:
+	jr .return_nc                   ; 20B6  18e5
+.test_two_byte:
 	call KANACHK                    ; 20B8  cd6d1c       two-byte lead byte? (NC yes, CY no)
-	jr c, L209C                     ; 20BB  38df         CY: plain character
+	jr c, .step_over                ; 20BB  38df         CY: plain character
 	ld b, 0x08                      ; 20BD  0608         NC: two-byte character, B = 8
-	jr L2099                        ; 20BF  18d8
+	jr .get_two_bytes               ; 20BF  18d8
 
 
 
@@ -7677,27 +7847,27 @@ LISTELEM:
 	call CTRLCHK                    ; 20C2  cd2421       control character?
 	ret c                           ; 20C5  d8           yes: CY, A = the character
 	cp 0xE0                         ; 20C6  fee0         E0H-FFH: token?
-	jr nc, L2101                    ; 20C8  3037
+	jr nc, .token                   ; 20C8  3037
 	call KANACHK                    ; 20CA  cd6d1c       two-byte (kana/kanji) lead byte?
-	jr nc, L20D9                    ; 20CD  300a         NC: two-byte character
+	jr nc, .two_byte                ; 20CD  300a         NC: two-byte character
 	cp 0x1F                         ; 20CF  fe1f         1FH: binary line number?
-	jr z, L20E1                     ; 20D1  280e
+	jr z, .line_number              ; 20D1  280e
 	ld b, (hl)                      ; 20D3  46           one-byte character: B = char
 	inc hl                          ; 20D4  23
 	ld a, 0x01                      ; 20D5  3e01         A := 1
-L20D7:
+.ret_nc:
 	and a                           ; 20D7  a7
 	ret                             ; 20D8  c9
-L20D9:
+.two_byte:
 	ld b, (hl)                      ; 20D9  46           two-byte: B = first, C = second byte
 	inc hl                          ; 20DA  23
 	ld c, (hl)                      ; 20DB  4e
 	inc hl                          ; 20DC  23
 	ld a, 0x02                      ; 20DD  3e02         A := 2
-	jr L20D7                        ; 20DF  18f6
+	jr .ret_nc                      ; 20DF  18f6
 
 ; Line number (1FH hi lo x): print it as decimal digits at UU.
-L20E1:
+.line_number:
 	inc hl                          ; 20E1  23
 	ld d, (hl)                      ; 20E2  56
 	inc hl                          ; 20E3  23
@@ -7712,17 +7882,17 @@ L20E1:
 	ld b, 0x00                      ; 20F0  0600         BC := length
 	ld a, c                         ; 20F2  79
 	or a                            ; 20F3  b7
-	jr nz, L20FC                    ; 20F4  2006         zero digits?
+	jr nz, .number_done             ; 20F4  2006         zero digits?
 	inc bc                          ; 20F6  03           yes (cannot happen after STRCNV_I): "0"
 	ld a, 0x30                      ; 20F7  3e30
 	ld (UU), a                      ; 20F9  3218fa
-L20FC:
+.number_done:
 	pop hl                          ; 20FC  e1
 	ld a, 0x04                      ; 20FD  3e04         A := 4
-	jr L20D7                        ; 20FF  18d6
+	jr .ret_nc                      ; 20FF  18d6
 
 ; Token (E0H-FEH + second byte): keyword text to UU followed by a blank.
-L2101:
+.token:
 	ld d, (hl)                      ; 2101  56
 	inc hl                          ; 2102  23
 	ld e, (hl)                      ; 2103  5e
@@ -7730,12 +7900,12 @@ L2101:
 	push hl                         ; 2105  e5
 	ld hl, UU                       ; 2106  2118fa
 	call TOK2ASC                    ; 2109  cdb902       keyword -> UU, HL -> its end
-	jr nc, L2115                    ; 210C  3007         NC: token known
+	jr nc, .add_blank               ; 210C  3007         NC: token known
 	pop hl                          ; 210E  e1
 	ld b, 0x7E                      ; 210F  067e         unknown token: shown as one 7EH char?
 	ld a, 0x01                      ; 2111  3e01
-	jr L20D7                        ; 2113  18c2
-L2115:
+	jr .ret_nc                      ; 2113  18c2
+.add_blank:
 	ld a, 0x20                      ; 2115  3e20         blank after the keyword
 	ld (hl), a                      ; 2117  77
 	call TOKLEN                     ; 2118  cd6200       A := keyword length of token DE
@@ -7744,7 +7914,7 @@ L2115:
 	ld c, a                         ; 211E  4f
 	ld a, 0x03                      ; 211F  3e03         A := 3
 	pop hl                          ; 2121  e1
-	jr L20D7                        ; 2122  18b3
+	jr .ret_nc                      ; 2122  18b3
 
 
 
@@ -7813,24 +7983,24 @@ CHRCLASS:
 	cp 0x1E                         ; 2143  fe1e         1EH insert mark?
 	ret z                           ; 2145  c8
 	cp 0x81                         ; 2146  fe81         < 81H: ordinary character
-	jr nc, L214D                    ; 2148  3003
+	jr nc, .above_80                ; 2148  3003
 	cp 0x20                         ; 214A  fe20         < 20H: C = control character
 	ret                             ; 214C  c9
-L214D:
+.above_80:
 	cp 0xA0                         ; 214D  fea0         A0H-DFH: single-byte kana, no CY
-	jr c, L2155                     ; 214F  3804
+	jr c, .test_bmode               ; 214F  3804
 	cp 0xE0                         ; 2151  fee0         A0H-DFH: NC; E0H-FFH: CY
 	ccf                             ; 2153  3f
 	ret                             ; 2154  c9
-L2155:
+.test_bmode:
 	push af                         ; 2155  f5
 	ld a, (BMODE)                   ; 2156  3abcf1       BMODE.7 (kanji mode)?
 	rla                             ; 2159  17
-	jr nc, L215F                    ; 215A  3003         clear: 81H-9FH gives CY (flags of CP A0H)
+	jr nc, .return                  ; 215A  3003         clear: 81H-9FH gives CY (flags of CP A0H)
 	pop af                          ; 215C  f1
 	ccf                             ; 215D  3f           set: NC
 	ret                             ; 215E  c9
-L215F:
+.return:
 	pop af                          ; 215F  f1
 	ret                             ; 2160  c9
 
@@ -7856,29 +8026,30 @@ ASCBIN_I:
 
 
 ;------------------------------------------------------------------------------
-; 216BH - Convert decimal digits at (IX) to an integer: DE = value, IX -> end, A = stop char.
+; 216BH - Convert decimal digits at (IX) to an integer in DE
+; DE = value, IX -> end, A = stop char.
 ; CY on overflow (as ASCBIN_I).
 ;------------------------------------------------------------------------------
 ASCBINIX:
 	ld de, 0x0000                   ; 216B  110000       value := 0
-L216E:
+.next_char:
 	ld a, (ix + 0x00)               ; 216E  dd7e00
 	call ISDIGIT                    ; 2171  cdf021       digit?
-	jr z, L2180                     ; 2174  280a         no: test for blank / 1EH
+	jr z, .test_blank               ; 2174  280a         no: test for blank / 1EH
 	and 0x0F                        ; 2176  e60f
 	call MUL10ADD                   ; 2178  cd8e21       DE := DE * 10 + digit
 	ret c                           ; 217B  d8           overflow: CY
 	inc ix                          ; 217C  dd23
-	jr L216E                        ; 217E  18ee
-L2180:
+	jr .next_char                   ; 217E  18ee
+.test_blank:
 	cp 0x20                         ; 2180  fe20         blank?
-	jr z, L2188                     ; 2182  2804
+	jr z, .skip_char                ; 2182  2804
 	cp 0x1E                         ; 2184  fe1e         1EH insert mark?
-	jr nz, L218C                    ; 2186  2004
-L2188:
+	jr nz, .number_end              ; 2186  2004
+.skip_char:
 	inc ix                          ; 2188  dd23         skip it
-	jr L216E                        ; 218A  18e2
-L218C:
+	jr .next_char                   ; 218A  18e2
+.number_end:
 	and a                           ; 218C  a7           other: NC, end of number
 	ret                             ; 218D  c9
 
@@ -7893,22 +8064,22 @@ MUL10ADD:
 	push hl                         ; 218E  e5
 	ex de, hl                       ; 218F  eb
 	add hl, hl                      ; 2190  29           2n
-	jr c, L21A6                     ; 2191  3813
+	jr c, .return                   ; 2191  3813
 	push hl                         ; 2193  e5           DE := 2n
 	pop de                          ; 2194  d1
 	add hl, hl                      ; 2195  29           4n
-	jr c, L21A6                     ; 2196  380e
+	jr c, .return                   ; 2196  380e
 	add hl, hl                      ; 2198  29           8n
-	jr c, L21A6                     ; 2199  380b
+	jr c, .return                   ; 2199  380b
 	add hl, de                      ; 219B  19           10n
-	jr c, L21A6                     ; 219C  3808
+	jr c, .return                   ; 219C  3808
 	ld d, 0x00                      ; 219E  1600         + digit
 	ld e, a                         ; 21A0  5f
 	add hl, de                      ; 21A1  19
-	jr c, L21A6                     ; 21A2  3802
+	jr c, .return                   ; 21A2  3802
 	ex de, hl                       ; 21A4  eb           DE := 10n + A, NC
 	and a                           ; 21A5  a7
-L21A6:
+.return:
 	pop hl                          ; 21A6  e1
 	ret                             ; 21A7  c9
 
@@ -7928,40 +8099,40 @@ STRCNV_I:
 	ld de, 0x0000                   ; 21A9  110000
 	call CMPHLDE                    ; 21AC  cd4319       value = 0?
 	pop de                          ; 21AF  d1
-	jr z, L21DF                     ; 21B0  282d         yes: single "0"
+	jr z, .zero                     ; 21B0  282d         yes: single "0"
 	ld ix, PWR10D                   ; 21B2  dd21e621     table of powers of ten (PWR10D)
 	ld b, 0x05                      ; 21B6  0605         5 digits
 	ld c, 0x00                      ; 21B8  0e00         C = digits written so far
-L21BA:
+.next_power:
 	xor a                           ; 21BA  af
 	push de                         ; 21BB  d5
 	ld d, (ix + 0x01)               ; 21BC  dd5601
 	ld e, (ix + 0x00)               ; 21BF  dd5e00
-L21C2:
+.subtract:
 	sbc hl, de                      ; 21C2  ed52         count subtractions of the power
-	jr c, L21C9                     ; 21C4  3803
+	jr c, .undo_last                ; 21C4  3803
 	inc a                           ; 21C6  3c
-	jr L21C2                        ; 21C7  18f9
-L21C9:
+	jr .subtract                    ; 21C7  18f9
+.undo_last:
 	and a                           ; 21C9  a7           undo the last subtraction
 	add hl, de                      ; 21CA  19
 	pop de                          ; 21CB  d1
 	or a                            ; 21CC  b7
-	jr nz, L21D2                    ; 21CD  2003         digit <> 0: write it
+	jr nz, .write_digit             ; 21CD  2003         digit <> 0: write it
 	cp c                            ; 21CF  b9           leading zero: skip while C = 0
-	jr z, L21D7                     ; 21D0  2805
-L21D2:
+	jr z, .count_power              ; 21D0  2805
+.write_digit:
 	or 0x30                         ; 21D2  f630         ASCII digit
 	ld (de), a                      ; 21D4  12
 	inc de                          ; 21D5  13
 	inc c                           ; 21D6  0c           one more digit written
-L21D7:
+.count_power:
 	inc ix                          ; 21D7  dd23
 	inc ix                          ; 21D9  dd23
-	djnz L21BA                      ; 21DB  10dd         next power
+	djnz .next_power                ; 21DB  10dd         next power
 	ld b, c                         ; 21DD  41           B := length
 	ret                             ; 21DE  c9
-L21DF:
+.zero:
 	ld a, 0x30                      ; 21DF  3e30         value 0: "0"
 	ld (de), a                      ; 21E1  12
 	inc de                          ; 21E2  13
@@ -7987,12 +8158,24 @@ PWR10D:
 ;------------------------------------------------------------------------------
 ISDIGIT:
 	cp 0x30                         ; 21F0  fe30         below '0'?
-	jr c, L21F9                     ; 21F2  3805
+	jr c, CLASSNO                   ; 21F2  3805
 	cp 0x3A                         ; 21F4  fe3a         above '9'?
-L21F6:
-	jr nc, L21F9                    ; 21F6  3001
+
+
+
+;------------------------------------------------------------------------------
+; 21F6H - Common end of ISDIGIT, ISUPPER and ISLOWER: CY = in range (NZ), else Z
+;------------------------------------------------------------------------------
+CLASSRET:
+	jr nc, CLASSNO                  ; 21F6  3001
 	ret                             ; 21F8  c9
-L21F9:
+
+
+
+;------------------------------------------------------------------------------
+; 21F9H - Returns Z and NC: the character is not in the class
+;------------------------------------------------------------------------------
+CLASSNO:
 	cp a                            ; 21F9  bf           no: Z
 	ret                             ; 21FA  c9
 
@@ -8003,9 +8186,9 @@ L21F9:
 ;------------------------------------------------------------------------------
 ISUPPER:
 	cp 0x41                         ; 21FB  fe41         'A'-'Z' test
-	jr c, L21F9                     ; 21FD  38fa
+	jr c, CLASSNO                   ; 21FD  38fa
 	cp 0x5B                         ; 21FF  fe5b
-	jr L21F6                        ; 2201  18f3
+	jr CLASSRET                     ; 2201  18f3
 
 
 
@@ -8014,9 +8197,9 @@ ISUPPER:
 ;------------------------------------------------------------------------------
 ISLOWER:
 	cp 0x61                         ; 2203  fe61         'a'-'z' test
-	jr c, L21F9                     ; 2205  38f2
+	jr c, CLASSNO                   ; 2205  38f2
 	cp 0x7B                         ; 2207  fe7b
-	jr L21F6                        ; 2209  18eb
+	jr CLASSRET                     ; 2209  18eb
 
 
 
@@ -8061,23 +8244,23 @@ NEXTLINE:
 	add hl, bc                      ; 2220  09           HL -> next line
 	ld a, (hl)                      ; 2221  7e           FFH: end of program
 	inc a                           ; 2222  3c
-	jr z, L2230                     ; 2223  280b         yes: end
+	jr z, .end_of_program           ; 2223  280b         yes: end
 	dec a                           ; 2225  3d
 	inc hl                          ; 2226  23           second byte of the line number
 	or (hl)                         ; 2227  b6           0000H: next bank at 8000H
-	jr z, L2236                     ; 2228  280c         yes: look into the next bank
+	jr z, .next_bank                ; 2228  280c         yes: look into the next bank
 	dec hl                          ; 222A  2b
 	pop af                          ; 222B  f1           normal case
 	ld b, a                         ; 222C  47           B := bank, DE := next line
 	ex de, hl                       ; 222D  eb
-	jr L224B                        ; 222E  181b
-L2230:
+	jr .ret_nc                      ; 222E  181b
+.end_of_program:
 	pop af                          ; 2230  f1
 	ex de, hl                       ; 2231  eb
 	scf                             ; 2232  37           CY: end of program
 	ld b, a                         ; 2233  47
-	jr L224C                        ; 2234  1816
-L2236:
+	jr .restore_bank                ; 2234  1816
+.next_bank:
 	pop af                          ; 2236  f1
 	push af                         ; 2237  f5
 	ld de, 0x8000                   ; 2238  110080       next bank starts at 8000H
@@ -8086,15 +8269,15 @@ L2236:
 	call SELLBANK                   ; 223D  cd0e24
 	ld a, (de)                      ; 2240  1a           first byte there
 	inc a                           ; 2241  3c
-	jr z, L2230                     ; 2242  28ec         FFH: end of program
+	jr z, .end_of_program           ; 2242  28ec         FFH: end of program
 	inc b                           ; 2244  04           B := next bank, NC
 	pop af                          ; 2245  f1
 	call RESTBANK                   ; 2246  cd2425
 	and a                           ; 2249  a7
 	ret                             ; 224A  c9
-L224B:
+.ret_nc:
 	and a                           ; 224B  a7
-L224C:
+.restore_bank:
 	jp RESTBANK                     ; 224C  c32425       restore port 31H
 
 
@@ -8134,7 +8317,7 @@ LINSRH_I:
 	ld (0xFE1E), a                  ; 2278  321efe
 	ld (0xFE21), a                  ; 227B  3221fe
 	call PRGEMPTY                   ; 227E  cd4919       program empty?
-	jp z, L22FF                     ; 2281  caff22       yes: CY, as at the end of the program
+	jp z, .not_found                ; 2281  caff22       yes: CY, as at the end of the program
 	ld de, (CURTOP)                 ; 2284  ed5b9ef8     IX := CURTOP as logical address (hi | 80H)
 	ld a, e                         ; 2288  7b
 	or 0x80                         ; 2289  f680
@@ -8145,12 +8328,12 @@ LINSRH_I:
 	push de                         ; 2293  d5
 	call SELLBANK                   ; 2294  cd0e24       map the block
 	pop ix                          ; 2297  dde1
-L2299:
+.next_line:
 	ld a, (ix + 0x00)               ; 2299  dd7e00
 	cp 0xFF                         ; 229C  feff         FFH: end of program
-	jr z, L22FF                     ; 229E  285f
+	jr z, .not_found                ; 229E  285f
 	or (ix + 0x01)                  ; 22A0  ddb601       line number 0000H?
-	jr nz, L22B5                    ; 22A3  2010         no: normal line
+	jr nz, .check_line              ; 22A3  2010         no: normal line
 	ld a, (LBINTP)                  ; 22A5  3acef1       0000H: next logical bank
 	inc a                           ; 22A8  3c
 	ld (LBINTP), a                  ; 22A9  32cef1
@@ -8158,12 +8341,12 @@ L2299:
 	push de                         ; 22AF  d5
 	pop ix                          ; 22B0  dde1
 	call SELLBANK                   ; 22B2  cd0e24
-L22B5:
+.check_line:
 	push ix                         ; 22B5  dde5
 	pop hl                          ; 22B7  e1
 	ld a, (hl)                      ; 22B8  7e
 	inc a                           ; 22B9  3c           FFH at the new start: end of program
-	jr z, L22FF                     ; 22BA  2843
+	jr z, .not_found                ; 22BA  2843
 	ld a, h                         ; 22BC  7c           remember the address in SRCHADR
 	and 0x7F                        ; 22BD  e67f
 	ld (SRCHADR), a                 ; 22BF  32a6f8
@@ -8179,8 +8362,8 @@ L22B5:
 	ld (LBFOUND), a                 ; 22D7  32c3f1
 	pop de                          ; 22DA  d1           DE := target
 	call CMPHLDE                    ; 22DB  cd4319       line number - target
-	jr z, L22F2                     ; 22DE  2812         equal: found
-	jr nc, L22F2                    ; 22E0  3010         line > target: found (next higher)
+	jr z, .found                    ; 22DE  2812         equal: found
+	jr nc, .found                   ; 22E0  3010         line > target: found (next higher)
 	call PREVLINES                  ; 22E2  cd0d23       line < target: add it to the history
 	ld b, 0x00                      ; 22E5  0600
 	ld c, (ix + 0x02)               ; 22E7  dd4e02       length byte
@@ -8189,8 +8372,8 @@ L22B5:
 	inc c                           ; 22EC  0c
 	add ix, bc                      ; 22ED  dd09         IX -> next line
 	push de                         ; 22EF  d5           target back on the stack
-	jr L2299                        ; 22F0  18a7
-L22F2:
+	jr .next_line                   ; 22F0  18a7
+.found:
 	pop af                          ; 22F2  f1           found: restore LBINTP, port 31H, regs
 	ld (LBINTP), a                  ; 22F3  32cef1
 	call RESTBANK                   ; 22F6  cd2425
@@ -8199,7 +8382,7 @@ L22F2:
 	pop hl                          ; 22FC  e1
 	and a                           ; 22FD  a7           NC
 	ret                             ; 22FE  c9
-L22FF:
+.not_found:
 	pop de                          ; 22FF  d1           end of program: DE := target again
 	pop af                          ; 2300  f1
 	ld (LBINTP), a                  ; 2301  32cef1
@@ -8264,7 +8447,7 @@ ARRAYIND_I:
 	inc hl                          ; 232E  23           skip 2 bytes of the header
 	inc hl                          ; 232F  23
 	and a                           ; 2330  a7           A = 0?
-	jr z, L2367                     ; 2331  2834         yes: one-dimensional case
+	jr z, .one_dim                  ; 2331  2834         yes: one-dimensional case
 	call VARPEEK_I                  ; 2333  cdf12b       VARPEEK: dimension 1 bound
 	ld b, a                         ; 2336  47           B := bound 1
 	cp e                            ; 2337  bb           index E > bound 1?
@@ -8299,10 +8482,10 @@ ARRAYIND_I:
 	ex de, hl                       ; 2362  eb
 	pop hl                          ; 2363  e1
 	add hl, de                      ; 2364  19           + data start
-	jr L239C                        ; 2365  1835
+	jr ERR09.ret_nc                 ; 2365  1835
 
 ; One-dimensional array.
-L2367:
+.one_dim:
 	call PEEKFF                     ; 2367  cda123       bound1 + 1 (count), CY if FFH
 	ld b, a                         ; 236A  47           B := bound1 + 1
 	ex af, af'                      ; 236B  08
@@ -8312,11 +8495,11 @@ L2367:
 	push af                         ; 2371  f5
 	call MUL8                       ; 2372  cdaa23       HL := count2 * count1
 	pop af                          ; 2375  f1
-	jr c, L237C                     ; 2376  3804         second byte was FFH: no adjustment
+	jr c, .check_index              ; 2376  3804         second byte was FFH: no adjustment
 	ex af, af'                      ; 2378  08
-	jr c, L237C                     ; 2379  3801         first byte was FFH: no adjustment
+	jr c, .check_index              ; 2379  3801         first byte was FFH: no adjustment
 	dec hl                          ; 237B  2b           both used: limit - 1 = max index
-L237C:
+.check_index:
 	call CMPHLDE                    ; 237C  cd4319       limit < index?
 	pop hl                          ; 237F  e1
 	jr c, ERR09                     ; 2380  3816         yes: error 9
@@ -8333,14 +8516,14 @@ L237C:
 	pop de                          ; 2392  d1
 	jr c, ERR09                     ; 2393  3803         overflow: error 9
 	add hl, de                      ; 2395  19           + data start
-	jr L239C                        ; 2396  1804
+	jr ERR09.ret_nc                 ; 2396  1804
 ERR09:
 	ld a, 0x09                      ; 2398  3e09         error 9
-	jr L239E                        ; 239A  1802
-L239C:
+	jr .restore_regs                ; 239A  1802
+.ret_nc:
 	ex af, af'                      ; 239C  08           NC
 	and a                           ; 239D  a7
-L239E:
+.restore_regs:
 	pop bc                          ; 239E  c1           restore BC, DE (AF' is not restored)
 	pop de                          ; 239F  d1
 	ret                             ; 23A0  c9
@@ -8375,12 +8558,12 @@ MUL8:
 	ld e, b                         ; 23AF  58
 	ld d, 0x00                      ; 23B0  1600
 	ld b, 0x08                      ; 23B2  0608         8 bits
-L23B4:
+.next_bit:
 	add hl, hl                      ; 23B4  29
-	jr nc, L23B8                    ; 23B5  3001
+	jr nc, .bit_done                ; 23B5  3001
 	add hl, de                      ; 23B7  19
-L23B8:
-	djnz L23B4                      ; 23B8  10fa
+.bit_done:
+	djnz .next_bit                  ; 23B8  10fa
 	pop bc                          ; 23BA  c1
 	pop de                          ; 23BB  d1
 	ret                             ; 23BC  c9
@@ -8400,19 +8583,19 @@ L23B8:
 ;------------------------------------------------------------------------------
 EOSCHK_I:
 	bit 0, b                        ; 23BD  cb40         plain character?
-	jr nz, L23C9                    ; 23BF  2008
+	jr nz, .character               ; 23BF  2008
 	bit 1, b                        ; 23C1  cb48         token?
-	jr nz, L23CF                    ; 23C3  200a
+	jr nz, .token                   ; 23C3  200a
 	push bc                         ; 23C5  c5
 	inc b                           ; 23C6  04           other kinds: Z never (B = FFH has b0 set ***)
 	pop bc                          ; 23C7  c1
 	ret                             ; 23C8  c9
-L23C9:
+.character:
 	cp 0x3A                         ; 23C9  fe3a         ':'?
 	ret z                           ; 23CB  c8
 	cp 0x0D                         ; 23CC  fe0d         CR?
 	ret                             ; 23CE  c9
-L23CF:
+.token:
 	push hl                         ; 23CF  e5
 	ld hl, 0xF283                   ; 23D0  2183f2       ELSE token word
 	and a                           ; 23D3  a7
@@ -8435,10 +8618,10 @@ SERROR_I:
 	push hl                         ; 23D8  e5
 	ld (ERL), a                     ; 23D9  329bf8       ERL := error code
 	call DIRMODE                    ; 23DC  cd1425       direct mode?
-	jr nz, L23E6                    ; 23DF  2005         no: program running
+	jr nz, .running                 ; 23DF  2005         no: program running
 	ld (0xFE0A), hl                 ; 23E1  220afe       direct mode: only the error position
-	jr L240B                        ; 23E4  1825
-L23E6:
+	jr .ret_cy                      ; 23E4  1825
+.running:
 	ld a, h                         ; 23E6  7c           ERRADR := HL (hi & 7FH, lo)
 	and 0x7F                        ; 23E7  e67f
 	ld (ERRADR), a                  ; 23E9  32b2f8
@@ -8453,7 +8636,7 @@ L23E6:
 	ld a, (LBINTP)                  ; 2402  3acef1       F1C9H, FE0DH := LBINTP (bank of the error)
 	ld (0xF1C9), a                  ; 2405  32c9f1
 	ld (0xFE0D), a                  ; 2408  320dfe
-L240B:
+.ret_cy:
 	pop hl                          ; 240B  e1
 	scf                             ; 240C  37           CY always
 	ret                             ; 240D  c9
@@ -8508,6 +8691,12 @@ SCONT_I:
 	ld a, (INTFLG)                  ; 2421  3a8af8
 	or 0x80                         ; 2424  f680
 	ld (INTFLG), a                  ; 2426  328af8       INTFLG.7 := 1
+
+
+
+;------------------------------------------------------------------------------
+; 2429H - Saves the execution position for CONT, INTFLG.7 unchanged
+;------------------------------------------------------------------------------
 SAVEBRK:
 	push hl                         ; 2429  e5
 	ld hl, (PROCPTR)                ; 242A  2a00fe       HL := processing pointer
@@ -8562,26 +8751,26 @@ PRTBSTR0:
 ;------------------------------------------------------------------------------
 FINDCOLON:
 	ld hl, LISTBUF                  ; 2466  21b0fb       listing text buffer
-L2469:
+.next_element:
 	call LISTELEM                   ; 2469  cdc120       next element in printable form
-	jr c, L2489                     ; 246C  381b         control char / end: not found
+	jr c, .not_found                ; 246C  381b         control char / end: not found
 	cp 0x01                         ; 246E  fe01         one-byte character?
-	jr nz, L2469                    ; 2470  20f7
+	jr nz, .next_element            ; 2470  20f7
 	ld a, b                         ; 2472  78
 	cp 0x22                         ; 2473  fe22         a quote?
-	jr nz, L247D                    ; 2475  2006         no
+	jr nz, .test_colon              ; 2475  2006         no
 	dec hl                          ; 2477  2b           back to the opening quote
 	call SKIPQUOTE                  ; 2478  cd2c25       skip the string
-	jr L2469                        ; 247B  18ec
-L247D:
+	jr .next_element                ; 247B  18ec
+.test_colon:
 	cp 0x3A                         ; 247D  fe3a         ':'?
-	jr nz, L2469                    ; 247F  20e8
+	jr nz, .next_element            ; 247F  20e8
 	ld a, 0x01                      ; 2481  3e01         A := 1
 	dec hl                          ; 2483  2b           HL -> the ':'
 	ld (PROCPTR), hl                ; 2484  2200fe
 	scf                             ; 2487  37           CY: found
 	ret                             ; 2488  c9
-L2489:
+.not_found:
 	and a                           ; 2489  a7           NC: not found
 	ret                             ; 248A  c9
 
@@ -8620,56 +8809,56 @@ NEXTITEM:
 	push bc                         ; 2497  c5
 	push de                         ; 2498  d5
 	ld c, 0x00                      ; 2499  0e00         not inside quotes
-L249B:
+.next_element:
 	call GETCDI_I                   ; 249B  cd6d20       next element
 	bit 0, b                        ; 249E  cb40         plain char? *** B=FFH end passes here too
-	jr nz, L24A8                    ; 24A0  2006
+	jr nz, .character               ; 24A0  2006
 	bit 1, b                        ; 24A2  cb48         token?
-	jr nz, L24D0                    ; 24A4  202a
-	jr L249B                        ; 24A6  18f3
-L24A8:
+	jr nz, .token                   ; 24A4  202a
+	jr .next_element                ; 24A6  18f3
+.character:
 	cp 0x0D                         ; 24A8  fe0d         CR: end
-	jr z, L24DF                     ; 24AA  2833
+	jr z, .ret_0                    ; 24AA  2833
 	cp 0x22                         ; 24AC  fe22         quote?
-	jr nz, L24B6                    ; 24AE  2006
+	jr nz, .not_quote               ; 24AE  2006
 	ld a, c                         ; 24B0  79           toggle the in-quote flag
 	xor 0x01                        ; 24B1  ee01
 	ld c, a                         ; 24B3  4f
-	jr L249B                        ; 24B4  18e5
-L24B6:
+	jr .next_element                ; 24B4  18e5
+.not_quote:
 	ex af, af'                      ; 24B6  08           save the character in AF'
 	xor a                           ; 24B7  af           in quotes?
 	cp c                            ; 24B8  b9
-	jr z, L24C3                     ; 24B9  2808         no: look for ',' / ':'
+	jr z, .outside_quotes           ; 24B9  2808         no: look for ',' / ':'
 	ex af, af'                      ; 24BB  08
 	cp 0x3A                         ; 24BC  fe3a         in a string: ':' also skips a byte?
-	jr nz, L249B                    ; 24BE  20db
+	jr nz, .next_element            ; 24BE  20db
 	inc hl                          ; 24C0  23
-	jr L249B                        ; 24C1  18d8
-L24C3:
+	jr .next_element                ; 24C1  18d8
+.outside_quotes:
 	ex af, af'                      ; 24C3  08
 	cp 0x3A                         ; 24C4  fe3a         ':'?
-	jr z, L24DF                     ; 24C6  2817
+	jr z, .ret_0                    ; 24C6  2817
 	cp 0x2C                         ; 24C8  fe2c         ','?
-	jr nz, L249B                    ; 24CA  20cf
-L24CC:
+	jr nz, .next_element            ; 24CA  20cf
+.ret_1:
 	xor a                           ; 24CC  af           A := 1, NZ
 	inc a                           ; 24CD  3c
-	jr L24E0                        ; 24CE  1810
-L24D0:
+	jr .restore_regs                ; 24CE  1810
+.token:
 	push hl                         ; 24D0  e5           token: ELSE?
 	ld hl, 0xF283                   ; 24D1  2183f2
 	and a                           ; 24D4  a7
 	sbc hl, de                      ; 24D5  ed52
 	pop hl                          ; 24D7  e1
-	jr z, L24CC                     ; 24D8  28f2         yes: A = 1
+	jr z, .ret_1                    ; 24D8  28f2         yes: A = 1
 	dec hl                          ; 24DA  2b           other token: HL -> token start, CY
 	dec hl                          ; 24DB  2b
 	scf                             ; 24DC  37
-	jr L24E0                        ; 24DD  1801
-L24DF:
+	jr .restore_regs                ; 24DD  1801
+.ret_0:
 	xor a                           ; 24DF  af           A := 0
-L24E0:
+.restore_regs:
 	pop de                          ; 24E0  d1
 	pop bc                          ; 24E1  c1
 	ret                             ; 24E2  c9
@@ -8714,9 +8903,9 @@ RETA1C:
 EOCHK3_I:
 	ld a, (hl)                      ; 24EE  7e
 	cp 0x0D                         ; 24EF  fe0d         CR?
-	jr z, L2502                     ; 24F1  280f
+	jr z, .statement_end            ; 24F1  280f
 	cp 0x3A                         ; 24F3  fe3a         ':'?
-	jr z, L2502                     ; 24F5  280b
+	jr z, .statement_end            ; 24F5  280b
 	cp 0xF2                         ; 24F7  fef2         ELSE token (F2 83)?
 	jr nz, RETA1C                   ; 24F9  20ef
 	inc hl                          ; 24FB  23
@@ -8724,7 +8913,7 @@ EOCHK3_I:
 	cp 0x83                         ; 24FD  fe83         83H = ELSE?
 	dec hl                          ; 24FF  2b
 	jr nz, RETA1C                   ; 2500  20e8
-L2502:
+.statement_end:
 	ld (PROCPTR), hl                ; 2502  2200fe       end: PROCPTR := HL, Z
 	ret                             ; 2505  c9
 
@@ -8799,26 +8988,26 @@ SKIPQUOTE:
 	push de                         ; 252C  d5
 	inc hl                          ; 252D  23           past the opening quote
 	ld bc, 0x0001                   ; 252E  010100       BC := 1
-L2531:
+.next_element:
 	push bc                         ; 2531  c5
 	call LISTELEM                   ; 2532  cdc120       next element
-	jr c, L254A                     ; 2535  3813         end of text: CY
+	jr c, .text_ended               ; 2535  3813         end of text: CY
 	cp 0x02                         ; 2537  fe02         two-byte character?
-	jr nz, L2540                    ; 2539  2005
+	jr nz, .one_byte                ; 2539  2005
 	pop bc                          ; 253B  c1
 	inc bc                          ; 253C  03           counts 2
 	inc bc                          ; 253D  03
-	jr L2531                        ; 253E  18f1
-L2540:
+	jr .next_element                ; 253E  18f1
+.one_byte:
 	ld a, b                         ; 2540  78
 	pop bc                          ; 2541  c1
 	inc bc                          ; 2542  03
 	cp 0x22                         ; 2543  fe22         closing quote?
-	jr nz, L2531                    ; 2545  20ea
+	jr nz, .next_element            ; 2545  20ea
 	pop de                          ; 2547  d1           yes: NC
 	and a                           ; 2548  a7
 	ret                             ; 2549  c9
-L254A:
+.text_ended:
 	pop bc                          ; 254A  c1
 	pop de                          ; 254B  d1
 	scf                             ; 254C  37           CY: no closing quote
@@ -8859,7 +9048,7 @@ GOLINE3:
 	ld (PROCPTR), de                ; 2558  ed5300fe     PROCPTR := start of the line text
 	ld (LBINTP), a                  ; 255C  32cef1       LBINTP := bank of the line
 	bit 7, h                        ; 255F  cb7c         H.7 set: new block too?
-	jr z, L2571                     ; 2561  280e
+	jr z, .set_line                 ; 2561  280e
 	ld a, b                         ; 2563  78           CURTOP := BC (hi & 7FH, lo)
 	and 0x7F                        ; 2564  e67f
 	ld (CURTOP), a                  ; 2566  329ef8
@@ -8867,7 +9056,7 @@ GOLINE3:
 	ld (0xF89F), a                  ; 256A  329ff8
 	ex af, af'                      ; 256D  08           A' = new LBCUR
 	ld (LBCUR), a                   ; 256E  32c1f1
-L2571:
+.set_line:
 	ld hl, (SRCHLINE)               ; 2571  2aa8f8       CURLINE := SRCHLINE
 	ld (CURLINE), hl                ; 2574  229cf8
 	and a                           ; 2577  a7           NC
@@ -8928,9 +9117,9 @@ PUSHGOSUB:
 	ld a, (0xFE3B)                  ; 25B2  3a3bfe       HL := F1DBH + FE3BH
 	add a, l                        ; 25B5  85
 	ld l, a                         ; 25B6  6f
-	jr nc, L25BA                    ; 25B7  3001
+	jr nc, .store_banks             ; 25B7  3001
 	inc h                           ; 25B9  24
-L25BA:
+.store_banks:
 	ld a, (LBCUR)                   ; 25BA  3ac1f1       A := LBCUR
 	push hl                         ; 25BD  e5
 	push af                         ; 25BE  f5
@@ -8970,22 +9159,22 @@ L25BA:
 ;------------------------------------------------------------------------------
 ITEMLEN:
 	ld b, 0x00                      ; 25E0  0600         count := 0
-L25E2:
+.next_element:
 	push bc                         ; 25E2  c5           keep the count
 	call GETCDI_I                   ; 25E3  cd6d20       classify the element
 	bit 0, b                        ; 25E6  cb40
 	pop bc                          ; 25E8  c1
-	jr c, L2606                     ; 25E9  381b         end of program: skip a byte and count
-	jr nz, L25FA                    ; 25EB  200d         plain character: test it
+	jr c, .skip_byte                ; 25E9  381b         end of program: skip a byte and count
+	jr nz, .character               ; 25EB  200d         plain character: test it
 	inc b                           ; 25ED  04           token (also kana/1EH/line no.): counts 2
 	push hl                         ; 25EE  e5
 	ld hl, 0xF283                   ; 25EF  2183f2       ELSE token?
 	sbc hl, de                      ; 25F2  ed52
 	pop hl                          ; 25F4  e1
-	jr nz, L2607                    ; 25F5  2010         no: HL already past it
+	jr nz, .count_byte              ; 25F5  2010         no: HL already past it
 	inc hl                          ; 25F7  23           ELSE: HL not advanced, step over byte 1
-	jr L2606                        ; 25F8  180c
-L25FA:
+	jr .skip_byte                   ; 25F8  180c
+.character:
 	cp 0x0D                         ; 25FA  fe0d         CR: end
 	ret z                           ; 25FC  c8
 	cp 0x22                         ; 25FD  fe22         '"': end
@@ -8993,12 +9182,12 @@ L25FA:
 	and a                           ; 2600  a7           00H: end
 	ret z                           ; 2601  c8
 	cp 0x3A                         ; 2602  fe3a         ':'?
-	jr nz, L2607                    ; 2604  2001
-L2606:
+	jr nz, .count_byte              ; 2604  2001
+.skip_byte:
 	inc hl                          ; 2606  23           step over ':', FFH or 2nd ELSE byte
-L2607:
+.count_byte:
 	inc b                           ; 2607  04
-	jr L25E2                        ; 2608  18d8
+	jr .next_element                ; 2608  18d8
 
 
 
@@ -9013,9 +9202,9 @@ L2607:
 COPYITEM:
 	ld a, (hl)                      ; 260A  7e
 	cp 0x22                         ; 260B  fe22         opening quote?
-	jr nz, L2610                    ; 260D  2001
+	jr nz, .copy                    ; 260D  2001
 	inc hl                          ; 260F  23           skip it
-L2610:
+.copy:
 	push bc                         ; 2610  c5
 	ld b, 0x00                      ; 2611  0600
 	push hl                         ; 2613  e5
@@ -9025,17 +9214,17 @@ L2610:
 	pop hl                          ; 2619  e1
 	ld a, b                         ; 261A  78           empty item?
 	and a                           ; 261B  a7
-	jr z, L2623                     ; 261C  2805
+	jr z, .closing_quote            ; 261C  2805
 	ld c, a                         ; 261E  4f
 	ld b, 0x00                      ; 261F  0600
 	ldir                            ; 2621  edb0         copy it
-L2623:
+.closing_quote:
 	ld b, a                         ; 2623  47
 	ld a, (hl)                      ; 2624  7e           closing quote?
 	cp 0x22                         ; 2625  fe22
-	jr nz, L262A                    ; 2627  2001
+	jr nz, .ret_length              ; 2627  2001
 	inc hl                          ; 2629  23
-L262A:
+.ret_length:
 	ld a, b                         ; 262A  78           A := length
 	pop bc                          ; 262B  c1
 	ret                             ; 262C  c9
@@ -9070,19 +9259,19 @@ BLOCKCONT:
 	call SELLBANK                   ; 2640  cd0e24       map the bank
 	ld a, (de)                      ; 2643  1a           word at DE = 0000H?
 	or a                            ; 2644  b7
-	jr nz, L2654                    ; 2645  200d         no: unchanged
+	jr nz, .no_continuation         ; 2645  200d         no: unchanged
 	inc de                          ; 2647  13
 	ld a, (de)                      ; 2648  1a
 	dec de                          ; 2649  1b
 	or a                            ; 264A  b7
-	jr nz, L2654                    ; 264B  2007
+	jr nz, .no_continuation         ; 264B  2007
 	ld de, 0x8000                   ; 264D  110080       continuation: next bank at 8000H
 	pop af                          ; 2650  f1
 	inc a                           ; 2651  3c           bank + 1
-	jr L2655                        ; 2652  1801
-L2654:
+	jr .restore_bank                ; 2652  1801
+.no_continuation:
 	pop af                          ; 2654  f1
-L2655:
+.restore_bank:
 	call RESTBANK                   ; 2655  cd2425
 	ret                             ; 2658  c9
 
@@ -9096,7 +9285,7 @@ L2655:
 RESTBRK:
 	ld a, (0xF1C8)                  ; 2659  3ac8f1
 	and 0x3F                        ; 265C  e63f         bank only
-	jr L2663                        ; 265E  1803
+	jr RESTBRK2.restore_position    ; 265E  1803
 
 
 
@@ -9105,7 +9294,7 @@ RESTBRK:
 ;------------------------------------------------------------------------------
 RESTBRK2:
 	ld a, (0xF1C8)                  ; 2660  3ac8f1
-L2663:
+.restore_position:
 	ld (LBCUR), a                   ; 2663  32c1f1       LBCUR := bank
 	ld hl, (BRKADR)                 ; 2666  2aacf8       saved address (hi, lo)
 	ld a, l                         ; 2669  7d
@@ -9147,29 +9336,29 @@ NUMFIT:
 	ld b, a                         ; 268C  47
 	ld a, c                         ; 268D  79
 	cp b                            ; 268E  b8           length < limit?
-	jr c, L26E9                     ; 268F  3858         yes: fits
+	jr c, NUMFIT_OK                 ; 268F  3858         yes: fits
 	ld a, (USINGFF)                 ; 2691  3a95f8       USING active (F895H)?
 	and a                           ; 2694  a7
-	jr z, L26BF                     ; 2695  2828         no: plain E-notation cut
+	jr z, .plain_cut                ; 2695  2828         no: plain E-notation cut
 	ld b, 0x00                      ; 2697  0600
 	inc hl                          ; 2699  23           DE := text + 1
 	ld d, h                         ; 269A  54
 	ld e, l                         ; 269B  5d
 	ld a, (hl)                      ; 269C  7e
 	and a                           ; 269D  a7
-	jr z, L26E9                     ; 269E  2849         empty: fits
+	jr z, NUMFIT_OK                 ; 269E  2849         empty: fits
 	ld a, 0x20                      ; 26A0  3e20         count the blanks
-L26A2:
+.count_blanks:
 	cp (hl)                         ; 26A2  be
-	jr nz, L26A9                    ; 26A3  2004
+	jr nz, .blanks_counted          ; 26A3  2004
 	inc hl                          ; 26A5  23
 	inc b                           ; 26A6  04
-	jr L26A2                        ; 26A7  18f9
-L26A9:
+	jr .count_blanks                ; 26A7  18f9
+.blanks_counted:
 	ld a, b                         ; 26A9  78
 	and a                           ; 26AA  a7
 	dec hl                          ; 26AB  2b
-	jr z, L26BF                     ; 26AC  2811         none: plain E-notation cut
+	jr z, .plain_cut                ; 26AC  2811         none: plain E-notation cut
 	inc hl                          ; 26AE  23           HL -> first non-blank
 	ld a, c                         ; 26AF  79           length - blanks
 	sub b                           ; 26B0  90
@@ -9181,10 +9370,10 @@ L26A9:
 	pop af                          ; 26B9  f1
 	cp b                            ; 26BA  b8           remainder < limit?
 	jr nc, ERR24                    ; 26BB  302f         no: error 36
-	jr L26D7                        ; 26BD  1818         yes: copy B bytes from the first non-blank
+	jr .copy_tail                   ; 26BD  1818         yes: copy B bytes from the first non-blank
 
 ; Plain cut to the half line width: the exponent ("E+99") moves to the cut position.
-L26BF:
+.plain_cut:
 	ld a, (LWIDTHW)                 ; 26BF  3a18fe       half width - 4
 	srl a                           ; 26C2  cb3f
 	sub 0x04                        ; 26C4  d604
@@ -9193,33 +9382,39 @@ L26BF:
 	add hl, de                      ; 26C9  19           HL -> there
 	push hl                         ; 26CA  e5
 	ld b, 0x01                      ; 26CB  0601         B counts the bytes to copy
-L26CD:
+.find_exponent:
 	ld a, (hl)                      ; 26CD  7e           scan for 'E' (*** no end test)
 	inc b                           ; 26CE  04           B = 2 + characters before the 'E'
 	cp 0x45                         ; 26CF  fe45         'E'?
-	jr z, L26D6                     ; 26D1  2803
+	jr z, .move_exponent            ; 26D1  2803
 	inc hl                          ; 26D3  23
-	jr L26CD                        ; 26D4  18f7
-L26D6:
+	jr .find_exponent               ; 26D4  18f7
+.move_exponent:
 	pop de                          ; 26D6  d1           DE := cut position
-L26D7:
+.copy_tail:
 	ld c, b                         ; 26D7  48           copy B bytes HL -> DE
 	ld b, 0x00                      ; 26D8  0600
 	ldir                            ; 26DA  edb0         copy
 	ld c, a                         ; 26DC  4f           C := new length (USING: length - blanks)
 	ld a, (USINGFF)                 ; 26DD  3a95f8       USING active?
 	and a                           ; 26E0  a7
-	jr nz, L26E9                    ; 26E1  2006         yes: keep it
+	jr nz, NUMFIT_OK                ; 26E1  2006         yes: keep it
 	ld a, (LWIDTHW)                 ; 26E3  3a18fe       no: length := half line width
 	srl a                           ; 26E6  cb3f
 	ld c, a                         ; 26E8  4f
-L26E9:
+
+
+
+;------------------------------------------------------------------------------
+; 26E9H - Returns from NUMFIT with NC: the number fits
+;------------------------------------------------------------------------------
+NUMFIT_OK:
 	and a                           ; 26E9  a7           NC
-	jr L26EF                        ; 26EA  1803
+	jr ERR24.restore_regs           ; 26EA  1803
 ERR24:
 	scf                             ; 26EC  37           CY
 	ld a, 0x24                      ; 26ED  3e24         error 36
-L26EF:
+.restore_regs:
 	pop de                          ; 26EF  d1
 	pop hl                          ; 26F0  e1
 	ret                             ; 26F1  c9
@@ -9233,13 +9428,13 @@ STRLEN0:
 	push hl                         ; 26F2  e5
 	xor a                           ; 26F3  af
 	ld c, a                         ; 26F4  4f
-L26F5:
+.next_char:
 	cp (hl)                         ; 26F5  be           end?
-	jr z, L26FC                     ; 26F6  2804
+	jr z, .end_of_string            ; 26F6  2804
 	inc hl                          ; 26F8  23
 	inc c                           ; 26F9  0c
-	jr L26F5                        ; 26FA  18f9
-L26FC:
+	jr .next_char                   ; 26FA  18f9
+.end_of_string:
 	pop hl                          ; 26FC  e1
 	ret                             ; 26FD  c9
 
@@ -9254,11 +9449,11 @@ RJUSTCOL:
 	ld d, 0x00                      ; 26FF  1600         strings: column 0
 	ld a, (0xFA04)                  ; 2701  3a04fa       type byte of XX
 	cp 0xB3                         ; 2704  feb3         string?
-	jr nc, L270D                    ; 2706  3005
+	jr nc, .ret                     ; 2706  3005
 	ld a, (LWIDTHW)                 ; 2708  3a18fe       number: line width - length
 	sub c                           ; 270B  91
 	ld d, a                         ; 270C  57
-L270D:
+.ret:
 	pop bc                          ; 270D  c1
 	ret                             ; 270E  c9
 
@@ -9277,15 +9472,15 @@ PRTXX:
 	push bc                         ; 2711  c5
 	ld a, (0xFA04)                  ; 2712  3a04fa       XX type byte
 	cp 0xB3                         ; 2715  feb3         string?
-	jr nc, L2729                    ; 2717  3010         yes
+	jr nc, .string                  ; 2717  3010         yes
 	ld hl, XX                       ; 2719  2100fa
 	ld de, YY                       ; 271C  1110fa
 	push de                         ; 271F  d5
 	call GETRESULT_I                ; 2720  cd451b       number text -> YY
 	pop hl                          ; 2723  e1
 	call STRLEN0                    ; 2724  cdf226       length := C
-	jr L2735                        ; 2727  180c
-L2729:
+	jr .copy_text                   ; 2727  180c
+.string:
 	ld a, (0xFA07)                  ; 2729  3a07fa       string: length
 	ld c, a                         ; 272C  4f
 	ld hl, (0xFA05)                 ; 272D  2a05fa       address (stored swapped)
@@ -9293,45 +9488,55 @@ L2729:
 	or 0x80                         ; 2731  f680         hi | 80H
 	ld l, h                         ; 2733  6c
 	ld h, a                         ; 2734  67
-L2735:
+.copy_text:
 	call TOFB60                     ; 2735  cd612a       copy to FB60H, 0-terminated
+
+
+
+;------------------------------------------------------------------------------
+; 2738H - Prints the text at FB60H, the common print loop of PRTXX
+;------------------------------------------------------------------------------
 PRTBUF:
 	call DIRMODE                    ; 2738  cd1425       direct mode?
-	jr z, L2744                     ; 273B  2807         yes: position cursor
+	jr z, .set_cursor               ; 273B  2807         yes: position cursor
 	ld a, (INTFLG)                  ; 273D  3a8af8
 	and 0x20                        ; 2740  e620         in INPUT: leave the cursor alone
-	jr nz, L274F                    ; 2742  200b
-L2744:
+	jr nz, .print                   ; 2742  200b
+.set_cursor:
 	push de                         ; 2744  d5
 	call CRSRPOS                    ; 2745  cd1801       cursor -> D/E
 	call RJUSTCOL                   ; 2748  cdfe26       D := right-align column
 	call CRSRSET                    ; 274B  cd1501       cursor there
 	pop de                          ; 274E  d1
-L274F:
+.print:
 	call PRTBSTR0                   ; 274F  cd6224       print FB60H text, A = 0
 	push af                         ; 2752  f5
 	ld a, (BMODE)                   ; 2753  3abcf1       BMODE.6 set (PC-1500 mode?)
 	and 0x40                        ; 2756  e640
-	jr z, L275D                     ; 2758  2803         clear: skip the LCD image copy
+	jr z, .test_rest                ; 2758  2803         clear: skip the LCD image copy
 	call CPY150LCD                  ; 275A  cd5701       copy to the PC-1500 LCD image
-L275D:
+.test_rest:
 	pop af                          ; 275D  f1
-	jp nc, L2775                    ; 275E  d27527       NC: all printed
+	jp nc, PRTBUF_OVERFLOW.restore_regs ; 275E  d27527       NC: all printed
 	ld a, (de)                      ; 2761  1a           CY: rest of text left, DE -> it
 	and a                           ; 2762  a7           end of text?
-	jp z, L276B                     ; 2763  ca6b27       yes: mark the overflow
+	jp z, PRTBUF_OVERFLOW           ; 2763  ca6b27       yes: mark the overflow
 
-; Editor line overflow: new line, print the rest.
+; Editor line overflow: new line, print the rest
 	call NEWLINE                    ; 2766  cdf51e       line feed
 	jr PRTBUF                       ; 2769  18cd
 
-; Text ended while the editor line overflowed: mark it.
-L276B:
+
+
+;------------------------------------------------------------------------------
+; 276BH - Text ended while the editor line overflowed: mark it
+;------------------------------------------------------------------------------
+PRTBUF_OVERFLOW:
 	ld hl, 0xFE67                   ; 276B  2167fe       editor: line overflow in MODE 1
 	set 4, (hl)                     ; 276E  cbe6         FE67H.4 := 1
 	ld hl, 0xFE46                   ; 2770  2146fe
 	res 1, (hl)                     ; 2773  cb8e         FE46H.1 := 0
-L2775:
+.restore_regs:
 	pop bc                          ; 2775  c1
 	pop de                          ; 2776  d1
 	pop hl                          ; 2777  e1
@@ -9367,16 +9572,16 @@ PRTWAIT2:
 	ld a, (0xF871)                  ; 278E  3a71f8
 	and 0x7F                        ; 2791  e67f         WAIT type
 	cp 0x02                         ; 2793  fe02         timed wait?
-	jr nz, L27A2                    ; 2795  200b
+	jr nz, .wait_key                ; 2795  200b
 	ld bc, (0xF872)                 ; 2797  ed4b72f8     time
 	ld a, c                         ; 279B  79
 	ld c, b                         ; 279C  48
 	ld b, a                         ; 279D  47
 	call SWAIT                      ; 279E  cdba01       wait that time
 	ret                             ; 27A1  c9
-L27A2:
+.wait_key:
 	call KEYGET                     ; 27A2  cd6601       wait for a key
-	jr c, L27A2                     ; 27A5  38fb
+	jr c, .wait_key                 ; 27A5  38fb
 	nop                             ; 27A7  00           patched out (5 NOPs)
 	nop                             ; 27A8  00
 	nop                             ; 27A9  00
@@ -9389,7 +9594,7 @@ L27A2:
 	cp 0x0E                         ; 27B2  fe0e         0EH?
 	scf                             ; 27B4  37           CY
 	ret z                           ; 27B5  c8
-	jr L27A2                        ; 27B6  18ea
+	jr .wait_key                    ; 27B6  18ea
 
 
 
@@ -9408,24 +9613,24 @@ ZONECOL:
 	ld b, (hl)                      ; 27BD  46           B := line width
 	ld a, (0xFA04)                  ; 27BE  3a04fa       type byte of XX
 	cp 0xB3                         ; 27C1  feb3         string?
-	jr nc, L27F6                    ; 27C3  3031
+	jr nc, .string                  ; 27C3  3031
 	ld a, (0xFE46)                  ; 27C5  3a46fe       FE46H
 	bit 1, a                        ; 27C8  cb4f         ';' separator?
-	jr z, L27D3                     ; 27CA  2807
+	jr z, .number                   ; 27CA  2807
 	and 0xFD                        ; 27CC  e6fd         yes: clear it, then as a string
 	ld (0xFE46), a                  ; 27CE  3246fe
-	jr L27F6                        ; 27D1  1823
-L27D3:
+	jr .string                      ; 27D1  1823
+.number:
 	rra                             ; 27D3  1f           comma zone flag b0 -> CY
-	jr nc, L27EB                    ; 27D4  3015         not set: align at the line end
+	jr nc, .line_end                ; 27D4  3015         not set: align at the line end
 	ld a, d                         ; 27D6  7a
 	and a                           ; 27D7  a7           at column 0?
-	jr z, L27DF                     ; 27D8  2805
+	jr z, .half_width               ; 27D8  2805
 	ld a, b                         ; 27DA  78
 	rra                             ; 27DB  1f
 	cp d                            ; 27DC  ba           column > half width?
-	jr nc, L27EE                    ; 27DD  300f         no: align at the line end, NC
-L27DF:
+	jr nc, .no_wrap                 ; 27DD  300f         no: align at the line end, NC
+.half_width:
 	ld a, (0xFE46)                  ; 27DF  3a46fe       clear comma flag
 	and 0xFE                        ; 27E2  e6fe
 	ld (0xFE46), a                  ; 27E4  3246fe       end at the half width
@@ -9433,55 +9638,55 @@ L27DF:
 	ld a, b                         ; 27E8  78
 	rra                             ; 27E9  1f
 	ld b, a                         ; 27EA  47
-L27EB:
+.line_end:
 	scf                             ; 27EB  37           CY
-	jr L27EF                        ; 27EC  1801
-L27EE:
+	jr .align_right                 ; 27EC  1801
+.no_wrap:
 	and a                           ; 27EE  a7
-L27EF:
+.align_right:
 	push af                         ; 27EF  f5           D := end column - length
 	ld a, b                         ; 27F0  78
 	sub c                           ; 27F1  91
 	ld d, a                         ; 27F2  57
 	pop af                          ; 27F3  f1
-	jr L2824                        ; 27F4  182e
-L27F6:
+	jr .restore_regs                ; 27F4  182e
+.string:
 	ld a, b                         ; 27F6  78           string: B := 0, H := half width
 	ld b, 0x00                      ; 27F7  0600
 	srl a                           ; 27F9  cb3f
 	ld h, a                         ; 27FB  67
 	ld a, (0xFE46)                  ; 27FC  3a46fe
 	bit 2, a                        ; 27FF  cb57         FE46H.2 set (line start?)
-	jr nz, L281C                    ; 2801  2019
+	jr nz, .stay                    ; 2801  2019
 	rra                             ; 2803  1f
-	jr nc, L2811                    ; 2804  300b         comma zone not pending
+	jr nc, .column_0                ; 2804  300b         comma zone not pending
 	ld b, h                         ; 2806  44           B := half width
 	ld a, d                         ; 2807  7a
 	and a                           ; 2808  a7           at column 0?
-	jr z, L2811                     ; 2809  2806
+	jr z, .column_0                 ; 2809  2806
 	ld a, h                         ; 280B  7c
 	cp d                            ; 280C  ba           at half width: stay
-	jr z, L281C                     ; 280D  280d
-	jr nc, L281B                    ; 280F  300a         before half width: move there (D := B)
-L2811:
+	jr z, .stay                     ; 280D  280d
+	jr nc, .to_half_width           ; 280F  300a         before half width: move there (D := B)
+.column_0:
 	ld hl, 0xFE46                   ; 2811  2146fe       clear the comma flag
 	res 0, (hl)                     ; 2814  cb86
 	ld d, 0x00                      ; 2816  1600         column 0
 	scf                             ; 2818  37           CY: wrap
-	jr L281D                        ; 2819  1802
-L281B:
+	jr .test_empty                  ; 2819  1802
+.to_half_width:
 	ld d, b                         ; 281B  50
-L281C:
+.stay:
 	and a                           ; 281C  a7
-L281D:
+.test_empty:
 	push af                         ; 281D  f5
 	ld a, c                         ; 281E  79
 	and a                           ; 281F  a7           empty string?
-	jr nz, L2823                    ; 2820  2001
+	jr nz, .restore_flags           ; 2820  2001
 	inc d                           ; 2822  14           yes: D + 1
-L2823:
+.restore_flags:
 	pop af                          ; 2823  f1
-L2824:
+.restore_regs:
 	pop bc                          ; 2824  c1
 	pop hl                          ; 2825  e1
 	ret                             ; 2826  c9
@@ -9507,16 +9712,16 @@ GETPCSR:
 SETPCSR:
 	ld a, d                         ; 2830  7a
 	inc a                           ; 2831  3c           D = FFH?
-	jr z, L2838                     ; 2832  2804
+	jr z, .set_row                  ; 2832  2804
 	dec a                           ; 2834  3d
 	ld (0xF875), a                  ; 2835  3275f8       F875H := column
-L2838:
+.set_row:
 	ld a, e                         ; 2838  7b
 	inc a                           ; 2839  3c           E = FFH?
-	jr z, L2840                     ; 283A  2804
+	jr z, .move_cursor              ; 283A  2804
 	dec a                           ; 283C  3d
 	ld (0xFE5A), a                  ; 283D  325afe       FE5AH := row
-L2840:
+.move_cursor:
 	call CRSRSET                    ; 2840  cd1501       cursor := D/E (CRSRSET)
 	ret                             ; 2843  c9
 
@@ -9567,11 +9772,11 @@ GETJUMPTGT:
 	call EOCHK2_I                   ; 2861  cdc019       target present?
 	jp z, ERR01                     ; 2864  ca3d29       no: error 1
 	cp 0x1F                         ; 2867  fe1f         binary line number 1FH?
-	jr z, L286D                     ; 2869  2802         yes
-	jr L287F                        ; 286B  1812
+	jr z, .line_number              ; 2869  2802         yes
+	jr .expression                  ; 286B  1812
 
 ; Binary line number (1FH, hi, lo, one more byte): DE = number, PROCPTR -> after it
-L286D:
+.line_number:
 	inc hl                          ; 286D  23
 	ld d, (hl)                      ; 286E  56
 	inc hl                          ; 286F  23
@@ -9582,20 +9787,20 @@ L286D:
 	ld hl, 0x0000                   ; 2876  210000       Z when the number is 0
 	and a                           ; 2879  a7
 	sbc hl, de                      ; 287A  ed52
-	jp L2893                        ; 287C  c39328
+	jp .number                      ; 287C  c39328
 
 ; Expression: evaluate it; a number is the line number, a string is a label
-L287F:
+.expression:
 	call EXPRESS_I                  ; 287F  cd5f2f
-	jp c, L2953                     ; 2882  da5329       error in the expression
+	jp c, JTGTERR                   ; 2882  da5329       error in the expression
 	ld (PROCPTR), hl                ; 2885  2200fe       PROCPTR := end of the expression
 	cp 0xB3                         ; 2888  feb3         a string: label
-	jp nc, L28E5                    ; 288A  d2e528
+	jp nc, .label                   ; 288A  d2e528
 	call BCDBIN_I                   ; 288D  cd8518       number -> DE
 	jp c, ERR13B                    ; 2890  da4929       out of range: error 19
 
 ; Number in DE: 0 gives Z, FF00H and above is error 19; else search the line
-L2893:
+.number:
 	jp z, JTGT0                     ; 2893  ca3729       number 0: Z result
 	and a                           ; 2896  a7
 	ld a, d                         ; 2897  7a
@@ -9604,7 +9809,7 @@ L2893:
 	ld b, d                         ; 289C  42           BC := line number sought
 	ld c, e                         ; 289D  4b
 	call DIRMODE                    ; 289E  cd1425       direct mode?
-	jr nz, L28C0                    ; 28A1  201d         no: running
+	jr nz, .running                 ; 28A1  201d         no: running
 	ld de, (CURTOP)                 ; 28A3  ed5b9ef8     direct: DE := CURTOP (swapped, b15 set)
 	ld a, e                         ; 28A7  7b
 	or 0x80                         ; 28A8  f680
@@ -9618,11 +9823,11 @@ L2893:
 	pop bc                          ; 28B7  c1
 	call LINSRH2                    ; 28B8  cdc502       find line BC from DE
 	call RESTBANK                   ; 28BB  cd2425       restore port 31H
-	jr L28C7                        ; 28BE  1807
-L28C0:
+	jr .check_found                 ; 28BE  1807
+.running:
 	ld de, (PROCPTR)                ; 28C0  ed5b00fe     running: search relative to the current line
 	call LINSRHREL                  ; 28C4  cdc802       find line BC relative to DE
-L28C7:
+.check_found:
 	jp c, ERR0B                     ; 28C7  da4129       not found (past the end): error 11
 	ld de, (SRCHADR)                ; 28CA  ed5ba6f8     DE := address of the line found
 	ld a, e                         ; 28CE  7b
@@ -9636,12 +9841,12 @@ L28C7:
 	ld a, (LBFOUND)                 ; 28D9  3ac3f1       A := its logical bank
 	and a                           ; 28DC  a7
 	sbc hl, bc                      ; 28DD  ed42         the line sought?
-	jr z, L2932                     ; 28DF  2851         yes: A = bank
+	jr z, .ret_nz                   ; 28DF  2851         yes: A = bank
 	or 0x80                         ; 28E1  f680         no: next higher line, b7 of A set
-	jr L2932                        ; 28E3  184d
+	jr .ret_nz                      ; 28E3  184d
 
 ; Label: the string in XX; H' b7 := 1; HL := string address, BC := length
-L28E5:
+.label:
 	exx                             ; 28E5  d9
 	set 7, h                        ; 28E6  cbfc         H' b7 := 1: label
 	exx                             ; 28E8  d9
@@ -9661,7 +9866,7 @@ L28E5:
 	jp c, ERR70                     ; 28FF  da5129       longer than 79: error 112
 	ex af, af'                      ; 2902  08           caller's A again
 	and a                           ; 2903  a7
-	jr z, L2913                     ; 2904  280d         0: TITLE slot only
+	jr z, .title_slot               ; 2904  280d         0: TITLE slot only
 	push hl                         ; 2906  e5
 	call LABSCH                     ; 2907  cdce02       search all slots
 	pop hl                          ; 290A  e1           L = slot (LABSCH patched the pushed HL)
@@ -9670,13 +9875,13 @@ L28E5:
 	exx                             ; 290E  d9           L' := slot of the label
 	ld l, a                         ; 290F  6f
 	exx                             ; 2910  d9
-	jr L2918                        ; 2911  1805
-L2913:
+	jr .label_found                 ; 2911  1805
+.title_slot:
 	call LBSCH2                     ; 2913  cdd102       search the TITLE slot only
 	jr c, ERR0B                     ; 2916  3829         not found: error 11
 
 ; Label found: DE = line address, BC = block start, A = bank, A' = LBSRCH
-L2918:
+.label_found:
 	ld de, (SRCHADR)                ; 2918  ed5ba6f8     DE := SRCHADR (b15 set)
 	ld a, e                         ; 291C  7b
 	or 0x80                         ; 291D  f680
@@ -9691,44 +9896,75 @@ L2918:
 	ex af, af'                      ; 292D  08
 	ld a, (LBSRCH)                  ; 292E  3ac2f1       A' := LBSRCH
 	ex af, af'                      ; 2931  08
-L2932:
+.ret_nz:
 	and a                           ; 2932  a7           D b7 is set here: NZ result
 	bit 7, d                        ; 2933  cb7a
-	jr L2938                        ; 2935  1801
+	jr JTGT0.no_error               ; 2935  1801
 JTGT0:
 	xor a                           ; 2937  af           number 0: Z result
-L2938:
+.no_error:
 	exx                             ; 2938  d9
 	res 0, h                        ; 2939  cb84         H' b0 := 0
-	jr L2957                        ; 293B  181a         HL := H'L'
+	jr JTGTRET                      ; 293B  181a         HL := H'L'
 
 
 
 ;------------------------------------------------------------------------------
-; 293DH - Error exits of GETJUMPTGT: A = error number, HL = error position, SERROR_I records
+; 293DH - Error exit of GETJUMPTGT: error 1, nothing given
+; Error exits of GETJUMPTGT: A = error number, HL = error position, SERROR_I records
 ; it (CY).  ERR0B and ERR13B point at PROCPTR-1; ERR01 and ERR70 keep HL.
 ;------------------------------------------------------------------------------
 ERR01:
 	ld a, 0x01                      ; 293D  3e01         error 1: nothing given
-	jr L2953                        ; 293F  1812
+	jr JTGTERR                      ; 293F  1812
+
+
+
+;------------------------------------------------------------------------------
+; 2941H - Error exit of GETJUMPTGT: error 11, line or label not found
+;------------------------------------------------------------------------------
 ERR0B:
 	exx                             ; 2941  d9           H' b0 := 0
 	res 0, h                        ; 2942  cb84
 	exx                             ; 2944  d9
 	ld a, 0x0B                      ; 2945  3e0b         error 11: line / label not found
-	jr L294B                        ; 2947  1802
+	jr ERR13B.error_position        ; 2947  1802
+
+
+
+;------------------------------------------------------------------------------
+; 2949H - Error exit of GETJUMPTGT: error 19, bad number
+;------------------------------------------------------------------------------
 ERR13B:
 	ld a, 0x13                      ; 2949  3e13         error 19: bad number
-L294B:
+.error_position:
 	ld hl, (PROCPTR)                ; 294B  2a00fe       error position := PROCPTR-1
 	dec hl                          ; 294E  2b
-	jr L2953                        ; 294F  1802
+	jr JTGTERR                      ; 294F  1802
+
+
+
+;------------------------------------------------------------------------------
+; 2951H - Error exit of GETJUMPTGT: error 112, label too long
+;------------------------------------------------------------------------------
 ERR70:
 	ld a, 0x70                      ; 2951  3e70         error 112: label too long
-L2953:
+
+
+
+;------------------------------------------------------------------------------
+; 2953H - Records error A for GETJUMPTGT and returns with CY
+;------------------------------------------------------------------------------
+JTGTERR:
 	call SERROR_I                   ; 2953  cdd823       record the error, CY
 	exx                             ; 2956  d9
-L2957:
+
+
+
+;------------------------------------------------------------------------------
+; 2957H - Returns from GETJUMPTGT with HL := H'L'
+;------------------------------------------------------------------------------
+JTGTRET:
 	push hl                         ; 2957  e5           HL := H'L'
 	exx                             ; 2958  d9
 	pop hl                          ; 2959  e1
@@ -9737,7 +9973,8 @@ L2957:
 
 
 ;------------------------------------------------------------------------------
-; 295BH - MODE 1 PRINT of one item: draw the text at FB60H with GPRINT at the PRINT column
+; 295BH - MODE 1 PRINT of one item with GPRINT at the PRINT column
+; Draws the text at FB60H.
 ; The item XX is formatted (FMTXX), the graphics cursor is set to the PRINT column
 ; F875H (0..155 dots) in row 24, the text is drawn and copied to the PC-1500 LCD
 ; image.  A column beyond 155 starts again at 0 after clearing the line.  F874H = a
@@ -9751,27 +9988,27 @@ L2957:
 PRT1500:
 	push hl                         ; 295B  e5
 	call FMTXX                      ; 295C  cd242a       format XX -> FB60H, C = length
-	jr c, L29A8                     ; 295F  3847         error: CY
+	jr c, .ret                      ; 295F  3847         error: CY
 	ld a, (0xF875)                  ; 2961  3a75f8       E := PRINT column (dots)
 	ld e, a                         ; 2964  5f
 	ld a, (0xFE46)                  ; 2965  3a46fe       FE46H b0: last separator ','?
 	rra                             ; 2968  1f
-	jr c, L2971                     ; 2969  3806         yes: align in a zone
+	jr c, .align                    ; 2969  3806         yes: align in a zone
 	ld a, (0xF874)                  ; 296B  3a74f8       line already started (';')?
 	and a                           ; 296E  a7
-	jr nz, L2974                    ; 296F  2003         yes: continue at E
-L2971:
+	jr nz, .check_column            ; 296F  2003         yes: continue at E
+.align:
 	call PRT1500COL                 ; 2971  cdaa29       E := start column of the item
-L2974:
+.check_column:
 	ld bc, 0x0018                   ; 2974  011800       BC := 24: row, D := 0
 	ld d, 0x00                      ; 2977  1600
 	ld a, 0x9B                      ; 2979  3e9b         column > 155?
 	cp e                            ; 297B  bb
-	jr nc, L2985                    ; 297C  3007         no
+	jr nc, .draw                    ; 297C  3007         no
 	ld e, 0x00                      ; 297E  1e00         yes: column 0
 	ld a, 0x03                      ; 2980  3e03         A := 3: bottom line?
 	call ERS1LN                     ; 2982  cd4501       clear it first
-L2985:
+.draw:
 	call GCRSRSET                   ; 2985  cd4b01       graphics cursor := (E, 24)
 	xor a                           ; 2988  af
 	ld (GDRMODE), a                 ; 2989  3296f0       GDRMODE := 0
@@ -9781,14 +10018,14 @@ L2985:
 	call GCRSRPOS                   ; 2995  cd4801       E := column after the text
 	ld a, e                         ; 2998  7b
 	cp 0x9C                         ; 2999  fe9c         beyond column 155?
-	jr c, L29A4                     ; 299B  3807
+	jr c, .store_column             ; 299B  3807
 	xor a                           ; 299D  af           yes: no line started
 	ld (0xF874), a                  ; 299E  3274f8
 	ld (0xFE46), a                  ; 29A1  3246fe       FE46H := 0
-L29A4:
+.store_column:
 	ld (0xF875), a                  ; 29A4  3275f8       F875H := column (0 when the line is full)
 	and a                           ; 29A7  a7           NC
-L29A8:
+.ret:
 	pop hl                          ; 29A8  e1
 	ret                             ; 29A9  c9
 
@@ -9808,53 +10045,53 @@ PRT1500COL:
 	push bc                         ; 29AB  c5
 	ld a, (0xFA04)                  ; 29AC  3a04fa       type of XX
 	cp 0xB3                         ; 29AF  feb3         string?
-	jr nc, L29DA                    ; 29B1  3027
+	jr nc, .string                  ; 29B1  3027
 	ld a, c                         ; 29B3  79           number: C := width in dots
 	call MUL6                       ; 29B4  cdf829
 	ld c, a                         ; 29B7  4f
 	ld b, 0x9C                      ; 29B8  069c         B := 156: line width in dots
 	ld a, (0xFE46)                  ; 29BA  3a46fe       FE46H b0: ','?
 	rra                             ; 29BD  1f
-	jr c, L29C8                     ; 29BE  3808         yes: zone logic
+	jr c, .after_comma              ; 29BE  3808         yes: zone logic
 	ld a, (0xF874)                  ; 29C0  3a74f8       line started?
 	and a                           ; 29C3  a7
-	jr nz, L29F2                    ; 29C4  202c         yes: keep E
-	jr L29D5                        ; 29C6  180d         no: right edge 156
-L29C8:
+	jr nz, .ret_nc                  ; 29C4  202c         yes: keep E
+	jr .align_right                 ; 29C6  180d         no: right edge 156
+.after_comma:
 	ld a, e                         ; 29C8  7b           column 0?
 	and a                           ; 29C9  a7
-	jr z, L29D1                     ; 29CA  2805         yes: first zone
+	jr z, .first_zone               ; 29CA  2805         yes: first zone
 	ld a, b                         ; 29CC  78
 	rra                             ; 29CD  1f
 	cp e                            ; 29CE  bb           column <= 78?
-	jr nc, L29D5                    ; 29CF  3004         yes: second zone, B stays 156
-L29D1:
+	jr nc, .align_right             ; 29CF  3004         yes: second zone, B stays 156
+.first_zone:
 	and a                           ; 29D1  a7
 	ld a, b                         ; 29D2  78
 	rra                             ; 29D3  1f           B := 78: right edge of the first zone
 	ld b, a                         ; 29D4  47
-L29D5:
+.align_right:
 	ld a, b                         ; 29D5  78
 	sub c                           ; 29D6  91           E := right edge - width
 	ld e, a                         ; 29D7  5f
-	jr L29F2                        ; 29D8  1818
-L29DA:
+	jr .ret_nc                      ; 29D8  1818
+.string:
 	ld a, (0xFE46)                  ; 29DA  3a46fe       FE46H b0: ','?
 	rra                             ; 29DD  1f
-	jr nc, L29F2                    ; 29DE  3012         no: text as is
+	jr nc, .ret_nc                  ; 29DE  3012         no: text as is
 	ld hl, CASHDR                   ; 29E0  2160fb       HL -> end of the text
 	ld b, 0x00                      ; 29E3  0600
 	add hl, bc                      ; 29E5  09
 	ld a, 0x0D                      ; 29E6  3e0d         13 characters per zone
 	sub c                           ; 29E8  91
-	jr z, L29F2                     ; 29E9  2807         exactly 13: nothing to add
+	jr z, .ret_nc                   ; 29E9  2807         exactly 13: nothing to add
 	ld b, a                         ; 29EB  47
-L29EC:
+.pad:
 	ld (hl), 0x20                   ; 29EC  3620         pad with blanks
 	inc hl                          ; 29EE  23
-	djnz L29EC                      ; 29EF  10fb
+	djnz .pad                       ; 29EF  10fb
 	ld (hl), b                      ; 29F1  70           0 terminator
-L29F2:
+.ret_nc:
 	and a                           ; 29F2  a7
 	ld d, 0x00                      ; 29F3  1600
 	pop bc                          ; 29F5  c1
@@ -9895,10 +10132,10 @@ USINGSTR:
 	ret z                           ; 2A07  c8           none: unchanged
 	cp c                            ; 2A08  b9           same length: unchanged
 	ret z                           ; 2A09  c8
-	jr nc, L2A0E                    ; 2A0A  3002         width > length: pad
+	jr nc, .pad                     ; 2A0A  3002         width > length: pad
 	ld c, a                         ; 2A0C  4f           longer: cut to the width
 	ret                             ; 2A0D  c9
-L2A0E:
+.pad:
 	ld d, a                         ; 2A0E  57           D := width
 	ld hl, (0xFA05)                 ; 2A0F  2a05fa       HL := string address (b15 set)
 	ld a, l                         ; 2A12  7d
@@ -9910,10 +10147,10 @@ L2A0E:
 	ld a, d                         ; 2A1A  7a
 	sub c                           ; 2A1B  91           B := blanks to add
 	ld b, a                         ; 2A1C  47
-L2A1D:
+.next_blank:
 	ld (hl), 0x20                   ; 2A1D  3620         blank fill
 	inc hl                          ; 2A1F  23
-	djnz L2A1D                      ; 2A20  10fb
+	djnz .next_blank                ; 2A20  10fb
 	ld c, d                         ; 2A22  4a           C := width
 	ret                             ; 2A23  c9
 
@@ -9931,14 +10168,14 @@ L2A1D:
 FMTXX:
 	ld a, (0xFA04)                  ; 2A24  3a04fa       type of XX
 	cp 0xB3                         ; 2A27  feb3         string?
-	jr nc, L2A47                    ; 2A29  301c
+	jr nc, .string                  ; 2A29  301c
 	call USGCNT                     ; 2A2B  cd5f00       number -> text at YY, A = length
-	jr nc, L2A37                    ; 2A2E  3007         ok
+	jr nc, .number_ok               ; 2A2E  3007         ok
 	ld hl, (PROCPTR)                ; 2A30  2a00fe       overflow: error position
 	dec hl                          ; 2A33  2b
 	ld a, 0x24                      ; 2A34  3e24         error 36
 	ret                             ; 2A36  c9
-L2A37:
+.number_ok:
 	ld c, a                         ; 2A37  4f           C := text length
 	ld hl, YY                       ; 2A38  2110fa       HL -> text
 	ld a, (0xFE46)                  ; 2A3B  3a46fe       FE46H b0: ','?
@@ -9947,17 +10184,17 @@ L2A37:
 	call NUMFIT                     ; 2A41  cd8426       does it fit the zone?
 	ret c                           ; 2A44  d8           no: error
 	jr TOFB60                       ; 2A45  181a
-L2A47:
+.string:
 	call USINGSTR                   ; 2A47  cdff29       string: apply the USING width
 	ld a, (0xFE46)                  ; 2A4A  3a46fe       FE46H b0: ','?
 	rra                             ; 2A4D  1f
-	jr nc, L2A59                    ; 2A4E  3009
+	jr nc, .copy_string             ; 2A4E  3009
 	ld a, (LWIDTHW)                 ; 2A50  3a18fe       after ',': at most half the line width
 	srl a                           ; 2A53  cb3f
 	cp c                            ; 2A55  b9
-	jr nc, L2A59                    ; 2A56  3001
+	jr nc, .copy_string             ; 2A56  3001
 	ld c, a                         ; 2A58  4f           longer: cut
-L2A59:
+.copy_string:
 	ld hl, (0xFA05)                 ; 2A59  2a05fa       HL := string address (b15 set)
 	ld a, l                         ; 2A5C  7d
 	or 0x80                         ; 2A5D  f680
@@ -9976,9 +10213,9 @@ TOFB60:
 	push bc                         ; 2A67  c5
 	ld a, c                         ; 2A68  79
 	and a                           ; 2A69  a7
-	jr z, L2A6E                     ; 2A6A  2802         empty: nothing to copy
+	jr z, .terminate                ; 2A6A  2802         empty: nothing to copy
 	ldir                            ; 2A6C  edb0
-L2A6E:
+.terminate:
 	pop bc                          ; 2A6E  c1
 	xor a                           ; 2A6F  af
 	ld (de), a                      ; 2A70  12           0 terminator
@@ -9994,9 +10231,9 @@ DSPLINES:
 	ld b, 0x03                      ; 2A73  0603
 	ld a, (DSPMODE)                 ; 2A75  3a42fe
 	and 0x04                        ; 2A78  e604         FE42H b2: one-line window?
-	jr z, L2A7E                     ; 2A7A  2802
+	jr z, .ret                      ; 2A7A  2802
 	ld b, 0x01                      ; 2A7C  0601
-L2A7E:
+.ret:
 	ret                             ; 2A7E  c9
 
 
@@ -10019,11 +10256,11 @@ VARADR_I:
 	push bc                         ; 2A83  c5
 	xor a                           ; 2A84  af           E = 0 or 20H: single letter
 	cp e                            ; 2A85  bb
-	jr z, L2A8D                     ; 2A86  2805
+	jr z, .single_letter            ; 2A86  2805
 	or 0x20                         ; 2A88  f620
 	cp e                            ; 2A8A  bb
-	jr nz, L2A97                    ; 2A8B  200a
-L2A8D:
+	jr nz, .search                  ; 2A8B  200a
+.single_letter:
 	ld a, d                         ; 2A8D  7a           B := letter number 1..26
 	sub 0x40                        ; 2A8E  d640
 	ld b, a                         ; 2A90  47
@@ -10031,7 +10268,7 @@ L2A8D:
 	pop bc                          ; 2A94  c1
 	and a                           ; 2A95  a7
 	ret                             ; 2A96  c9
-L2A97:
+.search:
 	push af                         ; 2A97  f5
 	ld hl, (VARPTR)                 ; 2A98  2a99f8       HL := VARPTR (b15 restored)
 	ld a, l                         ; 2A9B  7d
@@ -10039,30 +10276,30 @@ L2A97:
 	ld l, h                         ; 2A9E  6c
 	ld h, a                         ; 2A9F  67
 	pop af                          ; 2AA0  f1
-	jp L2ACD                        ; 2AA1  c3cd2a
+	jp .test_end                    ; 2AA1  c3cd2a
 
 ; Search loop: a record is name (2 bytes), size (2 bytes), 3 more header bytes, data
-L2AA4:
+.next_record:
 	call VARPEEK_I                  ; 2AA4  cdf12b
 	ld b, a                         ; 2AA7  47
 	inc hl                          ; 2AA8  23
 	call VARPEEK_I                  ; 2AA9  cdf12b
 	inc hl                          ; 2AAC  23
 	cp e                            ; 2AAD  bb           second name byte = E?
-	jr nz, L2AC0                    ; 2AAE  2010
+	jr nz, .skip_record             ; 2AAE  2010
 	ld a, d                         ; 2AB0  7a
 	and 0x7F                        ; 2AB1  e67f         D without its two-dimension flag
 	cp b                            ; 2AB3  b8           first name byte = D?
-	jr nz, L2AC0                    ; 2AB4  200a
+	jr nz, .skip_record             ; 2AB4  200a
 	bit 7, e                        ; 2AB6  cb7b         array?
-	jr nz, L2AD6                    ; 2AB8  201c         yes: HL -> record + 2 (array header)
+	jr nz, .ret                     ; 2AB8  201c         yes: HL -> record + 2 (array header)
 	ld bc, 0x0005                   ; 2ABA  010500       simple variable: data at record + 7
 	add hl, bc                      ; 2ABD  09
 	pop bc                          ; 2ABE  c1
 	ret                             ; 2ABF  c9
 
 ; No match: skip the record by its size field
-L2AC0:
+.skip_record:
 	call VARPEEK_I                  ; 2AC0  cdf12b
 	ld b, a                         ; 2AC3  47
 	inc hl                          ; 2AC4  23
@@ -10070,14 +10307,14 @@ L2AC0:
 	ld c, a                         ; 2AC8  4f
 	inc hl                          ; 2AC9  23
 	add hl, bc                      ; 2ACA  09           HL := next record
-	jr c, L2AD6                     ; 2ACB  3809         past FFFFH: not found
-L2ACD:
+	jr c, .ret                      ; 2ACB  3809         past FFFFH: not found
+.test_end:
 	ld a, (VARPTRL)                 ; 2ACD  3a64f8       end of the variable area?
 	xor 0x80                        ; 2AD0  ee80
 	dec a                           ; 2AD2  3d
 	cp h                            ; 2AD3  bc
-	jr nc, L2AA4                    ; 2AD4  30ce         no: next record
-L2AD6:
+	jr nc, .next_record             ; 2AD4  30ce         no: next record
+.ret:
 	pop bc                          ; 2AD6  c1           CY: not found
 	ret                             ; 2AD7  c9
 
@@ -10105,57 +10342,57 @@ VARNAME_I:
 	ld (0xFE47), a                  ; 2AEA  3247fe       FE47H := first letter or '@'
 
 ; Rest of the name: letters and digits (only the first becomes E), '$', '('
-L2AED:
+.next_char:
 	inc hl                          ; 2AED  23
 	ld a, (hl)                      ; 2AEE  7e
 	cp 0x41                         ; 2AEF  fe41         below 'A'?
-	jr c, L2AF9                     ; 2AF1  3806
+	jr c, .below_letters            ; 2AF1  3806
 	cp 0x5B                         ; 2AF3  fe5b         'A'..'Z': name character
-	jr c, L2B01                     ; 2AF5  380a
-	jr L2B2A                        ; 2AF7  1831         above 'Z': end of the name
-L2AF9:
+	jr c, .name_char                ; 2AF5  380a
+	jr .end_of_name                 ; 2AF7  1831         above 'Z': end of the name
+.below_letters:
 	cp 0x30                         ; 2AF9  fe30         below '0': '$' or '('?
-	jr c, L2B18                     ; 2AFB  381b
+	jr c, .test_dollar              ; 2AFB  381b
 	cp 0x3A                         ; 2AFD  fe3a         '0'..'9': name character
-	jr nc, L2B2A                    ; 2AFF  3029
-L2B01:
+	jr nc, .end_of_name             ; 2AFF  3029
+.name_char:
 	ld d, a                         ; 2B01  57           name character
 	ld a, (0xFE47)                  ; 2B02  3a47fe
 	cp 0x40                         ; 2B05  fe40         '@' followed by a character?
 	jp z, ERR14                     ; 2B07  caaa2b       yes: error 20
 	ld a, (0xFE48)                  ; 2B0A  3a48fe       second character already stored?
 	and a                           ; 2B0D  a7
-	jr nz, L2AED                    ; 2B0E  20dd         yes: ignore this one
+	jr nz, .next_char               ; 2B0E  20dd         yes: ignore this one
 	ld a, d                         ; 2B10  7a
 	and 0x5F                        ; 2B11  e65f         letter or digit code
 	ld (0xFE48), a                  ; 2B13  3248fe       FE48H := second character
-	jr L2AED                        ; 2B16  18d5
-L2B18:
+	jr .next_char                   ; 2B16  18d5
+.test_dollar:
 	cp 0x24                         ; 2B18  fe24         '$'?
-	jr nz, L2B26                    ; 2B1A  200a
+	jr nz, .test_paren              ; 2B1A  200a
 	ld a, (0xFE48)                  ; 2B1C  3a48fe
 	or 0x20                         ; 2B1F  f620         E b5 := 1: string
 	ld (0xFE48), a                  ; 2B21  3248fe
 	inc hl                          ; 2B24  23           step over '$'
 	ld a, (hl)                      ; 2B25  7e
-L2B26:
+.test_paren:
 	cp 0x28                         ; 2B26  fe28         '('?
-	jr z, L2B33                     ; 2B28  2809         yes: array
-L2B2A:
+	jr z, .array                    ; 2B28  2809         yes: array
+.end_of_name:
 	ld a, (0xFE47)                  ; 2B2A  3a47fe
 	cp 0x40                         ; 2B2D  fe40         '@' without '('?
 	jr z, ERR14                     ; 2B2F  2879         yes: error 20
-	jr L2B9A                        ; 2B31  1867         plain variable: done
+	jr .ret_name                    ; 2B31  1867         plain variable: done
 
 ; Array: scan to the closing ')' counting commas (D = depth, E = commas)
-L2B33:
+.array:
 	ld a, (0xFE48)                  ; 2B33  3a48fe
 	or 0x80                         ; 2B36  f680         E b7 := 1: array
 	ld (0xFE48), a                  ; 2B38  3248fe
 	ld de, 0x0100                   ; 2B3B  110001       depth 1, no commas yet
 	inc hl                          ; 2B3E  23
 	ld (0xFE49), hl                 ; 2B3F  2249fe       FE49H -> first subscript
-L2B42:
+.next_element:
 	push de                         ; 2B42  d5
 	push hl                         ; 2B43  e5
 	call GETCDI_I                   ; 2B44  cd6d20       classify the next element
@@ -10165,49 +10402,49 @@ L2B42:
 	jp z, RETA1C                    ; 2B4C  caea24       yes: error 1
 	ld hl, (PROCPTR)                ; 2B4F  2a00fe
 	bit 0, b                        ; 2B52  cb40         plain character?
-	jp z, L2B72                     ; 2B54  ca722b       no: token, ignore
+	jp z, .test_depth               ; 2B54  ca722b       no: token, ignore
 	cp 0x22                         ; 2B57  fe22         '"': skip the string
-	jr nz, L2B64                    ; 2B59  2009
+	jr nz, .not_quote               ; 2B59  2009
 	dec hl                          ; 2B5B  2b
 	call SKIPQUOTE                  ; 2B5C  cd2c25
 	jp c, RETA1C                    ; 2B5F  daea24       unterminated: error 1
-	jr L2B42                        ; 2B62  18de
-L2B64:
+	jr .next_element                ; 2B62  18de
+.not_quote:
 	cp 0x2C                         ; 2B64  fe2c         ','?
-	jr z, L2B78                     ; 2B66  2810
+	jr z, .comma                    ; 2B66  2810
 	cp 0x29                         ; 2B68  fe29         ')': depth - 1
-	jr nz, L2B6D                    ; 2B6A  2001
+	jr nz, .test_open               ; 2B6A  2001
 	dec d                           ; 2B6C  15
-L2B6D:
+.test_open:
 	cp 0x28                         ; 2B6D  fe28         '(': depth + 1
-	jr nz, L2B72                    ; 2B6F  2001
+	jr nz, .test_depth              ; 2B6F  2001
 	inc d                           ; 2B71  14
-L2B72:
+.test_depth:
 	ld a, d                         ; 2B72  7a           back at depth 0: ')' reached?
 	and a                           ; 2B73  a7
-	jr nz, L2B42                    ; 2B74  20cc
-	jr L2B88                        ; 2B76  1810
-L2B78:
+	jr nz, .next_element            ; 2B74  20cc
+	jr .array_end                   ; 2B76  1810
+.comma:
 	ld a, 0x01                      ; 2B78  3e01         comma at depth 1?
 	cp d                            ; 2B7A  ba
-	jr nz, L2B72                    ; 2B7B  20f5
+	jr nz, .test_depth              ; 2B7B  20f5
 	ld a, (0xFE47)                  ; 2B7D  3a47fe       '@' with two subscripts?
 	cp 0x40                         ; 2B80  fe40
 	jp z, RETA1C                    ; 2B82  caea24       yes: error 1
 	inc e                           ; 2B85  1c           one more comma
-	jr L2B72                        ; 2B86  18ea
-L2B88:
+	jr .test_depth                  ; 2B86  18ea
+.array_end:
 	ld a, e                         ; 2B88  7b           E = number of commas
 	and a                           ; 2B89  a7
-	jr z, L2B97                     ; 2B8A  280b         none: one dimension
+	jr z, .subscript_ptr            ; 2B8A  280b         none: one dimension
 	dec a                           ; 2B8C  3d
 	jr nz, ERR08                    ; 2B8D  2016         more than one comma: error 8
 	ld a, (0xFE47)                  ; 2B8F  3a47fe       two dimensions: D b7 := 1
 	or 0x80                         ; 2B92  f680
 	ld (0xFE47), a                  ; 2B94  3247fe
-L2B97:
+.subscript_ptr:
 	ld hl, (0xFE49)                 ; 2B97  2a49fe       HL -> after '('
-L2B9A:
+.ret_name:
 	push af                         ; 2B9A  f5
 	ld de, (0xFE47)                 ; 2B9B  ed5b47fe     DE := FE47H / FE48H
 	ld a, e                         ; 2B9F  7b           D/E swapped: D = FE47H (first), E = FE48H
@@ -10219,13 +10456,13 @@ L2B9A:
 ERR08:
 	ld a, 0x08                      ; 2BA5  3e08         error 8: more than two subscripts
 	dec hl                          ; 2BA7  2b           error position at the ')'
-	jr L2BB0                        ; 2BA8  1806
+	jr ERR15.ret_cy                 ; 2BA8  1806
 ERR14:
 	ld a, 0x14                      ; 2BAA  3e14         error 20: misuse of @
-	jr L2BB0                        ; 2BAC  1802
+	jr ERR15.ret_cy                 ; 2BAC  1802
 ERR15:
 	ld a, 0x15                      ; 2BAE  3e15         error 21: no letter
-L2BB0:
+.ret_cy:
 	scf                             ; 2BB0  37           CY
 	ret                             ; 2BB1  c9
 
@@ -10243,20 +10480,20 @@ L2BB0:
 FIXVARCHK:
 	ld a, 0x40                      ; 2BB2  3e40         '@'?
 	cp d                            ; 2BB4  ba
-	jr nz, L2BC5                    ; 2BB5  200e         no: nothing to do
+	jr nz, .ret_nc                  ; 2BB5  200e         no: nothing to do
 	ld a, b                         ; 2BB7  78
 	and a                           ; 2BB8  a7
-	jr z, L2BC7                     ; 2BB9  280c         index 0: error 19
+	jr z, .bad_index                ; 2BB9  280c         index 0: error 19
 	ld a, b                         ; 2BBB  78
 	cp 0x1B                         ; 2BBC  fe1b         index > 26?
-	jr nc, L2BC7                    ; 2BBE  3007
+	jr nc, .bad_index               ; 2BBE  3007
 	push bc                         ; 2BC0  c5
 	call FIXVAR                     ; 2BC1  cdca2b       HL := address of @(B)
 	pop bc                          ; 2BC4  c1
-L2BC5:
+.ret_nc:
 	and a                           ; 2BC5  a7
 	ret                             ; 2BC6  c9
-L2BC7:
+.bad_index:
 	jp ERR13C                       ; 2BC7  c33b2f       error 19
 
 
@@ -10271,19 +10508,19 @@ FIXVAR:
 	ld hl, 0xF8F8                   ; 2BCA  21f8f8       numeric base
 	ld a, b                         ; 2BCD  78
 	bit 5, e                        ; 2BCE  cb6b         string?
-	jr z, L2BE7                     ; 2BD0  2815
+	jr z, .add_offset               ; 2BD0  2815
 	ld hl, BRKTOP                   ; 2BD2  21b0f8       A$-D$ base
 	cp 0x05                         ; 2BD5  fe05         B < 5?
-	jr c, L2BE6                     ; 2BD7  380d
+	jr c, .string_offset            ; 2BD7  380d
 	ld hl, 0xF640                   ; 2BD9  2140f6       E$-O$ base
 	sub 0x04                        ; 2BDC  d604         A := B - 4
 	cp 0x0C                         ; 2BDE  fe0c         1..11: E$-O$
-	jr c, L2BE6                     ; 2BE0  3804
+	jr c, .string_offset            ; 2BE0  3804
 	ld h, 0xF7                      ; 2BE2  26f7         P$-Z$ base F740H
 	sub 0x0B                        ; 2BE4  d60b         A := B - 15
-L2BE6:
+.string_offset:
 	add a, a                        ; 2BE6  87           A := 2 * index
-L2BE7:
+.add_offset:
 	push hl                         ; 2BE7  e5           HL := base + 8 * index (or 16)
 	ld h, 0x00                      ; 2BE8  2600
 	add a, a                        ; 2BEA  87
@@ -10340,7 +10577,7 @@ VARPOKE_I:
 	ld b, a                         ; 2C10  47           B := byte
 	ld a, h                         ; 2C11  7c
 	cp 0xC0                         ; 2C12  fec0         common RAM (>= C000H)?
-	jr nc, L2C2C                    ; 2C14  3016         yes: write directly
+	jr nc, .common_ram              ; 2C14  3016         yes: write directly
 	call SAVEBANK                   ; 2C16  cd1c25       save port 31H
 	ex de, hl                       ; 2C19  eb
 	push bc                         ; 2C1A  c5
@@ -10352,10 +10589,10 @@ VARPOKE_I:
 	pop bc                          ; 2C25  c1
 	ld (hl), b                      ; 2C26  70
 	call RESTBANK                   ; 2C27  cd2425
-	jr L2C2D                        ; 2C2A  1801
-L2C2C:
+	jr .restore_regs                ; 2C2A  1801
+.common_ram:
 	ld (hl), b                      ; 2C2C  70
-L2C2D:
+.restore_regs:
 	pop bc                          ; 2C2D  c1
 	pop de                          ; 2C2E  d1
 	pop hl                          ; 2C2F  e1
@@ -10383,13 +10620,13 @@ VARALLOC:
 	pop af                          ; 2C3C  f1
 	and a                           ; 2C3D  a7
 	sbc hl, de                      ; 2C3E  ed52         HL := VARPTR - size
-	jr c, L2C60                     ; 2C40  381e         below 0: no room
+	jr c, .no_room                  ; 2C40  381e         below 0: no room
 	push de                         ; 2C42  d5
 	call LOGEND                     ; 2C43  cdda02       DE := logical end of the program
 	call CMPHLDE                    ; 2C46  cd4319       new VARPTR above it?
 	pop bc                          ; 2C49  c1
-	jr c, L2C60                     ; 2C4A  3814         no: no room
-	jr z, L2C60                     ; 2C4C  2812
+	jr c, .no_room                  ; 2C4A  3814         no: no room
+	jr z, .no_room                  ; 2C4C  2812
 	push af                         ; 2C4E  f5
 	ld a, h                         ; 2C4F  7c
 	xor 0x80                        ; 2C50  ee80         VARPTR := HL (hi^80H, lo)
@@ -10399,10 +10636,10 @@ VARALLOC:
 	pop af                          ; 2C59  f1
 	xor a                           ; 2C5A  af
 	call LFILL                      ; 2C5B  cd362d       zero the new area (BC = size)
-	jr L2C61                        ; 2C5E  1801
-L2C60:
+	jr .restore_regs                ; 2C5E  1801
+.no_room:
 	scf                             ; 2C60  37           CY: no room
-L2C61:
+.restore_regs:
 	pop de                          ; 2C61  d1
 	pop bc                          ; 2C62  c1
 	ret                             ; 2C63  c9
@@ -10434,21 +10671,33 @@ VARGET_I:
 	push af                         ; 2C6C  f5
 	ld a, b                         ; 2C6D  78
 	and a                           ; 2C6E  a7
-	jr z, L2C7B                     ; 2C6F  280a         B = 0: nothing to copy
+	jr z, VARCOPY_RET               ; 2C6F  280a         B = 0: nothing to copy
 	ld a, h                         ; 2C71  7c
 	cp 0xC0                         ; 2C72  fec0
-	jr c, L2C80                     ; 2C74  380a         below C000H: banked
-L2C76:
+	jr c, VARCOPY_RET.banked        ; 2C74  380a         below C000H: banked
+
+
+
+;------------------------------------------------------------------------------
+; 2C76H - Copies B bytes in common RAM, exit of VARGET_I and VARLET2_I
+;------------------------------------------------------------------------------
+VARCOPY_DIRECT:
 	ld c, b                         ; 2C76  48           common RAM: plain copy
 	ld b, 0x00                      ; 2C77  0600
 	ldir                            ; 2C79  edb0
-L2C7B:
+
+
+
+;------------------------------------------------------------------------------
+; 2C7BH - Restores the registers for VARGET_I and VARLET2_I
+;------------------------------------------------------------------------------
+VARCOPY_RET:
 	pop af                          ; 2C7B  f1
 	pop bc                          ; 2C7C  c1
 	pop de                          ; 2C7D  d1
 	pop hl                          ; 2C7E  e1
 	ret                             ; 2C7F  c9
-L2C80:
+.banked:
 	ld (0xFE47), hl                 ; 2C80  2247fe       save source, destination, count
 	ld (0xFE49), de                 ; 2C83  ed5349fe
 	ld a, b                         ; 2C87  78
@@ -10468,7 +10717,7 @@ L2C80:
 	ld e, a                         ; 2CA2  5f
 	call CMPHLDE                    ; 2CA3  cd4319       room >= count?
 	pop de                          ; 2CA6  d1
-	jr nc, L2CCA                    ; 2CA7  3021         yes: one piece
+	jr nc, VARCOPY_NEXTBANK.one_piece ; 2CA7  3021         yes: one piece
 	ld b, h                         ; 2CA9  44           BC := room: first piece
 	ld c, l                         ; 2CAA  4d
 	ex de, hl                       ; 2CAB  eb
@@ -10484,23 +10733,35 @@ L2C80:
 	ex de, hl                       ; 2CBD  eb
 	ld h, b                         ; 2CBE  60
 	ld l, c                         ; 2CBF  69
-L2CC0:
+
+
+
+;------------------------------------------------------------------------------
+; 2CC0H - Maps the next bank and copies the rest for VARGET_I and VARLET2_I
+;------------------------------------------------------------------------------
+VARCOPY_NEXTBANK:
 	call SELPG2B                    ; 2CC0  cd1624       map the next bank
 	pop bc                          ; 2CC3  c1           BC := length of the first piece
 	ld a, (0xFE4B)                  ; 2CC4  3a4bfe
 	sub c                           ; 2CC7  91           A := rest
-	jr L2CD1                        ; 2CC8  1807
-L2CCA:
+	jr VARCOPY_ONE.copy_rest        ; 2CC8  1807
+.one_piece:
 	ld hl, (0xFE49)                 ; 2CCA  2a49fe       one piece
 	ex de, hl                       ; 2CCD  eb
-L2CCE:
+
+
+
+;------------------------------------------------------------------------------
+; 2CCEH - Copies all bytes in one piece for VARGET_I and VARLET2_I
+;------------------------------------------------------------------------------
+VARCOPY_ONE:
 	ld a, (0xFE4B)                  ; 2CCE  3a4bfe
-L2CD1:
+.copy_rest:
 	ld b, 0x00                      ; 2CD1  0600
 	ld c, a                         ; 2CD3  4f
 	ldir                            ; 2CD4  edb0         copy
 	call RESTBANK                   ; 2CD6  cd2425       restore port 31H
-	jr L2C7B                        ; 2CD9  18a0
+	jr VARCOPY_RET                  ; 2CD9  18a0
 
 
 
@@ -10528,10 +10789,10 @@ VARLET2_I:
 	push af                         ; 2CE3  f5
 	ld a, b                         ; 2CE4  78
 	and a                           ; 2CE5  a7
-	jp z, L2C7B                     ; 2CE6  ca7b2c       B = 0: nothing to copy
+	jp z, VARCOPY_RET               ; 2CE6  ca7b2c       B = 0: nothing to copy
 	ld a, d                         ; 2CE9  7a           destination in common RAM?
 	cp 0xC0                         ; 2CEA  fec0
-	jp nc, L2C76                    ; 2CEC  d2762c       yes: plain copy
+	jp nc, VARCOPY_DIRECT           ; 2CEC  d2762c       yes: plain copy
 	ld (0xFE47), de                 ; 2CEF  ed5347fe     save destination, source, count
 	ld (0xFE49), hl                 ; 2CF3  2249fe
 	ld a, b                         ; 2CF6  78
@@ -10550,7 +10811,7 @@ VARLET2_I:
 	ld e, a                         ; 2D10  5f
 	call CMPHLDE                    ; 2D11  cd4319       room >= count?
 	pop de                          ; 2D14  d1
-	jr nc, L2D30                    ; 2D15  3019         yes: one piece
+	jr nc, .one_piece               ; 2D15  3019         yes: one piece
 	ld b, h                         ; 2D17  44
 	ld c, l                         ; 2D18  4d
 	ld hl, (0xFE49)                 ; 2D19  2a49fe
@@ -10565,10 +10826,10 @@ VARLET2_I:
 	call LOGADR                     ; 2D28  cdd702       -> physical address BC
 	ld e, c                         ; 2D2B  59
 	ld d, b                         ; 2D2C  50
-	jp L2CC0                        ; 2D2D  c3c02c       map the next bank, copy the rest
-L2D30:
+	jp VARCOPY_NEXTBANK             ; 2D2D  c3c02c       map the next bank, copy the rest
+.one_piece:
 	ld hl, (0xFE49)                 ; 2D30  2a49fe
-	jp L2CCE                        ; 2D33  c3ce2c
+	jp VARCOPY_ONE                  ; 2D33  c3ce2c
 
 
 
@@ -10590,11 +10851,11 @@ LFILL:
 	ld (0xFE49), bc                 ; 2D40  ed4349fe     FE49H := count
 	ld a, b                         ; 2D44  78
 	or c                            ; 2D45  b1
-	jr z, L2DAD                     ; 2D46  2865         count 0: nothing to do
+	jr z, .restore_regs             ; 2D46  2865         count 0: nothing to do
 	ld a, h                         ; 2D48  7c
 	and 0xC0                        ; 2D49  e6c0
 	cp 0xC0                         ; 2D4B  fec0         common RAM (>= C000H)?
-	jr z, L2DA5                     ; 2D4D  2856         yes: plain fill
+	jr z, .common_ram               ; 2D4D  2856         yes: plain fill
 	call SAVEBANK                   ; 2D4F  cd1c25       save port 31H
 	ld d, h                         ; 2D52  54
 	ld e, l                         ; 2D53  5d
@@ -10602,16 +10863,16 @@ LFILL:
 	ld d, b                         ; 2D57  50
 	ld e, c                         ; 2D58  59
 	call SELPG2B                    ; 2D59  cd1624       map the bank into page 2
-L2D5C:
+.next_piece:
 	ld hl, 0xC000                   ; 2D5C  2100c0       HL := bytes left up to C000H
 	xor a                           ; 2D5F  af
 	sbc hl, de                      ; 2D60  ed52
-	jr z, L2D9A                     ; 2D62  2836
+	jr z, .fill_rest                ; 2D62  2836
 	push de                         ; 2D64  d5
 	ld de, (0xFE49)                 ; 2D65  ed5b49fe
 	call CMPHLDE                    ; 2D69  cd4319
 	pop de                          ; 2D6C  d1
-	jr nc, L2D96                    ; 2D6D  3027         room >= count?
+	jr nc, .last_piece              ; 2D6D  3027         room >= count?
 	ld b, h                         ; 2D6F  44
 	ld c, l                         ; 2D70  4d
 	ld a, (0xFE4B)                  ; 2D71  3a4bfe
@@ -10632,20 +10893,20 @@ L2D5C:
 	ld (0xFE49), hl                 ; 2D8F  2249fe
 	ld b, h                         ; 2D92  44
 	ld c, l                         ; 2D93  4d
-	jr L2D5C                        ; 2D94  18c6
-L2D96:
+	jr .next_piece                  ; 2D94  18c6
+.last_piece:
 	ld bc, (0xFE49)                 ; 2D96  ed4b49fe
-L2D9A:
+.fill_rest:
 	ld a, (0xFE4B)                  ; 2D9A  3a4bfe
 	call FILLDE                     ; 2D9D  cd8b24       fill the last piece
 	call RESTBANK                   ; 2DA0  cd2425       restore port 31H
-	jr L2DAD                        ; 2DA3  1808
-L2DA5:
+	jr .restore_regs                ; 2DA3  1808
+.common_ram:
 	ld d, h                         ; 2DA5  54
 	ld e, l                         ; 2DA6  5d
 	ld a, (0xFE4B)                  ; 2DA7  3a4bfe
 	call FILLDE                     ; 2DAA  cd8b24
-L2DAD:
+.restore_regs:
 	pop af                          ; 2DAD  f1
 	pop bc                          ; 2DAE  c1
 	pop de                          ; 2DAF  d1
@@ -10710,30 +10971,30 @@ VARLET_I:
 	ld b, 0x00                      ; 2DED  0600         B := 0
 	ld a, (0xFA04)                  ; 2DEF  3a04fa       type of XX
 	cp 0xB3                         ; 2DF2  feb3
-	jr c, L2DF7                     ; 2DF4  3801
+	jr c, .test_variable            ; 2DF4  3801
 	inc b                           ; 2DF6  04           XX is a string: B := 1
-L2DF7:
+.test_variable:
 	ld a, (0xFE4D)                  ; 2DF7  3a4dfe       variable is a string?
 	bit 5, a                        ; 2DFA  cb6f
-	jr z, L2DFF                     ; 2DFC  2801
+	jr z, .compare_types            ; 2DFC  2801
 	inc b                           ; 2DFE  04           B := 1 mismatch, 2 both strings
-L2DFF:
+.compare_types:
 	ld a, b                         ; 2DFF  78
 	rra                             ; 2E00  1f
 	ret c                           ; 2E01  d8           mismatch: CY
 	rra                             ; 2E02  1f
-	jr c, L2E0B                     ; 2E03  3806
+	jr c, .strings                  ; 2E03  3806
 	push hl                         ; 2E05  e5
 	call VARLETXX                   ; 2E06  cddb2c       numbers: copy 8 bytes
-	jr L2E2E                        ; 2E09  1823
-L2E0B:
+	jr .ret_nc                      ; 2E09  1823
+.strings:
 	ld a, (0xFE55)                  ; 2E0B  3a55fe       B := variable length
 	ld b, a                         ; 2E0E  47
 	ld a, (0xFA07)                  ; 2E0F  3a07fa       A := string length
 	cp b                            ; 2E12  b8           shorter than the variable?
-	jr nc, L2E16                    ; 2E13  3001
+	jr nc, .copy_string             ; 2E13  3001
 	ld b, a                         ; 2E15  47           yes: B := its length
-L2E16:
+.copy_string:
 	push hl                         ; 2E16  e5
 	push af                         ; 2E17  f5
 	ld hl, (0xFA05)                 ; 2E18  2a05fa       HL := string address (b15 set)
@@ -10743,13 +11004,13 @@ L2E16:
 	ld h, a                         ; 2E1F  67
 	call VARLET2_I                  ; 2E20  cde02c       copy B bytes to the variable
 	pop af                          ; 2E23  f1
-	jr nc, L2E2E                    ; 2E24  3008         string filled it: no terminator
+	jr nc, .ret_nc                  ; 2E24  3008         string filled it: no terminator
 	ld h, 0x00                      ; 2E26  2600
 	ld l, b                         ; 2E28  68
 	add hl, de                      ; 2E29  19           HL := end of the copied text
 	xor a                           ; 2E2A  af
 	call VARPOKE_I                  ; 2E2B  cd0d2c       0 terminator
-L2E2E:
+.ret_nc:
 	pop hl                          ; 2E2E  e1
 	and a                           ; 2E2F  a7           NC
 	ret                             ; 2E30  c9
@@ -10789,27 +11050,27 @@ VARPAR_I:
 	push af                         ; 2E4A  f5
 	ld a, 0x08                      ; 2E4B  3e08         element size 8
 	bit 5, e                        ; 2E4D  cb6b         string: 16
-	jr z, L2E52                     ; 2E4F  2801
+	jr z, .store_size               ; 2E4F  2801
 	rlca                            ; 2E51  07
-L2E52:
+.store_size:
 	ld (0xFE55), a                  ; 2E52  3255fe       FE55H := element size
 	pop af                          ; 2E55  f1
-	jr nc, L2EAB                    ; 2E56  3053         found
+	jr nc, .found                   ; 2E56  3053         found
 	bit 7, e                        ; 2E58  cb7b         array not found?
 	jp nz, ERR06                    ; 2E5A  c2332f       yes: error 6
 	ld a, (0xFE4E)                  ; 2E5D  3a4efe       create flag
 	and a                           ; 2E60  a7           not set?
-	jr nz, L2E67                    ; 2E61  2004
+	jr nz, .create                  ; 2E61  2004
 	inc a                           ; 2E63  3c           yes: CY and A = 1
-	jp L2F2F                        ; 2E64  c32f2f       yes: A := 1, NC (and a cleared CY)
+	jp .ret_procptr                 ; 2E64  c32f2f       yes: A := 1, NC (and a cleared CY)
 
 ; Create the record: 7-byte header, then 8 or 16 bytes of data
-L2E67:
+.create:
 	ld b, 0x08                      ; 2E67  0608
 	bit 5, e                        ; 2E69  cb6b
-	jr z, L2E6F                     ; 2E6B  2802
+	jr z, .allocate                 ; 2E6B  2802
 	rlc b                           ; 2E6D  cb00
-L2E6F:
+.allocate:
 	ld a, 0x07                      ; 2E6F  3e07         DE := 7 + element size
 	add a, b                        ; 2E71  80
 	ld d, 0x00                      ; 2E72  1600
@@ -10833,9 +11094,9 @@ L2E6F:
 	inc hl                          ; 2E92  23
 	ld a, b                         ; 2E93  78
 	cp 0x08                         ; 2E94  fe08         numeric: b7 set in the flag byte
-	jr nz, L2E9A                    ; 2E96  2002
+	jr nz, .store_type              ; 2E96  2002
 	or 0x80                         ; 2E98  f680
-L2E9A:
+.store_type:
 	ld (hl), a                      ; 2E9A  77           FB66H := 88H number / 10H string
 	ld hl, CASHDR                   ; 2E9B  2160fb
 	ld b, 0x07                      ; 2E9E  0607         header is 7 bytes
@@ -10843,23 +11104,23 @@ L2E9A:
 	ld hl, 0x0007                   ; 2EA3  210700       DE := data address (record + 7)
 	add hl, de                      ; 2EA6  19
 	ex de, hl                       ; 2EA7  eb
-	jp L2F2E                        ; 2EA8  c32e2f
+	jp .ret_ok                      ; 2EA8  c32e2f
 
 ; The variable exists: an array needs its subscripts evaluated
-L2EAB:
+.found:
 	ex de, hl                       ; 2EAB  eb           DE := data / array header address
 	ld a, (0xFE4D)                  ; 2EAC  3a4dfe       E b7: array?
 	rla                             ; 2EAF  17
-	jp nc, L2F2E                    ; 2EB0  d22e2f       no: done
+	jp nc, .ret_ok                  ; 2EB0  d22e2f       no: done
 	ld hl, (PROCPTR)                ; 2EB3  2a00fe       HL -> after '('
 	call EXPREX_I                   ; 2EB6  cd432f       first subscript
 	ret c                           ; 2EB9  d8
 	ld a, (0xFE4C)                  ; 2EBA  3a4cfe       '@'?
 	cp 0x40                         ; 2EBD  fe40
-	jr z, L2EC3                     ; 2EBF  2802
+	jr z, .first_subscript          ; 2EBF  2802
 	ld b, d                         ; 2EC1  42           BC := array header (BCDBIN uses DE)
 	ld c, e                         ; 2EC2  4b
-L2EC3:
+.first_subscript:
 	push hl                         ; 2EC3  e5
 	call BCDBIN_I                   ; 2EC4  cd8518       subscript -> DE
 	pop hl                          ; 2EC7  e1
@@ -10868,7 +11129,7 @@ L2EC3:
 	ld hl, (PROCPTR)                ; 2ECF  2a00fe
 	ld a, (hl)                      ; 2ED2  7e
 	cp 0x29                         ; 2ED3  fe29         ')'?
-	jp z, L2EFA                     ; 2ED5  cafa2e       yes: one subscript
+	jp z, .subscripts_done          ; 2ED5  cafa2e       yes: one subscript
 	cp 0x2C                         ; 2ED8  fe2c         ','?
 	jp nz, RETA1C                   ; 2EDA  c2ea24       no: error 1
 	ld a, d                         ; 2EDD  7a           first subscript above 255?
@@ -10885,10 +11146,10 @@ L2EC3:
 	ld a, (0xFE4E)                  ; 2EF2  3a4efe
 	ld d, a                         ; 2EF5  57           D := first, E := second
 	ld (0xFE4E), de                 ; 2EF6  ed534efe
-L2EFA:
+.subscripts_done:
 	ld a, (0xFE4C)                  ; 2EFA  3a4cfe       '@'?
 	cp 0x40                         ; 2EFD  fe40
-	jr nz, L2F0F                    ; 2EFF  200e
+	jr nz, .array_element           ; 2EFF  200e
 	ld b, e                         ; 2F01  43           B := index (low byte only ***?)
 	ld de, (0xFE4C)                 ; 2F02  ed5b4cfe     DE := FE4CH / FE4DH swapped
 	ld a, e                         ; 2F06  7b
@@ -10896,8 +11157,8 @@ L2EFA:
 	ld d, a                         ; 2F08  57
 	call FIXVARCHK                  ; 2F09  cdb22b       HL := address of @(B)
 	ret c                           ; 2F0C  d8
-	jr L2F25                        ; 2F0D  1816
-L2F0F:
+	jr .skip_paren                  ; 2F0D  1816
+.array_element:
 	exx                             ; 2F0F  d9           HL := array header
 	push de                         ; 2F10  d5
 	exx                             ; 2F11  d9
@@ -10905,32 +11166,38 @@ L2F0F:
 	ld de, (0xFE4E)                 ; 2F13  ed5b4efe     DE := subscripts
 	rla                             ; 2F17  17           carry := D b7: two dimensions
 	ld a, 0x01                      ; 2F18  3e01         A := 1 two dimensions, 0 one
-	jr c, L2F1D                     ; 2F1A  3801
+	jr c, .get_address              ; 2F1A  3801
 	xor a                           ; 2F1C  af
-L2F1D:
+.get_address:
 	call ARRAYIND_I                 ; 2F1D  cd2c23       address of the element
-	jr c, L2F3D                     ; 2F20  381b         error (9)
+	jr c, ERR13C.error_position     ; 2F20  381b         error (9)
 	ld (0xFE55), a                  ; 2F22  3255fe       FE55H := A (element size?)
-L2F25:
+.skip_paren:
 	ld d, h                         ; 2F25  54           DE := element address
 	ld e, l                         ; 2F26  5d
 	ld hl, (PROCPTR)                ; 2F27  2a00fe       step over the ')'
 	inc hl                          ; 2F2A  23
 	ld (PROCPTR), hl                ; 2F2B  2200fe       PROCPTR := after ')'
-L2F2E:
+.ret_ok:
 	xor a                           ; 2F2E  af           NC
-L2F2F:
+.ret_procptr:
 	ld hl, (PROCPTR)                ; 2F2F  2a00fe       HL := PROCPTR
 	ret                             ; 2F32  c9
 ERR06:
 	ld a, 0x06                      ; 2F33  3e06         error 6: array not DIMmed
-	jr L2F3D                        ; 2F35  1806
+	jr ERR13C.error_position        ; 2F35  1806
 ERR0A:
 	ld a, 0x0A                      ; 2F37  3e0a         error 10: out of memory
-	jr L2F3D                        ; 2F39  1802
+	jr ERR13C.error_position        ; 2F39  1802
+
+
+
+;------------------------------------------------------------------------------
+; 2F3BH - Error exit of VARPAR_I: error 19, bad subscript
+;------------------------------------------------------------------------------
 ERR13C:
 	ld a, 0x13                      ; 2F3B  3e13         error 19
-L2F3D:
+.error_position:
 	ld hl, (PROCPTR)                ; 2F3D  2a00fe       error position := PROCPTR-1
 	dec hl                          ; 2F40  2b
 	scf                             ; 2F41  37
@@ -10964,15 +11231,15 @@ EXPREX_I:
 	push de                         ; 2F44  d5
 	push hl                         ; 2F45  e5
 	ld a, 0x01                      ; 2F46  3e01         EVDEPTH := 1 ...
-	call S3FA6                      ; 2F48  cda63f       ... and initialise the stacks
+	call EXPREXPATCH                ; 2F48  cda63f       ... and initialise the stacks
 	ld hl, 0x2028                   ; 2F4B  212820       operator '(' with priority 20H
 	ld (EVOPER), hl                 ; 2F4E  2236fe
 	call EVPUSHOPR                  ; 2F51  cdc032       push it: bottom of the operator stack
 	ld hl, EVFLAGS                  ; 2F54  2139fe
 	set 2, (hl)                     ; 2F57  cbd6         EVFLAGS b2 := 1: partial expression
 	pop hl                          ; 2F59  e1           HL := expression again
-	jr nc, L2F70                    ; 2F5A  3014         ok
-	jp L3044                        ; 2F5C  c34430       stack overflow: error
+	jr nc, EVLOOP                   ; 2F5A  3014         ok
+	jp EVERRHL                      ; 2F5C  c34430       stack overflow: error
 
 
 
@@ -10997,53 +11264,63 @@ EXPRESS_I:
 	ex de, hl                       ; 2F6C  eb           DE := text pointer
 	call EVINIT                     ; 2F6D  cd4b30       init stacks (CY ignored?)
 
-; Main loop: EVELEM classifies the element at (DE) and returns its kind in A
-L2F70:
+
+
+;------------------------------------------------------------------------------
+; 2F70H - Main loop of the expression evaluation
+; EVELEM classifies the element at (DE) and returns its kind in A.
+;------------------------------------------------------------------------------
+EVLOOP:
 	ld a, (de)                      ; 2F70  1a
 	call EVELEM                     ; 2F71  cdbe34       element kind -> A, DE advanced
 	jp c, EVERR                     ; 2F74  da4330       error
 	dec a                           ; 2F77  3d           kind 1: operand
-	jr nz, L2F89                    ; 2F78  200f
+	jr nz, .not_operand             ; 2F78  200f
 	push de                         ; 2F7A  d5
 	call EVPUSHXX                   ; 2F7B  cd9532       push the operand XX
 	pop de                          ; 2F7E  d1
 	jp c, EVERR                     ; 2F7F  da4330
 	ld hl, EVFLAGS                  ; 2F82  2139fe       EVFLAGS b0 := 0: operand received
 	res 0, (hl)                     ; 2F85  cb86
-	jr L2F70                        ; 2F87  18e7
-L2F89:
+	jr EVLOOP                       ; 2F87  18e7
+.not_operand:
 	dec a                           ; 2F89  3d
 	jp z, EVPUSHOP                  ; 2F8A  ca3d30       kind 2: unary sign, push it
 	dec a                           ; 2F8D  3d           kind 3?
-	jr z, L2F93                     ; 2F8E  2803
+	jr z, .reduce                   ; 2F8E  2803
 	dec a                           ; 2F90  3d           kind 4?
-	jr nz, L2FA2                    ; 2F91  200f
+	jr nz, .bracket_or_end          ; 2F91  200f
 
 ; Binary operator or function: first reduce stacked operators that bind tighter
-L2F93:
+.reduce:
 	ld hl, EVFLAGS                  ; 2F93  2139fe
 	set 0, (hl)                     ; 2F96  cbc6         EVFLAGS b0 := 1: operand expected
 	push de                         ; 2F98  d5
 	call EVFUNCARG                  ; 2F99  cdcc31       reduce by priority
 	pop de                          ; 2F9C  d1
-	jr c, L2F70                     ; 2F9D  38d1         C: next element (never set by EVFUNCARG?)
+	jr c, EVLOOP                    ; 2F9D  38d1         C: next element (never set by EVFUNCARG?)
 	jp EVPUSHOP                     ; 2F9F  c33d30       else push this operator
-L2FA2:
+.bracket_or_end:
 	dec a                           ; 2FA2  3d           kind 5 ')'?
-	jr z, L2FDB                     ; 2FA3  2836
+	jr z, EVFINISH                  ; 2FA3  2836
 	dec a                           ; 2FA5  3d           kind 6 end?
-	jr z, L2FDB                     ; 2FA6  2833
+	jr z, EVFINISH                  ; 2FA6  2833
 	ld a, (EVOPER)                  ; 2FA8  3a36fe       kind 0: '(' or ','
 	cp 0x2C                         ; 2FAB  fe2c         ','?
 	jp nz, EVPUSHOP                 ; 2FAD  c23d30       no: push the '('
 	ld hl, EVFLAGS                  ; 2FB0  2139fe       ',': operand expected
 	set 0, (hl)                     ; 2FB3  cbc6
 
-; Comma: reduce everything above it, then it ends the expression at top level
-L2FB5:
+
+
+;------------------------------------------------------------------------------
+; 2FB5H - Comma: reduces everything above it
+; At top level the comma ends the expression.
+;------------------------------------------------------------------------------
+EVREDCOMMA:
 	push de                         ; 2FB5  d5
 	call EVOPND                     ; 2FB6  cd6d30       reduce one operator
-	jr L2FBE                        ; 2FB9  1803
+	jr EVSYNJP.reduced              ; 2FB9  1803
 
 
 
@@ -11053,27 +11330,32 @@ L2FB5:
 ; CALL EVOPND and lands here.
 ;------------------------------------------------------------------------------
 EVSYNJP:
-	jp L3212                        ; 2FBB  c31232
-L2FBE:
+	jp EVSYNPOP                     ; 2FBB  c31232
+.reduced:
 	pop de                          ; 2FBE  d1
-	jr c, L2FB5                     ; 2FBF  38f4         reduced one: repeat
+	jr c, EVREDCOMMA                ; 2FBF  38f4         reduced one: repeat
 	ld a, (EVOPER)                  ; 2FC1  3a36fe       still ','?
 	cp 0x2C                         ; 2FC4  fe2c
 	jr nz, EVPUSHOP                 ; 2FC6  2075         no: push the operator
 	ld b, 0x00                      ; 2FC8  0600         B := 0 complete expression
 	ld a, (EVFLAGS)                 ; 2FCA  3a39fe
 	bit 2, a                        ; 2FCD  cb57
-	jr z, L2FD2                     ; 2FCF  2801         partial: B := 1
+	jr z, .test_depth               ; 2FCF  2801         partial: B := 1
 	inc b                           ; 2FD1  04
-L2FD2:
+.test_depth:
 	ld a, (EVDEPTH)                 ; 2FD2  3a38fe       EVDEPTH
 	cp b                            ; 2FD5  b8
-	jr z, L2FDB                     ; 2FD6  2803         top level: the comma ends it
+	jr z, EVFINISH                  ; 2FD6  2803         top level: the comma ends it
 	inc de                          ; 2FD8  13           inside brackets: step over ','
 	jr EVPUSHOP                     ; 2FD9  1862
 
-; Close: ')', end or top-level ',': reduce down to the sentinel, push the value
-L2FDB:
+
+
+;------------------------------------------------------------------------------
+; 2FDBH - Closes at ')', end or top-level ',': reduces, pushes the value
+; The operator stack is reduced down to the sentinel.
+;------------------------------------------------------------------------------
+EVFINISH:
 	push de                         ; 2FDB  d5
 	call EVCLOSE                    ; 2FDC  cd1932       reduce the operator stack
 	pop de                          ; 2FDF  d1
@@ -11084,48 +11366,54 @@ L2FDB:
 	call EVPUSHXX                   ; 2FE6  cd9532       push the result XX
 	pop de                          ; 2FE9  d1
 	jr c, EVERR                     ; 2FEA  3857
-L2FEC:
+
+
+
+;------------------------------------------------------------------------------
+; 2FECH - Continues the evaluation after a reduction or finishes it
+;------------------------------------------------------------------------------
+EVNEXT:
 	ld a, 0x01                      ; 2FEC  3e01
 	ld (0xF88C), a                  ; 2FEE  328cf8
 	call EVOPREMPTY                 ; 2FF1  cd1633       operator stack empty?
-	jp nz, L2F70                    ; 2FF4  c2702f       no: next element
+	jp nz, EVLOOP                   ; 2FF4  c2702f       no: next element
 	ld a, (ELEMKIND)                ; 2FF7  3a81f8       last element kind
 	cp 0x06                         ; 2FFA  fe06         end?
-	jr z, L300C                     ; 2FFC  280e         yes: finish
+	jr z, .finish                   ; 2FFC  280e         yes: finish
 	ld a, (EVFLAGS)                 ; 2FFE  3a39fe
 	bit 2, a                        ; 3001  cb57         partial expression?
-	jr nz, L300C                    ; 3003  2007
+	jr nz, .finish                  ; 3003  2007
 	ld a, (ELEMKIND)                ; 3005  3a81f8
 	or a                            ; 3008  b7           last kind <> 0: next element
-	jp nz, L2F70                    ; 3009  c2702f
+	jp nz, EVLOOP                   ; 3009  c2702f
 
 ; Finish: pop the result into XX and round it
-L300C:
+.finish:
 	ld b, 0x00                      ; 300C  0600
 	ld a, (EVFLAGS)                 ; 300E  3a39fe
 	bit 2, a                        ; 3011  cb57
-	jr nz, L301C                    ; 3013  2007         partial: no depth check
+	jr nz, .get_result              ; 3013  2007         partial: no depth check
 	ld a, (EVDEPTH)                 ; 3015  3a38fe
 	cp b                            ; 3018  b8
 	jp nz, EVSYNERR2                ; 3019  c21332       not balanced: error 1
-L301C:
+.get_result:
 	push de                         ; 301C  d5
 	call EVPOPXX                    ; 301D  cd2033       result -> XX
 	call ROUNDXX                    ; 3020  cdf733       round to 10 digits
 	pop de                          ; 3023  d1
 	ex de, hl                       ; 3024  eb           HL := text pointer
-	jr c, L3045                     ; 3025  381e         exponent overflow: error 37
+	jr c, EVRET                     ; 3025  381e         exponent overflow: error 37
 	ld a, (EVFLAGS)                 ; 3027  3a39fe
 	bit 2, a                        ; 302A  cb57         partial expression?
-	jr z, L3035                     ; 302C  2807
+	jr z, .ret_type                 ; 302C  2807
 	ld a, (EVDEPTH)                 ; 302E  3a38fe
 	or a                            ; 3031  b7
-	jr nz, L3035                    ; 3032  2001         depth <> 0: HL stays at the ','
+	jr nz, .ret_type                ; 3032  2001         depth <> 0: HL stays at the ','
 	dec hl                          ; 3034  2b           HL -> the ')'
-L3035:
+.ret_type:
 	ld a, (0xFA04)                  ; 3035  3a04fa       A := XX+4 (type)
 	and a                           ; 3038  a7
-	jr L3045                        ; 3039  180a         NC
+	jr EVRET                        ; 3039  180a         NC
 
 
 
@@ -11144,7 +11432,7 @@ RETNC:
 ;------------------------------------------------------------------------------
 EVPUSHOP:
 	call EVPUSHOPR                  ; 303D  cdc032
-	jp nc, L2F70                    ; 3040  d2702f       ok: next element
+	jp nc, EVLOOP                   ; 3040  d2702f       ok: next element
 
 
 
@@ -11153,9 +11441,21 @@ EVPUSHOP:
 ;------------------------------------------------------------------------------
 EVERR:
 	ex de, hl                       ; 3043  eb           HL := text pointer
-L3044:
+
+
+
+;------------------------------------------------------------------------------
+; 3044H - Evaluator error exit with HL = error position, A = error code
+;------------------------------------------------------------------------------
+EVERRHL:
 	scf                             ; 3044  37           CY
-L3045:
+
+
+
+;------------------------------------------------------------------------------
+; 3045H - Evaluator exit: PROCPTR := HL, restores BC and DE
+;------------------------------------------------------------------------------
+EVRET:
 	ld (PROCPTR), hl                ; 3045  2200fe       PROCPTR := error position / end
 	pop de                          ; 3048  d1           restore DE, BC (HL is the result)
 	pop bc                          ; 3049  c1
@@ -11245,25 +11545,25 @@ EVUNARY2:
 	ex de, hl                       ; 3097  eb           DE = operator entry
 	ld hl, 0x852D                   ; 3098  212d85       852DH = unary minus (priority 85H)
 	call CMPHLDE                    ; 309B  cd4319
-	jr z, L30A8                     ; 309E  2808         yes: unary sign
+	jr z, .unary_sign               ; 309E  2808         yes: unary sign
 	ld hl, 0x852B                   ; 30A0  212b85       852BH = unary plus
 	call CMPHLDE                    ; 30A3  cd4319
-	jr nz, L30E5                    ; 30A6  203d         neither: binary operator or function
-L30A8:
+	jr nz, .not_unary               ; 30A6  203d         neither: binary operator or function
+.unary_sign:
 	call EVPOPXX                    ; 30A8  cd2033       the operand -> XX
 	ret c                           ; 30AB  d8
 	or a                            ; 30AC  b7           number?
-	jr z, L30B3                     ; 30AD  2804
+	jr z, .number                   ; 30AD  2804
 	ld a, 0x83                      ; 30AF  3e83         string operand: error 131
 	scf                             ; 30B1  37
 	ret                             ; 30B2  c9
-L30B3:
+.number:
 	ld a, 0x2B                      ; 30B3  3e2b         unary plus?
 	cp l                            ; 30B5  bd
 	ret z                           ; 30B6  c8           yes: nothing to do
 	ld a, (0xFA04)                  ; 30B7  3a04fa       XX+4 = B2H: integer form?
 	cp 0xB2                         ; 30BA  feb2
-	jr z, L30CC                     ; 30BC  280e         yes: negate the integer
+	jr z, .negate_integer           ; 30BC  280e         yes: negate the integer
 	ld a, (0xFA02)                  ; 30BE  3a02fa       XX+2 (first mantissa byte) = 0?
 	or a                            ; 30C1  b7
 	ret z                           ; 30C2  c8           yes: zero stays zero
@@ -11271,7 +11571,7 @@ L30B3:
 	xor 0x80                        ; 30C6  ee80         flip the sign bit (XX+1 b7)
 	ld (0xFA01), a                  ; 30C8  3201fa
 	ret                             ; 30CB  c9
-L30CC:
+.negate_integer:
 	push hl                         ; 30CC  e5
 	push de                         ; 30CD  d5
 	ld hl, (0xFA05)                 ; 30CE  2a05fa       integer is high byte first at XX+5/+6
@@ -11292,15 +11592,15 @@ L30CC:
 	ret                             ; 30E4  c9
 
 ; Not a unary sign: classify the entry with OPTAB.
-L30E5:
+.not_unary:
 	call OPTAB                      ; 30E5  cdff30       A = operator index, CY = not an operator
-	jr c, L30F2                     ; 30E8  3808         CY: function token
+	jr c, .function                 ; 30E8  3808         CY: function token
 	cp 0x07                         ; 30EA  fe07         index below 7: relational?
 	jp c, EVCOMPARE                 ; 30EC  da9b31
 	jp EVARITH                      ; 30EF  c35431       no: arithmetic, HL = handler
 
 ; Function with one argument: pop the argument into XX, then call the handler.
-L30F2:
+.function:
 	push de                         ; 30F2  d5
 	call EVPOPXX                    ; 30F3  cd2033       argument -> XX (CY ignored ***?)
 	pop de                          ; 30F6  d1
@@ -11326,47 +11626,47 @@ OPTAB:
 	ret c                           ; 3102  d8           yes: not an operator, CY
 	ld a, e                         ; 3103  7b
 	cp 0x07                         ; 3104  fe07         code below 7: relational?
-	jr c, L3152                     ; 3106  384a         yes: index = code
+	jr c, .ret_nc                   ; 3106  384a         yes: index = code
 	ld b, 0x07                      ; 3108  0607         B = index of '+'
 	ld hl, OPADD                    ; 310A  211a02
 	cp 0x2B                         ; 310D  fe2b         '+'?
-	jr z, L3151                     ; 310F  2840
+	jr z, .ret_index                ; 310F  2840
 	inc b                           ; 3111  04
 	ld hl, OPSUB                    ; 3112  211d02
 	cp 0x2D                         ; 3115  fe2d         '-'?
-	jr z, L3151                     ; 3117  2838
+	jr z, .ret_index                ; 3117  2838
 	inc b                           ; 3119  04
 	ld hl, OPMUL                    ; 311A  212002
 	cp 0x2A                         ; 311D  fe2a         '*'?
-	jr z, L3151                     ; 311F  2830
+	jr z, .ret_index                ; 311F  2830
 	inc b                           ; 3121  04
 	ld hl, OPDIV                    ; 3122  212302
 	cp 0x2F                         ; 3125  fe2f         '/'?
-	jr z, L3151                     ; 3127  2828
+	jr z, .ret_index                ; 3127  2828
 	inc b                           ; 3129  04
 	ld hl, OPPOWER                  ; 312A  21f301
 	cp 0x5E                         ; 312D  fe5e         '^'?
-	jr z, L3151                     ; 312F  2820
+	jr z, .ret_index                ; 312F  2820
 	inc b                           ; 3131  04
 	ld hl, OPMOD                    ; 3132  212602
 	cp 0x55                         ; 3135  fe55         MOD (55H)?
-	jr z, L3151                     ; 3137  2818
+	jr z, .ret_index                ; 3137  2818
 	inc b                           ; 3139  04
 	ld hl, OPIDIV                   ; 313A  212902
 	cp 0x5C                         ; 313D  fe5c         '\' (integer division)?
-	jr z, L3151                     ; 313F  2810
+	jr z, .ret_index                ; 313F  2810
 	inc b                           ; 3141  04
 	ld hl, OPAND                    ; 3142  21f601
 	cp 0x50                         ; 3145  fe50         AND (50H)?
-	jr z, L3151                     ; 3147  2808
+	jr z, .ret_index                ; 3147  2808
 	inc b                           ; 3149  04
 	ld hl, OPOR                     ; 314A  21f901
 	cp 0x51                         ; 314D  fe51         OR (51H)?
 	scf                             ; 314F  37
 	ret nz                          ; 3150  c0           anything else: CY
-L3151:
+.ret_index:
 	ld a, b                         ; 3151  78           A = index
-L3152:
+.ret_nc:
 	and a                           ; 3152  a7
 	ret                             ; 3153  c9
 
@@ -11389,9 +11689,9 @@ EVARITH:
 	push de                         ; 3155  d5
 	ld de, YY                       ; 3156  1110fa       right operand -> YY (FA10H)
 	call EVPOPDE                    ; 3159  cd2333       (DE = YY)
-	jr c, L3197                     ; 315C  3839
+	jr c, ERR11.ret_error           ; 315C  3839
 	or a                            ; 315E  b7
-	jr z, L3181                     ; 315F  2820         number: numeric operation
+	jr z, .numbers                  ; 315F  2820         number: numeric operation
 	pop de                          ; 3161  d1           DE = operator entry again
 	push de                         ; 3162  d5
 	ld a, 0x2B                      ; 3163  3e2b         only '+' is allowed on strings
@@ -11399,7 +11699,7 @@ EVARITH:
 	ld a, 0x11                      ; 3166  3e11
 	jr nz, ERR11                    ; 3168  202b         other operator: error 17
 	call EVPOPXX                    ; 316A  cd2033       left operand -> XX
-	jr c, L3197                     ; 316D  3828
+	jr c, ERR11.ret_error           ; 316D  3828
 	or a                            ; 316F  b7
 	ld a, 0x11                      ; 3170  3e11
 	jr z, ERR11                     ; 3172  2821         left is a number: error 17
@@ -11412,9 +11712,9 @@ EVARITH:
 	ret                             ; 3180  c9
 
 ; Numeric operation: left operand must be a number too.
-L3181:
+.numbers:
 	call EVPOPXX                    ; 3181  cd2033       left operand -> XX
-	jr c, L3197                     ; 3184  3811
+	jr c, ERR11.ret_error           ; 3184  3811
 	or a                            ; 3186  b7
 	jr nz, ERR11                    ; 3187  200c         left is a string: error 17
 	call INT2NUM                    ; 3189  cdc51e       XX integer form -> BCD
@@ -11427,9 +11727,15 @@ ERR11:
 	ld a, 0x11                      ; 3195  3e11         error 17 (type mismatch)
 
 ; Error exit: CY and A = error code; drops the saved DE / HL.
-L3197:
+.ret_error:
 	pop de                          ; 3197  d1
-L3198:
+
+
+
+;------------------------------------------------------------------------------
+; 3198H - Error exit of EVARITH and EVCOMPARE: drops a saved word, CY
+;------------------------------------------------------------------------------
+EVPOPERR:
 	pop hl                          ; 3198  e1
 	scf                             ; 3199  37
 	ret                             ; 319A  c9
@@ -11448,14 +11754,14 @@ EVCOMPARE:
 	push de                         ; 319B  d5           keep the operator entry
 	ld de, YY                       ; 319C  1110fa
 	call EVPOPDE                    ; 319F  cd2333       right operand -> YY
-	jr c, L3198                     ; 31A2  38f4
+	jr c, EVPOPERR                  ; 31A2  38f4
 	or a                            ; 31A4  b7
-	jr nz, L31BE                    ; 31A5  2017         string comparison?
+	jr nz, .strings                 ; 31A5  2017         string comparison?
 	call EVPOPXX                    ; 31A7  cd2033       number: left operand -> XX
-	jr c, L3198                     ; 31AA  38ec
+	jr c, EVPOPERR                  ; 31AA  38ec
 	or a                            ; 31AC  b7
 	ld a, 0x11                      ; 31AD  3e11
-	jr nz, L3198                    ; 31AF  20e7         left is a string: error 17
+	jr nz, EVPOPERR                 ; 31AF  20e7         left is a string: error 17
 	call INT2NUM                    ; 31B1  cdc51e       both operands to BCD
 	ld hl, YY                       ; 31B4  2110fa
 	call INT2NUMHL                  ; 31B7  cdc81e
@@ -11463,12 +11769,12 @@ EVCOMPARE:
 	jp CMPNUM                       ; 31BB  c3fc01       compare numbers
 
 ; String comparison: the left operand must be a string too.
-L31BE:
+.strings:
 	call EVPOPXX                    ; 31BE  cd2033       left operand -> XX
-	jr c, L3198                     ; 31C1  38d5
+	jr c, EVPOPERR                  ; 31C1  38d5
 	or a                            ; 31C3  b7
 	ld a, 0x11                      ; 31C4  3e11
-	jr z, L3198                     ; 31C6  28d0         left is a number: error 17
+	jr z, EVPOPERR                  ; 31C6  28d0         left is a number: error 17
 	pop de                          ; 31C8  d1
 	jp CMPSTR                       ; 31C9  c3ff01       compare strings, E = operator code
 
@@ -11490,41 +11796,41 @@ EVFUNCARG:
 	and a                           ; 31D7  a7
 	sbc hl, de                      ; 31D8  ed52
 	jp EVOPRCMP                     ; 31DA  c3c604       new '^' and top '^' too? (EVOPRCMP)
-L31DD:
+.test_token:
 	cp d                            ; 31DD  ba           new operator token E8xxH? (A = E8H)
-	jr nz, L31E7                    ; 31DE  2007
+	jr nz, .test_f15c               ; 31DE  2007
 	ld a, 0x57                      ; 31E0  3e57         code above 57H?
 	cp e                            ; 31E2  bb
 	ccf                             ; 31E3  3f
 	ret nc                          ; 31E4  d0           yes: no reduction
-	jr L31EE                        ; 31E5  1807         no: reduce
-L31E7:
+	jr .compare_top                 ; 31E5  1807         no: reduce
+.test_f15c:
 	ld hl, 0xF15C                   ; 31E7  215cf1       F15CH token?
 	and a                           ; 31EA  a7
 	sbc hl, de                      ; 31EB  ed52
 	ret z                           ; 31ED  c8           yes: no reduction
 
 ; Compare the top operator (HL) with the new one (DE): apply it when its priority is not lower.
-L31EE:
+.compare_top:
 	call EVTOPOPR                   ; 31EE  cd0233       top operator -> HL
 	ld a, e                         ; 31F1  7b           E = code of the new operator
 	cp 0x60                         ; 31F2  fe60         60H-7FH (function token)?
-	jr c, L31FA                     ; 31F4  3804
+	jr c, .test_variable            ; 31F4  3804
 	cp 0x80                         ; 31F6  fe80
 	ccf                             ; 31F8  3f
 	ret nc                          ; 31F9  d0           yes: no reduction
-L31FA:
+.test_variable:
 	call ISVARCODE                  ; 31FA  cd5533       variable entry (40H-5AH) on top?
-	jr c, L3208                     ; 31FD  3809         no: compare the priorities
+	jr c, .compare_priority         ; 31FD  3809         no: compare the priorities
 	push hl                         ; 31FF  e5
 	res 7, h                        ; 3200  cbbc         yes: compare the words without b7
 	call CMPHLDE                    ; 3202  cd4319
 	pop hl                          ; 3205  e1
-	jr L320A                        ; 3206  1802
-L3208:
+	jr .test_result                 ; 3206  1802
+.compare_priority:
 	ld a, h                         ; 3208  7c           priority of the top operator
 	cp d                            ; 3209  ba           compared with the new one's
-L320A:
+.test_result:
 	ccf                             ; 320A  3f
 	ret nc                          ; 320B  d0           top is lower: no reduction (NC)
 	call EVOPND                     ; 320C  cd6d30       apply the top operator
@@ -11533,13 +11839,26 @@ L320A:
 
 
 ;------------------------------------------------------------------------------
-; 3211H - Evaluator syntax error exits (error 1): drops the return address and the saved text
+; 3211H - Evaluator syntax error exit (error 1)
+; Evaluator syntax error exits (error 1): drops the return address and the saved text
 ; pointer, DE-1 = error position, then EVERR.
 ;------------------------------------------------------------------------------
 EVSYNERR:
 	pop de                          ; 3211  d1           drop the return address
-L3212:
+
+
+
+;------------------------------------------------------------------------------
+; 3212H - Evaluator syntax error exit, return address already dropped
+;------------------------------------------------------------------------------
+EVSYNPOP:
 	pop de                          ; 3212  d1           drop the saved text pointer
+
+
+
+;------------------------------------------------------------------------------
+; 3213H - Evaluator syntax error exit, stack already clean: DE-1 = position
+;------------------------------------------------------------------------------
 EVSYNERR2:
 	ld a, 0x01                      ; 3213  3e01         error 1
 	dec de                          ; 3215  1b           error position = one before DE
@@ -11552,35 +11871,35 @@ EVSYNERR2:
 ; Applies operators down to the matching '(' (20FDH), a ',' entry (602CH) or a variable
 ; (array) entry, whose value EVVARVAL fetches.  A ',' counts an argument in F88C and,
 ; above a '(' , calls the function (EVFUNC).  Most exits do not return but continue the
-; main loop at L2FEC after dropping the return address and the saved text pointer.
+; main loop at EVNEXT after dropping the return address and the saved text pointer.
 ;
 ; Modified registers: XX, stacks
 ;   Error conditions: CY and A = error code
 ;------------------------------------------------------------------------------
 EVCLOSE:
 	call EVOPREMPTY                 ; 3219  cd1633       operator stack empty?
-	jr z, L3235                     ; 321C  2817         yes: finished
+	jr z, .to_main_loop             ; 321C  2817         yes: finished
 	call EVTOPOPR                   ; 321E  cd0233       top operator -> HL
 	ld de, 0x2028                   ; 3221  112820       '(' entry (priority 20H)
 	call CMPHLDE                    ; 3224  cd4319
-	jr nz, L323A                    ; 3227  2011         not '(': see below
+	jr nz, .not_bracket             ; 3227  2011         not '(': see below
 	ld a, (0xFE37)                  ; 3229  3a37fe       priority of the closing element
 	cp 0x0D                         ; 322C  fe0d         CR?
 	jr z, EVSYNERR                  ; 322E  28e1         yes: '(' never closed, error 1
-L3230:
+.drop_bracket:
 	ld hl, EVOPRSP                  ; 3230  2193f8       drop the '(' from the operator stack
 	inc (hl)                        ; 3233  34
 	inc (hl)                        ; 3234  34
 
 ; Finished: drop the return address and the saved text pointer, back to the main loop.
-L3235:
+.to_main_loop:
 	pop de                          ; 3235  d1           return address
 	pop de                          ; 3236  d1
-	jp L2FEC                        ; 3237  c3ec2f       continue at L2FEC
-L323A:
+	jp EVNEXT                       ; 3237  c3ec2f       continue at EVNEXT
+.not_bracket:
 	ld de, 0x602C                   ; 323A  112c60       ',' entry (priority 60H, code 2CH)?
 	call CMPHLDE                    ; 323D  cd4319
-	jp z, L3266                     ; 3240  ca6632       yes: argument separator
+	jp z, .separator                ; 3240  ca6632       yes: argument separator
 	call ISVARCODE                  ; 3243  cd5533       variable entry on top?
 	jp nc, EVVARVAL                 ; 3246  d25f33       yes: fetch its value
 	call EVUNARY2                   ; 3249  cd9730       apply the operator (HL)
@@ -11592,14 +11911,14 @@ L323A:
 	inc (hl)                        ; 3255  34
 	call EVTOPOPR                   ; 3256  cd0233       next top operator
 	ccf                             ; 3259  3f
-	jr nc, L3235                    ; 325A  30d9         stack empty: finished
+	jr nc, .to_main_loop            ; 325A  30d9         stack empty: finished
 	ld de, 0x2028                   ; 325C  112820       '(' entry?
 	call CMPHLDE                    ; 325F  cd4319
-	jr z, L3230                     ; 3262  28cc         yes: drop it and finish
-	jr L323A                        ; 3264  18d4         no: reduce on
+	jr z, .drop_bracket             ; 3262  28cc         yes: drop it and finish
+	jr .not_bracket                 ; 3264  18d4         no: reduce on
 
 ; Separator ',' on top: one more argument / index, then array element or function call.
-L3266:
+.separator:
 	ld hl, 0xF88C                   ; 3266  218cf8       F88C: one more argument
 	inc (hl)                        ; 3269  34
 	call EVPOPOPR                   ; 326A  cdf632       drop the ','
@@ -11611,13 +11930,13 @@ L3266:
 	call EVTOPOPR                   ; 327A  cd0233
 	ld de, 0x2028                   ; 327D  112820       '(' entry?
 	call CMPHLDE                    ; 3280  cd4319
-	jr nz, L328B                    ; 3283  2006         no: another ',' ?
+	jr nz, .test_comma              ; 3283  2006         no: another ',' ?
 	call EVPOPOPR                   ; 3285  cdf632       drop the '('
 	jp EVFUNC                       ; 3288  c33534       call the function
-L328B:
+.test_comma:
 	ld de, 0x602C                   ; 328B  112c60
 	call CMPHLDE                    ; 328E  cd4319
-	jr z, L3266                     ; 3291  28d3         yes: count it
+	jr z, .separator                ; 3291  28d3         yes: count it
 	and a                           ; 3293  a7           no: NC
 	ret                             ; 3294  c9
 
@@ -11639,15 +11958,15 @@ EVPUSHXX:
 	jr z, ERR0E                     ; 3299  2821         00H: full, error 14
 	ld b, a                         ; 329B  47           B = start of the new entry
 	add a, 0x08                     ; 329C  c608         end of the new entry
-	jr nc, L32A2                    ; 329E  3002
+	jr nc, .check_room              ; 329E  3002
 	jr nz, ERR0E                    ; 32A0  201a         beyond page FAH: error 14
-L32A2:
+.check_room:
 	dec a                           ; 32A2  3d           last byte of the entry
 	ld hl, EVOPRSP                  ; 32A3  2193f8
 	cp (hl)                         ; 32A6  be           below the operator stack's top?
-	jr z, L32AB                     ; 32A7  2802
+	jr z, .store                    ; 32A7  2802
 	jr nc, ERR0E                    ; 32A9  3011         no: error 14
-L32AB:
+.store:
 	inc a                           ; 32AB  3c
 	ld (EVOPNDSP), a                ; 32AC  3292f8       EVOPNDSP := end of the entry
 	ld hl, XX                       ; 32AF  2100fa       XX -> FA:B
@@ -11657,6 +11976,12 @@ L32AB:
 	ldir                            ; 32B8  edb0
 	and a                           ; 32BA  a7
 	ret                             ; 32BB  c9
+
+
+
+;------------------------------------------------------------------------------
+; 32BCH - Error exit of the stack pushes: error 14, stacks collide
+;------------------------------------------------------------------------------
 ERR0E:
 	ld a, 0x0E                      ; 32BC  3e0e         error 14
 	scf                             ; 32BE  37
@@ -11684,9 +12009,9 @@ EVPUSHOPR:
 	dec a                           ; 32D2  3d
 	ld hl, EVOPNDSP                 ; 32D3  2192f8
 	cp (hl)                         ; 32D6  be           room above the operand stack?
-	jr z, L32DB                     ; 32D7  2802
+	jr z, .store                    ; 32D7  2802
 	jr c, ERR0E                     ; 32D9  38e1         no: error 14
-L32DB:
+.store:
 	ld (EVOPRSP), a                 ; 32DB  3293f8       EVOPRSP -= 2
 	ld h, 0xFA                      ; 32DE  26fa
 	ld l, b                         ; 32E0  68
@@ -11728,7 +12053,7 @@ EVTOPOPR:
 	ld a, (EVOPRSP)                 ; 3302  3a93f8
 	ld hl, GOSUBPTR                 ; 3305  2191f8       stack pointer at its base (GOSUBPTR)?
 	cp (hl)                         ; 3308  be
-	jp z, L33C9                     ; 3309  cac933       yes: empty, CY
+	jp z, EVRETCY                   ; 3309  cac933       yes: empty, CY
 	inc a                           ; 330C  3c           top entry is at EVOPRSP+1
 	ld h, 0xFA                      ; 330D  26fa
 	ld l, a                         ; 330F  6f
@@ -11779,15 +12104,15 @@ EVPOPDE:
 	ld hl, FORPTR                   ; 332C  2190f8       at its base (FORPTR)?
 	cp (hl)                         ; 332F  be
 	scf                             ; 3330  37
-	jr z, L3351                     ; 3331  281e         yes: empty, CY
+	jr z, .restore_regs             ; 3331  281e         yes: empty, CY
 	ld bc, 0x0008                   ; 3333  010800       entry size
 	ld h, 0xFA                      ; 3336  26fa         HL = FA00H + pointer
 	ld a, (EVOPNDSP)                ; 3338  3a92f8
 	ld l, a                         ; 333B  6f
 	or a                            ; 333C  b7
-	jr nz, L3340                    ; 333D  2001         pointer 00H means 100H: page FBH
+	jr nz, .copy_entry              ; 333D  2001         pointer 00H means 100H: page FBH
 	inc h                           ; 333F  24
-L3340:
+.copy_entry:
 	sbc hl, bc                      ; 3340  ed42         HL = start of the top entry
 	ld a, l                         ; 3342  7d
 	ld (EVOPNDSP), a                ; 3343  3292f8       pointer := entry start
@@ -11796,7 +12121,7 @@ L3340:
 	cp 0xB3                         ; 334B  feb3         string if B3H or more
 	ld a, 0x01                      ; 334D  3e01         A := 0 number / 1 string
 	sbc a, 0x00                     ; 334F  de00
-L3351:
+.restore_regs:
 	pop bc                          ; 3351  c1
 	pop hl                          ; 3352  e1
 	pop de                          ; 3353  d1
@@ -11834,31 +12159,31 @@ ISVARCODE:
 EVVARVAL:
 	ld a, (0xF88C)                  ; 335F  3a8cf8       index count so far
 	cp 0x03                         ; 3362  fe03         3 or more: CY, A = count, not a code ***?
-	jp nc, L33C9                    ; 3364  d2c933
+	jp nc, EVRETCY                  ; 3364  d2c933
 	call EVPOPOPR                   ; 3367  cdf632       drop the entry from the stack
 	ex de, hl                       ; 336A  eb           DE = name entry
 	ld a, 0x40                      ; 336B  3e40         '@' (fixed variables)?
 	cp d                            ; 336D  ba
-	jr z, L33A3                     ; 336E  2833         yes: @(n)
+	jr z, EVFIXVAR                  ; 336E  2833         yes: @(n)
 	call VARADR_I                   ; 3370  cd7f2a       array header address -> HL
 	ld a, 0x06                      ; 3373  3e06         not found: error 6
-	jr c, L33C9                     ; 3375  3852
+	jr c, EVRETCY                   ; 3375  3852
 	push de                         ; 3377  d5
 	call EVARRAY                    ; 3378  cdcb33       pop the indices, element address -> HL
 	ld b, a                         ; 337B  47           B = element size (from ARRAYIND)
 	pop de                          ; 337C  d1
 	ret c                           ; 337D  d8
 	bit 5, e                        ; 337E  cb6b         string array?
-	jr z, L338F                     ; 3380  280d
+	jr z, .number                   ; 3380  280d
 	ld de, INBUF                    ; 3382  111df2       string element -> INBUF (new: F480H)
 	call VARGET_I                   ; 3385  cd692c
 	ex de, hl                       ; 3388  eb
 	call STRTEMP                    ; 3389  cd5f38       temporary string -> XX
 	ret c                           ; 338C  d8
-	jr L3392                        ; 338D  1803
-L338F:
+	jr .one_argument                ; 338D  1803
+.number:
 	call VARGETXX                   ; 338F  cd642c       number: element -> XX
-L3392:
+.one_argument:
 	xor a                           ; 3392  af
 	inc a                           ; 3393  3c
 	ld (0xF88C), a                  ; 3394  328cf8       F88C := 1
@@ -11881,11 +12206,16 @@ EVPOPINT:
 	call ROUNDXX                    ; 339D  cdf733       round to 10 digits (CY = error 37 ignored)
 	jp EVPOPINT2                    ; 33A0  c3b63f       XX -> integer DE (BCDBIN)
 
-; Fixed variable @(n): n -> B, FIXVARCHK gives the address of variable n.
-L33A3:
+
+
+;------------------------------------------------------------------------------
+; 33A3H - Gets the value of the fixed variable @(n)
+; n -> B, FIXVARCHK gives the address of variable n.
+;------------------------------------------------------------------------------
+EVFIXVAR:
 	push de                         ; 33A3  d5
 	call EVPOPINT                   ; 33A4  cd9833       index n -> DE
-	jr c, L33C8                     ; 33A7  381f
+	jr c, .drop_name                ; 33A7  381f
 	nop                             ; 33A9  00           patched out (6 NOPs)
 	nop                             ; 33AA  00
 	nop                             ; 33AB  00
@@ -11898,19 +12228,23 @@ L33A3:
 	call FIXVARCHK                  ; 33B2  cdb22b       address -> HL
 	ret c                           ; 33B5  d8
 	bit 5, e                        ; 33B6  cb6b         string variable?
-	jr nz, L33C3                    ; 33B8  2009
+	jr nz, .string                  ; 33B8  2009
 	ld de, XX                       ; 33BA  1100fa       number: 8 bytes -> XX
 	ld bc, 0x0008                   ; 33BD  010800
 	ldir                            ; 33C0  edb0
 	ret                             ; 33C2  c9
-L33C3:
+.string:
 	ld b, 0x10                      ; 33C3  0610         string: 16 bytes -> temporary string
 	jp STRTEMP                      ; 33C5  c35f38
-L33C8:
+.drop_name:
 	pop de                          ; 33C8  d1           error: drop the name
 
-; Shared error exit: CY, A = error code.
-L33C9:
+
+
+;------------------------------------------------------------------------------
+; 33C9H - Shared error exit: CY, A = error code
+;------------------------------------------------------------------------------
+EVRETCY:
 	scf                             ; 33C9  37
 	ret                             ; 33CA  c9
 
@@ -11934,25 +12268,25 @@ EVARRAY:
 	pop hl                          ; 33D2  e1
 	pop de                          ; 33D3  d1
 	bit 7, d                        ; 33D4  cb7a         two dimensions?
-	jr nz, L33DF                    ; 33D6  2007
+	jr nz, .two_dimensions          ; 33D6  2007
 	call EVPOPINT                   ; 33D8  cd9833       one index -> DE
 	ret c                           ; 33DB  d8
 	xor a                           ; 33DC  af           A = 0: one dimension
-	jr L33F4                        ; 33DD  1815
-L33DF:
-	call S3F8E                      ; 33DF  cd8e3f       last index -> DE, NZ if above 255
+	jr .get_address                 ; 33DD  1815
+.two_dimensions:
+	call EVPOPBYTE                  ; 33DF  cd8e3f       last index -> DE, NZ if above 255
 	ret c                           ; 33E2  d8
 	ld a, 0x13                      ; 33E3  3e13         error 19
-	jr nz, L33C9                    ; 33E5  20e2         above 255: error 19
+	jr nz, EVRETCY                  ; 33E5  20e2         above 255: error 19
 	ld b, e                         ; 33E7  43           B = last index
-	call S3F8E                      ; 33E8  cd8e3f       first index -> DE
+	call EVPOPBYTE                  ; 33E8  cd8e3f       first index -> DE
 	ret c                           ; 33EB  d8
 	ld a, 0x13                      ; 33EC  3e13
-	jr nz, L33C9                    ; 33EE  20d9         above 255: error 19
+	jr nz, EVRETCY                  ; 33EE  20d9         above 255: error 19
 	ld d, e                         ; 33F0  53           D = first, E = last
 	ld e, b                         ; 33F1  58
 	ld a, 0x01                      ; 33F2  3e01         A = 1: two dimensions
-L33F4:
+.get_address:
 	jp ARRAYIND_I                   ; 33F4  c32c23       element address -> HL
 
 
@@ -11972,33 +12306,33 @@ ROUNDXX:
 	ret nc                          ; 33FC  d0           yes: integer / string, unchanged
 	ld a, (0xFA07)                  ; 33FD  3a07fa
 	cp 0x50                         ; 3400  fe50         guard byte below 50H?
-	jr c, L342B                     ; 3402  3827         yes: just clear it
+	jr c, .clear_guard              ; 3402  3827         yes: just clear it
 	push hl                         ; 3404  e5
 	ld b, 0x01                      ; 3405  0601         carry 1 into the last digit
 	ld hl, 0xFA06                   ; 3407  2106fa       HL -> XX+6
 	ld c, 0x05                      ; 340A  0e05         5 digit bytes
-L340C:
+.next_digits:
 	ld a, (hl)                      ; 340C  7e
 	add a, b                        ; 340D  80
 	daa                             ; 340E  27
 	ld (hl), a                      ; 340F  77
-	jr nc, L342A                    ; 3410  3018         no carry out: done
+	jr nc, .restore_hl              ; 3410  3018         no carry out: done
 	dec hl                          ; 3412  2b
 	dec c                           ; 3413  0d
-	jr nz, L340C                    ; 3414  20f6
+	jr nz, .next_digits             ; 3414  20f6
 	ld a, (XX)                      ; 3416  3a00fa       all digits wrapped: exponent + 1
 	inc a                           ; 3419  3c
 	bit 7, a                        ; 341A  cb7f
-	jr nz, L3422                    ; 341C  2004         negative exponent: no check
+	jr nz, .set_exponent            ; 341C  2004         negative exponent: no check
 	cp 0x64                         ; 341E  fe64         100 or more?
 	jr nc, ERR25                    ; 3420  300e         yes: error 37
-L3422:
+.set_exponent:
 	ld (XX), a                      ; 3422  3200fa
 	ld a, 0x10                      ; 3425  3e10         mantissa is now 1.0000...
 	ld (0xFA02), a                  ; 3427  3202fa
-L342A:
+.restore_hl:
 	pop hl                          ; 342A  e1
-L342B:
+.clear_guard:
 	xor a                           ; 342B  af           clear the guard byte XX+7
 	ld (0xFA07), a                  ; 342C  3207fa
 	ret                             ; 342F  c9
@@ -12029,6 +12363,12 @@ EVFUNC:
 	ld a, 0x12                      ; 343B  3e12         error 18 if none
 	ret c                           ; 343D  d8
 	ex de, hl                       ; 343E  eb           DE = function token
+
+
+
+;------------------------------------------------------------------------------
+; 343FH - Calls the handler of function token DE, argument in XX
+;------------------------------------------------------------------------------
 EVFUNC2:
 	call COMMADR                    ; 343F  cdbc02       token -> handler HL, bank C, attribute A
 	ld b, a                         ; 3442  47
@@ -12036,47 +12376,47 @@ EVFUNC2:
 	ret c                           ; 3445  d8
 	ld a, b                         ; 3446  78
 	bit 2, a                        ; 3447  cb57         attribute b2 set: no argument check?
-	jr nz, L3471                    ; 3449  2026
+	jr nz, .set_ports               ; 3449  2026
 	and 0x03                        ; 344B  e603         b0-1 = argument count
-	jr z, L3471                     ; 344D  2822         none: no check
+	jr z, .set_ports                ; 344D  2822         none: no check
 	push bc                         ; 344F  c5
 	ld b, a                         ; 3450  47
 	ld a, (0xF88C)                  ; 3451  3a8cf8       arguments counted so far
 	xor b                           ; 3454  a8
 	ld a, 0x12                      ; 3455  3e12         differs from the count wanted: error 18
 	pop bc                          ; 3457  c1
-	jp nz, L33C9                    ; 3458  c2c933
+	jp nz, EVRETCY                  ; 3458  c2c933
 	ld a, (0xFA04)                  ; 345B  3a04fa       type of the argument in XX+4
 	cp 0xB3                         ; 345E  feb3         error 17 if the type is wrong
 	ld a, 0x11                      ; 3460  3e11
 	bit 5, b                        ; 3462  cb68
-	jr nc, L3469                    ; 3464  3003         string argument?
+	jr nc, .string_argument         ; 3464  3003         string argument?
 	ret z                           ; 3466  c8           number given: attribute b5 clear: error 17
-	jr L346B                        ; 3467  1802
-L3469:
+	jr .store_count                 ; 3467  1802
+.string_argument:
 	scf                             ; 3469  37
 	ret nz                          ; 346A  c0           string given, number wanted: error 17
-L346B:
+.store_count:
 	ld a, b                         ; 346B  78           F88C := argument count
 	and 0x03                        ; 346C  e603
 	ld (0xF88C), a                  ; 346E  328cf8
 
 ; Set up port 31H and 3DH and call the handler.
-L3471:
+.set_ports:
 	in a, (P_BANK)                  ; 3471  db31         save port 31H
 	push af                         ; 3473  f5
 	bit 7, h                        ; 3474  cb7c         handler at 8000H or above?
-	jr z, L347E                     ; 3476  2806
+	jr z, .low_handler              ; 3476  2806
 	and 0x0E                        ; 3478  e60e         yes: keep bits 1-3 ...
 	or 0x60                         ; 347A  f660         ... and set bits 4-6 := 6 (page 2 bank 6?)
-	jr L3485                        ; 347C  1807
-L347E:
+	jr .call_handler                ; 347C  1807
+.low_handler:
 	and 0x70                        ; 347E  e670         no: A = C (bank from COMMADR)
 	ld b, a                         ; 3480  47
 	ld a, c                         ; 3481  79
 	and 0x0E                        ; 3482  e60e
 	or c                            ; 3484  b1           and 0EH / or c is a no-op, B unused ***?
-L3485:
+.call_handler:
 	out (P_BANK), a                 ; 3485  d331         new port 31H
 	ld a, (PORT3D_M)                ; 3487  3a7df0       save the port 3DH mirror
 	push af                         ; 348A  f5
@@ -12090,7 +12430,8 @@ L3485:
 
 
 ;------------------------------------------------------------------------------
-; 3496H - Return from a function handler: restore ports 3DH and 31H, A and flags kept (BC is lost)
+; 3496H - Return from a function handler: restores ports 3DH and 31H
+; A and flags are kept, BC is lost.
 ;------------------------------------------------------------------------------
 EVFUNCRET:
 	push af                         ; 3496  f5           result A and flags -> BC
@@ -12154,22 +12495,22 @@ BCDPI:
 ;------------------------------------------------------------------------------
 EVELEM:
 	cp 0x2E                         ; 34BE  fe2e         '.'?
-	jr z, L34CA                     ; 34C0  2808         yes: number
+	jr z, .number                   ; 34C0  2808         yes: number
 	cp 0x30                         ; 34C2  fe30         below '0'?
-	jr c, L34D0                     ; 34C4  380a
+	jr c, .not_digit                ; 34C4  380a
 	cp 0x3A                         ; 34C6  fe3a         above '9'?
-	jr nc, L34D0                    ; 34C8  3006
-L34CA:
+	jr nc, .not_digit               ; 34C8  3006
+.number:
 	ex de, hl                       ; 34CA  eb
 	call ASC2NUM                    ; 34CB  cd281a       number -> XX (kind 1)
 	ex de, hl                       ; 34CE  eb
 	ret                             ; 34CF  c9
-L34D0:
+.not_digit:
 	cp 0x40                         ; 34D0  fe40         '@' to 'Z'?
-	jr c, L34D9                     ; 34D2  3805
+	jr c, .not_letter               ; 34D2  3805
 	cp 0x5B                         ; 34D4  fe5b
 	jp c, EVVARIABLE                ; 34D6  da6936       yes: variable name
-L34D9:
+.not_letter:
 	cp 0x2B                         ; 34D9  fe2b         '+' or '-'?
 	jp z, EVSIGN                    ; 34DB  ca9c35
 	cp 0x2D                         ; 34DE  fe2d
@@ -12228,8 +12569,8 @@ L34D9:
 	pop de                          ; 355E  d1
 	cp 0x52                         ; 355F  fe52         second byte below 52H?
 	jp c, EVEND                     ; 3561  da3a38       yes: end of the expression
-	cp 0x60                         ; 3564  fe60         60H or more: see L3594
-	jr nc, L3594                    ; 3566  302c
+	cp 0x60                         ; 3564  fe60         60H or more: see .test_function
+	jr nc, .test_function           ; 3566  302c
 
 ; Second byte 52H-5FH: a function with an argument or a command-type function (TIME$ ...).
 ; E8xxH with xx above 57H needs a '"' behind it, F15CH needs '('; else EVCMDFUNC.
@@ -12237,34 +12578,34 @@ L34D9:
 	push de                         ; 3569  d5
 	ld a, 0xE8                      ; 356A  3ee8         E8xxH token?
 	cp h                            ; 356C  bc
-	jr nz, L3578                    ; 356D  2009
+	jr nz, .test_f15c               ; 356D  2009
 	ld a, 0x57                      ; 356F  3e57
 	cp l                            ; 3571  bd           code 57H or below: command-type
-	jr nc, L358E                    ; 3572  301a
+	jr nc, .command_type            ; 3572  301a
 	ld a, 0x22                      ; 3574  3e22         next character expected: '"'
-	jr L3582                        ; 3576  180a
-L3578:
+	jr .test_next_char              ; 3576  180a
+.test_f15c:
 	ld bc, 0xF15C                   ; 3578  015cf1       F15CH token?
 	and a                           ; 357B  a7
 	sbc hl, bc                      ; 357C  ed42
-	jr nz, L358E                    ; 357E  200e         no: command-type
+	jr nz, .command_type            ; 357E  200e         no: command-type
 	ld a, 0x28                      ; 3580  3e28         next character expected: '('
-L3582:
+.test_next_char:
 	inc de                          ; 3582  13           step past the token
 	inc de                          ; 3583  13
 	ex de, hl                       ; 3584  eb
 	cp (hl)                         ; 3585  be           the expected character follows?
-	jr nz, L358E                    ; 3586  2006
+	jr nz, .command_type            ; 3586  2006
 	pop de                          ; 3588  d1
 	pop hl                          ; 3589  e1
 	ld a, h                         ; 358A  7c
 	jp EVFUNCTOK                    ; 358B  c38737       yes: function with an argument
-L358E:
+.command_type:
 	pop de                          ; 358E  d1
 	pop hl                          ; 358F  e1
 	ld a, h                         ; 3590  7c
 	jp EVCMDFUNC                    ; 3591  c39f37       no: command-type function
-L3594:
+.test_function:
 	cp 0x80                         ; 3594  fe80         second byte 60H-7FH?
 	jp c, EVFUNCTOK                 ; 3596  da8737       yes: function token
 	jp EVEND                        ; 3599  c33a38       80H or more: end of the expression
@@ -12279,7 +12620,7 @@ L3594:
 EVSIGN:
 	ld hl, EVFLAGS                  ; 359C  2139fe
 	bit 0, (hl)                     ; 359F  cb46         operand expected?
-	jr z, L35DA                     ; 35A1  2837         no: binary operator
+	jr z, .binary                   ; 35A1  2837         no: binary operator
 	push af                         ; 35A3  f5
 	ld a, (ELEMKIND)                ; 35A4  3a81f8       kind of the previous element
 	dec a                           ; 35A7  3d
@@ -12289,23 +12630,23 @@ EVSIGN:
 	pop af                          ; 35B0  f1           sign positive
 	res 1, (hl)                     ; 35B1  cb8e
 	cp 0x2B                         ; 35B3  fe2b         '+': leave the sign
-	jr z, L35BB                     ; 35B5  2804
-L35B7:
+	jr z, .next_sign                ; 35B5  2804
+.toggle_sign:
 	ld a, (hl)                      ; 35B7  7e           '-': toggle the sign
 	xor 0x02                        ; 35B8  ee02
 	ld (hl), a                      ; 35BA  77
-L35BB:
+.next_sign:
 	inc de                          ; 35BB  13           look at the next character
 	ld a, (de)                      ; 35BC  1a
 	cp 0x2B                         ; 35BD  fe2b
-	jr z, L35BB                     ; 35BF  28fa
+	jr z, .next_sign                ; 35BF  28fa
 	cp 0x2D                         ; 35C1  fe2d
-	jr z, L35B7                     ; 35C3  28f2
+	jr z, .toggle_sign              ; 35C3  28f2
 	ld a, 0x2D                      ; 35C5  3e2d         resulting sign
 	bit 1, (hl)                     ; 35C7  cb4e
-	jr nz, L35CD                    ; 35C9  2002
+	jr nz, .store_sign              ; 35C9  2002
 	ld a, 0x2B                      ; 35CB  3e2b
-L35CD:
+.store_sign:
 	ld (EVOPER), a                  ; 35CD  3236fe       operator code
 	ld a, 0x85                      ; 35D0  3e85         priority 85H (unary)
 	ld (0xFE37), a                  ; 35D2  3237fe
@@ -12313,14 +12654,14 @@ L35CD:
 	jp EVSETKIND                    ; 35D7  c35a38
 
 ; Binary + / -: the previous element must be an operand or ')'.
-L35DA:
+.binary:
 	push af                         ; 35DA  f5
 	ld a, (ELEMKIND)                ; 35DB  3a81f8       kind of the previous element
 	dec a                           ; 35DE  3d
-	jr z, L35E6                     ; 35DF  2805         operand: ok
+	jr z, .store_operator           ; 35DF  2805         operand: ok
 	cp 0x04                         ; 35E1  fe04
 	jp nz, EVERR01A                 ; 35E3  c25338       other kinds: error 1
-L35E6:
+.store_operator:
 	pop af                          ; 35E6  f1
 	ld (EVOPER), a                  ; 35E7  3236fe       code
 	ld a, 0x81                      ; 35EA  3e81         priority 81H
@@ -12339,23 +12680,23 @@ L35E6:
 EVSTRING:
 	ld a, (ELEMKIND)                ; 35F5  3a81f8       kind of the previous element
 	or a                            ; 35F8  b7
-	jr z, L3606                     ; 35F9  280b         start: ok
+	jr z, .get_string               ; 35F9  280b         start: ok
 	dec a                           ; 35FB  3d
 	dec a                           ; 35FC  3d
-	jr z, L361D                     ; 35FD  281e         after a unary sign: error 131?
+	jr z, .after_sign               ; 35FD  281e         after a unary sign: error 131?
 	dec a                           ; 35FF  3d
-	jr z, L3606                     ; 3600  2804         after a binary operator: ok
+	jr z, .get_string               ; 3600  2804         after a binary operator: ok
 	dec a                           ; 3602  3d
 	jp nz, EVERR01                  ; 3603  c25438       not a function: error 1
-L3606:
+.get_string:
 	inc de                          ; 3606  13           past the opening quote
 	push de                         ; 3607  d5
 	dec de                          ; 3608  1b
 	ex de, hl                       ; 3609  eb
 	call SKIPQUOTE                  ; 360A  cd2c25       BC = length with the quotes
-	jr c, L3610                     ; 360D  3801         CY: no closing quote, skip the extra dec
+	jr c, .store_string             ; 360D  3801         CY: no closing quote, skip the extra dec
 	dec bc                          ; 360F  0b           closing quote found: drop it from length
-L3610:
+.store_string:
 	dec bc                          ; 3610  0b
 	ex de, hl                       ; 3611  eb           DE = text after the string
 	ld b, c                         ; 3612  41           B = length of the contents
@@ -12365,9 +12706,9 @@ L3610:
 	pop de                          ; 3618  d1
 	ret c                           ; 3619  d8
 	jp EVOPND1                      ; 361A  c35838       kind 1 (operand)
-L361D:
+.after_sign:
 	ld a, 0x83                      ; 361D  3e83         after a unary sign: error 131
-	jp L3851                        ; 361F  c35138
+	jp EVERRCY                      ; 361F  c35138
 
 
 
@@ -12380,30 +12721,30 @@ EVRELOP:
 	push af                         ; 3622  f5           previous element must be an operand
 	ld a, (ELEMKIND)                ; 3623  3a81f8
 	dec a                           ; 3626  3d           or ')': else error 1
-	jr z, L362E                     ; 3627  2805
+	jr z, .first_char               ; 3627  2805
 	cp 0x04                         ; 3629  fe04
 	jp nz, EVERR01A                 ; 362B  c25338
-L362E:
+.first_char:
 	pop af                          ; 362E  f1
 	ld bc, 0x0101                   ; 362F  010101       B = C = 1
 	cp 0x3C                         ; 3632  fe3c         '<': code 1
-	jr z, L363D                     ; 3634  2807
+	jr z, .second_char              ; 3634  2807
 	inc c                           ; 3636  0c
 	cp 0x3E                         ; 3637  fe3e         '>': code 2
-	jr z, L363D                     ; 3639  2802
+	jr z, .second_char              ; 3639  2802
 	ld c, 0x04                      ; 363B  0e04         '=': code 4
-L363D:
+.second_char:
 	inc de                          ; 363D  13           look at the next character
 	ld a, (de)                      ; 363E  1a
 	cp 0x3C                         ; 363F  fe3c         '<' follows?
-	jr z, L364E                     ; 3641  280b
+	jr z, .combine                  ; 3641  280b
 	inc b                           ; 3643  04           '>' follows: B = 2
 	cp 0x3E                         ; 3644  fe3e
-	jr z, L364E                     ; 3646  2806
+	jr z, .combine                  ; 3646  2806
 	cp 0x3D                         ; 3648  fe3d         '=' follows: B = 4
-	jr nz, L365E                    ; 364A  2012         none: a single-character operator
+	jr nz, .store_operator          ; 364A  2012         none: a single-character operator
 	ld b, 0x04                      ; 364C  0604
-L364E:
+.combine:
 	ld a, b                         ; 364E  78           second code must be higher
 	cp c                            ; 364F  b9
 	jp c, EVERR01                   ; 3650  da5438       not higher: error 1
@@ -12411,11 +12752,11 @@ L364E:
 	inc de                          ; 3656  13           past the second character
 	add a, c                        ; 3657  81           sum: <> = 3, <= = 5, >= = 6
 	cp 0x03                         ; 3658  fe03         3 (<>) becomes code 0
-	jr nz, L365D                    ; 365A  2001
+	jr nz, .store_code              ; 365A  2001
 	xor a                           ; 365C  af
-L365D:
+.store_code:
 	ld c, a                         ; 365D  4f
-L365E:
+.store_operator:
 	ld h, 0x80                      ; 365E  2680         priority 80H
 	ld l, c                         ; 3660  69
 	ld (EVOPER), hl                 ; 3661  2236fe       operator := 80H:code
@@ -12445,49 +12786,49 @@ EVVARIABLE:
 	ex de, hl                       ; 367D  eb
 	push hl                         ; 367E  e5
 	bit 7, e                        ; 367F  cb7b         array element?
-	jr z, L368E                     ; 3681  280b
+	jr z, .simple                   ; 3681  280b
 	ld hl, EVDEPTH                  ; 3683  2138fe       yes: nesting depth + 1
 	inc (hl)                        ; 3686  34
 	ld (EVOPER), de                 ; 3687  ed5336fe     the name entry is the operator
 	xor a                           ; 368B  af           kind 0
-	jr L36CA                        ; 368C  183c
-L368E:
+	jr .set_kind                    ; 368C  183c
+.simple:
 	ld hl, XX                       ; 368E  2100fa       simple variable: clear XX
 	ld a, 0x08                      ; 3691  3e08
 	call CLRN                       ; 3693  cdb919
 	bit 5, e                        ; 3696  cb6b         string variable?
-	jr z, L36A3                     ; 3698  2809
+	jr z, .look_up                  ; 3698  2809
 	push de                         ; 369A  d5           start with an empty temporary string
 	ld b, 0x00                      ; 369B  0600
 	call STRTEMP                    ; 369D  cd5f38
 	pop de                          ; 36A0  d1
-	jr c, L36D1                     ; 36A1  382e
-L36A3:
+	jr c, .ret_error                ; 36A1  382e
+.look_up:
 	call VARADR_I                   ; 36A3  cd7f2a       data address -> HL
-	jr c, L36C8                     ; 36A6  3820         not found: stays 0 / empty
+	jr c, .operand                  ; 36A6  3820         not found: stays 0 / empty
 	bit 5, e                        ; 36A8  cb6b         string variable?
-	jr z, L36C0                     ; 36AA  2814
+	jr z, .number                   ; 36AA  2814
 	ld de, INBUF                    ; 36AC  111df2       16 bytes -> INBUF (new: F480H)
 	ld b, 0x10                      ; 36AF  0610
 	call VARGET_I                   ; 36B1  cd692c
 	ld hl, INBUF                    ; 36B4  211df2
 	ld b, 0x10                      ; 36B7  0610
 	call STRTEMP                    ; 36B9  cd5f38       -> temporary string XX
-	jr c, L36D1                     ; 36BC  3813
-	jr L36C8                        ; 36BE  1808
-L36C0:
+	jr c, .ret_error                ; 36BC  3813
+	jr .operand                     ; 36BE  1808
+.number:
 	ld de, XX                       ; 36C0  1100fa       number: 8 bytes -> XX
 	ld b, 0x08                      ; 36C3  0608
 	call VARGET_I                   ; 36C5  cd692c
-L36C8:
+.operand:
 	ld a, 0x01                      ; 36C8  3e01         kind 1 (operand)
-L36CA:
+.set_kind:
 	ld (ELEMKIND), a                ; 36CA  3281f8       ELEMKIND := kind
 	pop hl                          ; 36CD  e1           DE = text after the name
 	ex de, hl                       ; 36CE  eb
 	and a                           ; 36CF  a7
 	ret                             ; 36D0  c9
-L36D1:
+.ret_error:
 	pop hl                          ; 36D1  e1           error: drop the saved pointer
 	ret                             ; 36D2  c9
 
@@ -12500,21 +12841,21 @@ EVMULOP:
 	push af                         ; 36D3  f5
 	ld a, (ELEMKIND)                ; 36D4  3a81f8
 	dec a                           ; 36D7  3d
-	jr z, L36DF                     ; 36D8  2805
+	jr z, .set_priority             ; 36D8  2805
 	cp 0x04                         ; 36DA  fe04
 	jp nz, EVERR01A                 ; 36DC  c25338       must follow an operand or ')': else error 1
-L36DF:
+.set_priority:
 	pop af                          ; 36DF  f1
 	ld h, 0x83                      ; 36E0  2683         priority 83H for '\'
 	cp 0x5C                         ; 36E2  fe5c         '\'?
-	jr z, L36F1                     ; 36E4  280b
+	jr z, .store_operator           ; 36E4  280b
 	inc h                           ; 36E6  24           84H for '*'
 	cp 0x2A                         ; 36E7  fe2a
-	jr z, L36F1                     ; 36E9  2806
+	jr z, .store_operator           ; 36E9  2806
 	cp 0x2F                         ; 36EB  fe2f         '/'?
-	jr z, L36F1                     ; 36ED  2802
+	jr z, .store_operator           ; 36ED  2802
 	ld h, 0x86                      ; 36EF  2686         else '^': 86H
-L36F1:
+.store_operator:
 	ld l, a                         ; 36F1  6f
 	ld (EVOPER), hl                 ; 36F2  2236fe       operator := priority:code
 	ld hl, EVFLAGS                  ; 36F5  2139fe
@@ -12573,10 +12914,10 @@ EVRPAREN:
 	push af                         ; 3737  f5
 	ld a, (ELEMKIND)                ; 3738  3a81f8
 	dec a                           ; 373B  3d
-	jr z, L3743                     ; 373C  2805         operand or ')' before it?
+	jr z, .close_bracket            ; 373C  2805         operand or ')' before it?
 	cp 0x04                         ; 373E  fe04
 	jp nz, EVERR01A                 ; 3740  c25338       no: error 1
-L3743:
+.close_bracket:
 	pop af                          ; 3743  f1
 	ld l, a                         ; 3744  6f
 	ld h, 0x10                      ; 3745  2610         priority 10H
@@ -12676,22 +13017,22 @@ EVCMDFUNC:
 	in a, (P_BANK)                  ; 37BE  db31         save port 31H
 	push af                         ; 37C0  f5
 	bit 7, h                        ; 37C1  cb7c         handler at 8000H or above?
-	jr z, L37CB                     ; 37C3  2806
+	jr z, .low_handler              ; 37C3  2806
 	and 0x0E                        ; 37C5  e60e         page 2 := bank 6, as in EVFUNC
 	or 0x60                         ; 37C7  f660
-	jr L37D2                        ; 37C9  1807
-L37CB:
+	jr .call_handler                ; 37C9  1807
+.low_handler:
 	and 0x70                        ; 37CB  e670         A = C (as in EVFUNC ***?)
 	ld b, a                         ; 37CD  47
 	ld a, c                         ; 37CE  79
 	and 0x0E                        ; 37CF  e60e
 	or c                            ; 37D1  b1
-L37D2:
+.call_handler:
 	out (P_BANK), a                 ; 37D2  d331         new port 31H
 	ld a, (PORT3D_M)                ; 37D4  3a7df0       save the port 3DH mirror
 	push af                         ; 37D7  f5
 	xor a                           ; 37D8  af           F88C := 0 ...
-	call S3F95                      ; 37D9  cd953f       ... and the port 3DH mirror := 0
+	call SETPORT3DM                 ; 37D9  cd953f       ... and the port 3DH mirror := 0
 	out (P_ROMSEL), a               ; 37DC  d33d         port 3DH := 0
 	ld bc, EVCMDRET                 ; 37DE  01e737       the handler returns to EVCMDRET
 	push bc                         ; 37E1  c5
@@ -12711,10 +13052,10 @@ EVCMDRET:
 	ld (PORT3D_M), a                ; 37EA  327df0       restore port 3DH
 	out (P_ROMSEL), a               ; 37ED  d33d
 	pop af                          ; 37EF  f1
-	jp L3F9C                        ; 37F0  c39c3f       restore port 31H and F88C (L3F9C)
-L37F3:
+	jp EVCMDRETPATCH                ; 37F0  c39c3f       restore port 31H and F88C (EVCMDRETPATCH)
+.test_result:
 	pop af                          ; 37F3  f1           result flags
-	jr c, L3851                     ; 37F4  385b         error: CY, A = code
+	jr c, EVERRCY                   ; 37F4  385b         error: CY, A = code
 	ld de, (PROCPTR)                ; 37F6  ed5b00fe     DE = text after the element
 	jr EVOPND1                      ; 37FA  185c         kind 1 (operand in XX)
 
@@ -12726,11 +13067,17 @@ L37F3:
 ;------------------------------------------------------------------------------
 EVANDOR:
 	ld a, 0x70                      ; 37FC  3e70         priority 70H
-	jr L3804                        ; 37FE  1804
+	jr EVMOD.store_operator         ; 37FE  1804
+
+
+
+;------------------------------------------------------------------------------
+; 3800H - MOD (token F250H): binary operator, priority 82H, code 55H
+;------------------------------------------------------------------------------
 EVMOD:
 	ld a, 0x82                      ; 3800  3e82         MOD: priority 82H
 	ld l, 0x55                      ; 3802  2e55         code 55H
-L3804:
+.store_operator:
 	ld (0xFE37), a                  ; 3804  3237fe       priority
 	ld a, l                         ; 3807  7d
 	ld (EVOPER), a                  ; 3808  3236fe       code
@@ -12738,10 +13085,10 @@ L3804:
 	push af                         ; 380C  f5
 	ld a, (ELEMKIND)                ; 380D  3a81f8
 	dec a                           ; 3810  3d
-	jr z, L3818                     ; 3811  2805
+	jr z, .operand_expected         ; 3811  2805
 	cp 0x04                         ; 3813  fe04
 	jp nz, EVERR01A                 ; 3815  c25338       must follow an operand or ')': else error 1
-L3818:
+.operand_expected:
 	pop af                          ; 3818  f1
 	ld hl, EVFLAGS                  ; 3819  2139fe       operand expected again
 	set 0, (hl)                     ; 381C  cbc6
@@ -12759,10 +13106,10 @@ EVCOMMA:
 	push af                         ; 3824  f5
 	ld a, (ELEMKIND)                ; 3825  3a81f8
 	dec a                           ; 3828  3d
-	jr z, L3830                     ; 3829  2805
+	jr z, .store_operator           ; 3829  2805
 	cp 0x04                         ; 382B  fe04
 	jp nz, EVERR01A                 ; 382D  c25338       must follow an operand or ')': else error 1
-L3830:
+.store_operator:
 	pop af                          ; 3830  f1
 	ld hl, 0x602C                   ; 3831  212c60       priority 60H, code 2CH
 	ld (EVOPER), hl                 ; 3834  2236fe
@@ -12779,27 +13126,57 @@ EVEND:
 	push af                         ; 383A  f5
 	ld a, (ELEMKIND)                ; 383B  3a81f8
 	dec a                           ; 383E  3d
-	jr z, L3846                     ; 383F  2805
+	jr z, .store_end                ; 383F  2805
 	cp 0x04                         ; 3841  fe04
 	jp nz, EVERR01A                 ; 3843  c25338       must follow an operand or ')': else error 1
-L3846:
+.store_end:
 	pop af                          ; 3846  f1
 	ld h, a                         ; 3847  67           priority := the ending character
 	ld l, 0x00                      ; 3848  2e00
 	ld (EVOPER), hl                 ; 384A  2236fe
 	ld a, 0x06                      ; 384D  3e06         kind 6
 	jr EVSETKIND                    ; 384F  1809
-L3851:
+
+
+
+;------------------------------------------------------------------------------
+; 3851H - Evaluator element error: sets CY, A = error code
+;------------------------------------------------------------------------------
+EVERRCY:
 	scf                             ; 3851  37           CY, A = error code
 	ret                             ; 3852  c9
+
+
+
+;------------------------------------------------------------------------------
+; 3853H - Evaluator element error 1, AF still on the stack
+;------------------------------------------------------------------------------
 EVERR01A:
 	pop af                          ; 3853  f1           drop the saved AF
+
+
+
+;------------------------------------------------------------------------------
+; 3854H - Evaluator element error 1 (syntax)
+;------------------------------------------------------------------------------
 EVERR01:
 	ld a, 0x01                      ; 3854  3e01         error 1, CY
 	scf                             ; 3856  37
 	ret                             ; 3857  c9
+
+
+
+;------------------------------------------------------------------------------
+; 3858H - Evaluator element exit: kind 1 (operand)
+;------------------------------------------------------------------------------
 EVOPND1:
 	ld a, 0x01                      ; 3858  3e01         kind 1 (operand)
+
+
+
+;------------------------------------------------------------------------------
+; 385AH - Evaluator element exit: ELEMKIND := A, NC
+;------------------------------------------------------------------------------
 EVSETKIND:
 	ld (ELEMKIND), a                ; 385A  3281f8       ELEMKIND := A, NC
 	and a                           ; 385D  a7
@@ -12822,15 +13199,15 @@ STRTEMP:
 	ld c, 0x00                      ; 3860  0e00         C = length counter
 	xor a                           ; 3862  af
 	cp b                            ; 3863  b8           maximum 0: empty string
-	jr z, L386E                     ; 3864  2808
-L3866:
+	jr z, .length_known             ; 3864  2808
+.next_char:
 	ld a, (hl)                      ; 3866  7e
 	or a                            ; 3867  b7           00H: end of the string
-	jr z, L386E                     ; 3868  2804
+	jr z, .length_known             ; 3868  2804
 	inc hl                          ; 386A  23
 	inc c                           ; 386B  0c
-	djnz L3866                      ; 386C  10f8
-L386E:
+	djnz .next_char                 ; 386C  10f8
+.length_known:
 	pop hl                          ; 386E  e1           HL -> string again
 	ld b, c                         ; 386F  41           B = length
 	ld a, (STRBUFP)                 ; 3870  3a94f8       string buffer fill pointer
@@ -12854,9 +13231,9 @@ L386E:
 	ld b, 0x00                      ; 3893  0600
 	xor a                           ; 3895  af           length 0: nothing to copy
 	cp c                            ; 3896  b9
-	jr z, L389B                     ; 3897  2802
+	jr z, .ret_nc                   ; 3897  2802
 	ldir                            ; 3899  edb0         string -> buffer
-L389B:
+.ret_nc:
 	and a                           ; 389B  a7           NC
 	ret                             ; 389C  c9
 ERR0F:
@@ -13048,7 +13425,7 @@ CLOSEALL_T:
 NEXTLINEB_T:
 	push hl                         ; 3956  e5           target of the undocumented jump-table entry 02EEH
 	push hl                         ; 3957  e5
-	ld hl, 0x40BD                   ; 3958  21bd40       target B3b:NEXTLINEB (slot 40BDH, jump-table entry 02EEH)
+	ld hl, 0x40BD                   ; 3958  21bd40       target B3b:NEXTLINEB (40BDH, entry 02EEH)
 	jr CALLB3BX                     ; 395B  1821
 NEWSLOTA_T:
 	push hl                         ; 395D  e5
@@ -13158,22 +13535,22 @@ DIRECT:
 	ld (0xFE0A), bc                 ; 39C7  ed430afe     FE0AH := 0 (no saved error position)
 	ld a, (hl)                      ; 39CB  7e
 	cp 0xE0                         ; 39CC  fee0
-	jr c, L3A1E                     ; 39CE  384e         yes: no token, variable or expression
+	jr c, DIRTIMECMD.no_token       ; 39CE  384e         yes: no token, variable or expression
 	ld d, a                         ; 39D0  57
 	inc hl                          ; 39D1  23
 	ld a, (hl)                      ; 39D2  7e
 	ld e, a                         ; 39D3  5f
 	inc hl                          ; 39D4  23
 	cp 0x80                         ; 39D5  fe80
-	jp nc, L3A6A                    ; 39D7  d26a3a       yes: ordinary command token (L3A6A)
+	jp nc, DIRTIMECMD.command       ; 39D7  d26a3a       ordinary command token: DIRTIMECMD.command
 	call TIMETOK                    ; 39DA  cd9f3e       TIME$, DATE$, TIME, ALARM$, WAKE$ token?
-	jr c, L3A3B                     ; 39DD  385c         no: back up, treat as expression
+	jr c, DIRTIMECMD.back_up        ; 39DD  385c         no: back up, treat as expression
 	jr z, DIRTIMECMD                ; 39DF  280c         Z: followed by "=" (assignment form)
 	inc b                           ; 39E1  04           B = FFH only for the special TIME$ case
-	jr nz, L3A3B                    ; 39E2  2057         other: not a command, expression
+	jr nz, DIRTIMECMD.back_up       ; 39E2  2057         other: not a command, expression
 	ld (PROCPTR), hl                ; 39E4  2200fe
 	call COMMADR                    ; 39E7  cdbc02       look up the command entry (DE = token)
-	jp L3A92                        ; 39EA  c3923a       enter handler; CY and C not checked ?
+	jp DIRCOMEXE_I.enter_handler    ; 39EA  c3923a       enter handler; CY and C not checked ?
 
 
 
@@ -13181,7 +13558,7 @@ DIRECT:
 ; 39EDH - Direct-mode TIME$-type assignment command ("TIME$ = ...")
 ; COMMADR returns HL = the handler's jump-table slot; +3 selects the keyword's
 ; second slot (K_ON uses the same +3 for its ON form).  FE43H := 0 = no ON
-; prefix.  The handler is entered through GOHANDLER3B and returns to L3A16.
+; prefix.  The handler is entered through GOHANDLER3B and returns to .time_done.
 ;------------------------------------------------------------------------------
 DIRTIMECMD:
 	ld (PROCPTR), hl                ; 39ED  2200fe
@@ -13204,48 +13581,48 @@ DIRTIMECMD:
 	in a, (P_BANK)                  ; 3A0B  db31
 	and 0xF1                        ; 3A0D  e6f1
 	or c                            ; 3A0F  b1
-	ld bc, L3A16                    ; 3A10  01163a       return address after the handler
+	ld bc, .time_done               ; 3A10  01163a       return address after the handler
 	jp GOHANDLER3B                  ; 3A13  c39a3a       enter the handler in its bank
-L3A16:
+.time_done:
 	call SELB0B3                    ; 3A16  cd8f3e       handler done: page 1 = bank 0, port 3DH = 4
 	ld sp, 0xF5FF                   ; 3A19  31fff5       reset the machine stack
-	jr L3A4B                        ; 3A1C  182d         join the common end
+	jr .print_result                ; 3A1C  182d         join the common end
 
 ; Not a token: "var = expr" (LET) or an expression
 ; Parse a variable name; if "=" follows it is an assignment done by K_LET,
 ; otherwise the text is evaluated as an expression.
-L3A1E:
+.no_token:
 	push hl                         ; 3A1E  e5
 	xor a                           ; 3A1F  af
 	call VARPAR_I                   ; 3A20  cd312e       parse the variable (parse only)
 	ld b, (hl)                      ; 3A23  46           B = character after the variable
 	pop hl                          ; 3A24  e1
-	jr c, L3A3D                     ; 3A25  3816         not a variable: expression
+	jr c, .expression               ; 3A25  3816         not a variable: expression
 	ld a, b                         ; 3A27  78
 	cp 0x3D                         ; 3A28  fe3d         "="?
-	jr nz, L3A3D                    ; 3A2A  2011         no: expression
+	jr nz, .expression              ; 3A2A  2011         no: expression
 	push hl                         ; 3A2C  e5
 	call PERPOLLFE                  ; 3A2D  cd803f       poll the peripherals (FE00H kept)
 	pop hl                          ; 3A30  e1
 	jp c, DIRERR2                   ; 3A31  da303b       error: report it
-	ld bc, 0x3A4B                   ; 3A34  014b3a       return to L3A4B after LET
+	ld bc, 0x3A4B                   ; 3A34  014b3a       return to .print_result after LET
 	push bc                         ; 3A37  c5
 	jp K_LET                        ; 3A38  c3ec60       LET handler in P1-B0
 
 ; Evaluate a bare expression (calculator mode)
 ; Reached with HL just past a token (backed up by 2) or from a failed
-; variable parse.  The result is printed at L3A4B onwards.
-L3A3B:
+; variable parse.  The result is printed at .print_result onwards.
+.back_up:
 	dec hl                          ; 3A3B  2b           back to the token start
 	dec hl                          ; 3A3C  2b
-L3A3D:
+.expression:
 	push hl                         ; 3A3D  e5
 	call PERPOLLFE                  ; 3A3E  cd803f       poll the peripherals (FE00H kept)
 	pop hl                          ; 3A41  e1
 	jp c, DIRERROR                  ; 3A42  da1d3b       error: report it
 	call EXPRESS_I                  ; 3A45  cd5f2f       evaluate the expression into XX
 	ld (PROCPTR), hl                ; 3A48  2200fe
-L3A4B:
+.print_result:
 	jp c, DIRERROR                  ; 3A4B  da1d3b       error (CY): report it
 	ld hl, (PROCPTR)                ; 3A4E  2a00fe
 	ld a, (hl)                      ; 3A51  7e
@@ -13262,9 +13639,15 @@ L3A4B:
 ; Ordinary command token in direct mode
 ; The command must be allowed in direct mode (attribute bit 2) and in the
 ; current mode (an attribute bit selected by SYMB1 bits 6/5), else error 26.
-L3A6A:
+.command:
 	ld (PROCPTR), hl                ; 3A6A  2200fe
 	call COMMADR                    ; 3A6D  cdbc02
+
+
+
+;------------------------------------------------------------------------------
+; 3A70H - Runs a command found by COMMADR if direct mode allows it
+;------------------------------------------------------------------------------
 DIRCOMEXE_I:
 	jp c, ERR1A                     ; 3A70  da163b       not found: error 26
 	bit 2, a                        ; 3A73  cb57         attribute bit 2 = allowed in direct mode?
@@ -13274,19 +13657,19 @@ DIRCOMEXE_I:
 	ld a, (SYMB1)                   ; 3A7B  3a4ff6
 	rla                             ; 3A7E  17
 	rla                             ; 3A7F  17
-	jr c, L3A89                     ; 3A80  3807
+	jr c, .test_mode                ; 3A80  3807
 	ld d, 0x01                      ; 3A82  1601         D = mask 01H (SYMB1 bit 5)
 	rla                             ; 3A84  17
-	jr c, L3A89                     ; 3A85  3802
+	jr c, .test_mode                ; 3A85  3802
 	ld d, 0x10                      ; 3A87  1610         neither bit: D = mask 10H
-L3A89:
+.test_mode:
 	ld a, b                         ; 3A89  78
 	and d                           ; 3A8A  a2
 	jp z, ERR1A                     ; 3A8B  ca163b       zero: not allowed in this mode, error 26
 	ld a, c                         ; 3A8E  79
 	and 0x0E                        ; 3A8F  e60e
 	ld c, a                         ; 3A91  4f
-L3A92:
+.enter_handler:
 	in a, (P_BANK)                  ; 3A92  db31         page 1 := handler bank
 	and 0xF1                        ; 3A94  e6f1
 	or c                            ; 3A96  b1
@@ -13327,34 +13710,34 @@ DIRDONE:
 	ld hl, LISTBUF                  ; 3AB0  21b0fb
 	ld a, (hl)                      ; 3AB3  7e
 	cp 0xE0                         ; 3AB4  fee0
-	jr c, L3B06                     ; 3AB6  384e
+	jr c, .prompt                   ; 3AB6  384e
 	ld d, a                         ; 3AB8  57
 	inc hl                          ; 3AB9  23
 	ld e, (hl)                      ; 3ABA  5e
 	ld hl, GY1                      ; 3ABB  2190f0       token F090H = LIST (GY1 = name clash)
 	sbc hl, de                      ; 3ABE  ed52
-	jr z, L3AE3                     ; 3AC0  2821
+	jr z, .relist                   ; 3AC0  2821
 	ld hl, 0xF2B6                   ; 3AC2  21b6f2       token F2B6H = AUTO
 	and a                           ; 3AC5  a7
 	sbc hl, de                      ; 3AC6  ed52
-	jr nz, L3B06                    ; 3AC8  203c         other token: prompt
+	jr nz, .prompt                  ; 3AC8  203c         other token: prompt
 	ld a, (DSPMODE)                 ; 3ACA  3a42fe       DSPMODE b0 := 1: AUTOLN not advanced
 	or 0x01                         ; 3ACD  f601
 	ld (DSPMODE), a                 ; 3ACF  3242fe
 	call AUTONEXT                   ; 3AD2  cdd73f       A = 0: AUTOLN line exists, 1: free
 	or a                            ; 3AD5  b7           A = 0: line exists, list it
-	jr z, L3AED                     ; 3AD6  2815
+	jr z, .list_line                ; 3AD6  2815
 	call NEWLINE                    ; 3AD8  cdf51e       free: new line for the AUTO number
 	ld a, 0x40                      ; 3ADB  3e40         EDFLG b6 := 1 (auto line)
 	ld (EDFLG), a                   ; 3ADD  3280f8
 	jp EDAUTOLN                     ; 3AE0  c39a6c       into the editor (P1-B0 6C9AH)
 
 ; Re-list from the edit line (LIST, token F090H) or list the AUTO line found
-L3AE3:
+.relist:
 	call PRGEMPTY                   ; 3AE3  cd4919
 	jp z, ENDPRG                    ; 3AE6  ca7d3c       program empty: end
 	ld de, (EDLINENO)               ; 3AE9  ed5b06fe
-L3AED:
+.list_line:
 	call LINSRH_I                   ; 3AED  cd4f22
 	ld de, (SRCHADR)                ; 3AF0  ed5ba6f8     DE = address found, bytes swapped, b15 set
 	ld a, e                         ; 3AF4  7b
@@ -13369,7 +13752,7 @@ L3AED:
 
 ; Plain end of a direct command: prompt
 ; FE46H bit 2 set: clear it and prompt after clearing the screen.
-L3B06:
+.prompt:
 	ld a, (0xFE46)                  ; 3B06  3a46fe
 	bit 2, a                        ; 3B09  cb57         bit 2 clear: ordinary prompt
 	jp z, PROMPT                    ; 3B0B  ca1e6d
@@ -13405,17 +13788,29 @@ DIRERROR:
 	ld bc, (0xFE0A)                 ; 3B1E  ed4b0afe
 	ld a, b                         ; 3B22  78
 	or c                            ; 3B23  b1
-	jr z, L3B2C                     ; 3B24  2806         none: use HL
+	jr z, .use_hl                   ; 3B24  2806         none: use HL
 	ld (PROCPTR), bc                ; 3B26  ed4300fe
-	jr L3B33                        ; 3B2A  1807         *** ERL not set on this path ?
-L3B2C:
+	jr DIRERR2.show_error           ; 3B2A  1807         *** ERL not set on this path ?
+.use_hl:
 	ld (PROCPTR), hl                ; 3B2C  2200fe       PROCPTR := error position HL
 	ex af, af'                      ; 3B2F  08
+
+
+
+;------------------------------------------------------------------------------
+; 3B30H - Reports error A in direct mode, PROCPTR already at the error
+;------------------------------------------------------------------------------
 DIRERR2:
 	ld (ERL), a                     ; 3B30  329bf8
-L3B33:
+.show_error:
 	ld a, 0xA0                      ; 3B33  3ea0         editor mode A0H for ERRMSG
 	push af                         ; 3B35  f5
+
+
+
+;------------------------------------------------------------------------------
+; 3B36H - Builds the error text and prints it, editor mode on the stack
+;------------------------------------------------------------------------------
 DIRERR3:
 	call ERRPOS                     ; 3B36  cd2544       locate the statement start (P1-B0:ERRPOS)
 	call ERRTEXT                    ; 3B39  cd6f3d
@@ -13438,7 +13833,7 @@ DIRERR3:
 RUNSTMT:
 	call SELB0B3                    ; 3B43  cd8f3e       page 1 = bank 0, port 3DH = 4
 	ld sp, 0xF5FF                   ; 3B46  31fff5
-	jp L3BC1                        ; 3B49  c3c13b       fetch and run the statement at PROCPTR
+	jp STMTFETCH2                   ; 3B49  c3c13b       fetch and run the statement at PROCPTR
 
 
 
@@ -13467,6 +13862,12 @@ NEXTSTMT2:
 	ld sp, 0xF5FF                   ; 3B5C  31fff5
 	jp c, RUNERR2                   ; 3B5F  da9b3c       error: handle it
 	call NEXTPOS                    ; 3B62  cdde3e       advance PROCPTR past the statement end
+
+
+
+;------------------------------------------------------------------------------
+; 3B65H - Tests the BREAK key, then the other per-statement checks
+;------------------------------------------------------------------------------
 STMTCHK:
 	in a, (P_LHIF)                  ; 3B65  db1b         LH-5811 IF b1: ON/BREAK key pressed
 
@@ -13474,6 +13875,12 @@ STMTCHK:
 	rra                             ; 3B67  1f
 	rra                             ; 3B68  1f
 	jp c, BREAKHIT                  ; 3B69  da323d       yes: BREAK handling
+
+
+
+;------------------------------------------------------------------------------
+; 3B6CH - Per-statement checks without the BREAK key test
+;------------------------------------------------------------------------------
 STMTCHK2:
 	push hl                         ; 3B6C  e5
 	ld a, (BINTREQ)                 ; 3B6D  3a27f1       ALARM$ interrupt pending: P1-B0:ALARMSHOW
@@ -13484,11 +13891,11 @@ STMTCHK2:
 	jr nz, STMTINT                  ; 3B78  201f
 	ld a, (0xF88D)                  ; 3B7A  3a8df8       TRON active?
 	or a                            ; 3B7D  b7
-	jr z, L3B87                     ; 3B7E  2807
+	jr z, .test_step                ; 3B7E  2807
 	call TRONSTEP                   ; 3B80  cda242       trace the line number
 	jr c, STMTCHK                   ; 3B83  38e0         C: BREAK / up-arrow: check again
 	jr STMTINT                      ; 3B85  1812
-L3B87:
+.test_step:
 	ld a, (0xFE0C)                  ; 3B87  3a0cfe       FE0CH single-step / stop request?
 	or a                            ; 3B8A  b7
 	jr z, STMTINT                   ; 3B8B  280c
@@ -13520,6 +13927,12 @@ STMTINT:
 	jr z, STMTFETCH                 ; 3BB2  2806
 	call BINTDISP                   ; 3BB4  cda43d       start a GOSUB for the first active one
 	jp c, RUNERROR                  ; 3BB7  da953c
+
+
+
+;------------------------------------------------------------------------------
+; 3BBAH - Fetches and starts the statement at PROCPTR
+;------------------------------------------------------------------------------
 STMTFETCH:
 	ld a, (CURLINE)                 ; 3BBA  3a9cf8       CURLINE = FFxxH: end of program
 
@@ -13530,7 +13943,13 @@ STMTFETCH:
 ; ' = comment, a letter = LET, a token = COMMADR + handler (STMTGO).
 	inc a                           ; 3BBD  3c
 	jp z, ENDPRG                    ; 3BBE  ca7d3c
-L3BC1:
+
+
+
+;------------------------------------------------------------------------------
+; 3BC1H - Fetch the statement at PROCPTR without the end-of-program test
+;------------------------------------------------------------------------------
+STMTFETCH2:
 	ld a, (LBCUR)                   ; 3BC1  3ac1f1       current logical bank / title bits
 	push af                         ; 3BC4  f5
 	and 0x3F                        ; 3BC5  e63f
@@ -13539,34 +13958,34 @@ L3BC1:
 	rlca                            ; 3BCB  07           bits 7-6 -> A bits 1-0
 	rlca                            ; 3BCC  07
 	and 0x03                        ; 3BCD  e603
-	jr z, L3BDA                     ; 3BCF  2809
+	jr z, .test_bank                ; 3BCF  2809
 	dec a                           ; 3BD1  3d           TITLE := bits - 1
 	ld (TITLE), a                   ; 3BD2  32d5f1
 	ld a, (LBINTP)                  ; 3BD5  3acef1
-	jr L3BE4                        ; 3BD8  180a
-L3BDA:
+	jr .map_bank                    ; 3BD8  180a
+.test_bank:
 	ld a, (0xF1C5)                  ; 3BDA  3ac5f1       bank saved by SAVEPOS
 	ld b, a                         ; 3BDD  47
 	ld a, (LBINTP)                  ; 3BDE  3acef1
 	cp b                            ; 3BE1  b8           same as LBINTP: no bank change
-	jr z, L3BED                     ; 3BE2  2809
-L3BE4:
+	jr z, .decode                   ; 3BE2  2809
+.map_bank:
 	ld de, (PROCPTR)                ; 3BE4  ed5b00fe
 	set 7, d                        ; 3BE8  cbfa
 	call SELLBANK                   ; 3BEA  cd0e24
-L3BED:
+.decode:
 	ld hl, (PROCPTR)                ; 3BED  2a00fe
 	set 7, h                        ; 3BF0  cbfc
 	ld (PROCPTR), hl                ; 3BF2  2200fe
 	ld a, (hl)                      ; 3BF5  7e
 	cp 0x22                         ; 3BF6  fe22         '"' = label at the line start?
-	jr nz, L3C05                    ; 3BF8  200b
+	jr nz, .no_label                ; 3BF8  200b
 	call SKIPLABEL                  ; 3BFA  cd5f3d       skip the label
 	ld (PROCPTR), hl                ; 3BFD  2200fe
 	ccf                             ; 3C00  3f           ccf: NC = line ended (NEXTSTMT2: no error)
 	jp nc, NEXTSTMT2                ; 3C01  d25c3b
 	ld a, (hl)                      ; 3C04  7e
-L3C05:
+.no_label:
 	ld bc, NEXTSTMT                 ; 3C05  01593b       return address after the statement
 	push bc                         ; 3C08  c5
 	cp 0x27                         ; 3C09  fe27         ' comment
@@ -13575,6 +13994,12 @@ L3C05:
 	jr nc, STMTTOK2                 ; 3C10  3014
 	cp 0x40                         ; 3C12  fe40
 	jp nc, K_LET                    ; 3C14  d2ec60
+
+
+
+;------------------------------------------------------------------------------
+; 3C17H - Returns error 1 (CY from the compare)
+;------------------------------------------------------------------------------
 RETA1:
 	ld a, 0x01                      ; 3C17  3e01         below 40H: error 1 (CY from the compare)
 	ret                             ; 3C19  c9
@@ -13597,7 +14022,13 @@ STMTTOKEN:
 	ld hl, (PROCPTR)                ; 3C1F  2a00fe
 	push hl                         ; 3C22  e5
 	ex de, hl                       ; 3C23  eb
-	jr L3C37                        ; 3C24  1811
+	jr STMTTOK2.test_entry          ; 3C24  1811
+
+
+
+;------------------------------------------------------------------------------
+; 3C26H - Runs the statement whose token starts at HL, A = first byte
+;------------------------------------------------------------------------------
 STMTTOK2:
 	cp 0xE0                         ; 3C26  fee0         below E0H? yes: error 1
 	jr c, RETA1                     ; 3C28  38ed
@@ -13610,11 +14041,11 @@ STMTTOK2:
 	jr c, STMTTIME                  ; 3C31  3822
 	push hl                         ; 3C33  e5
 	call COMMADR                    ; 3C34  cdbc02       look up the command entry
-L3C37:
+.test_entry:
 	jr c, ERR1B                     ; 3C37  383d         not found: error 27
 	and 0x08                        ; 3C39  e608         attribute bit 3 = executable statement?
 	ld a, 0x1A                      ; 3C3B  3e1a
-	jr z, L3C78                     ; 3C3D  2839         no: error 26
+	jr z, ERR1B.ret_error           ; 3C3D  2839         no: error 26
 
 
 
@@ -13647,7 +14078,7 @@ STMTGO:
 ;------------------------------------------------------------------------------
 STMTTIME:
 	call TIMETOK                    ; 3C55  cd9f3e       TIME$, DATE$, TIME, ALARM$, WAKE$?
-	jr c, L3C7A                     ; 3C58  3820
+	jr c, ERR1B.token_start         ; 3C58  3820
 	jr z, STMTTIME2                 ; 3C5A  280b         Z: "TIME$ = ..." form
 	inc b                           ; 3C5C  04           B = FFH only for the special case
 	ld a, 0x01                      ; 3C5D  3e01
@@ -13682,10 +14113,10 @@ STMTTIME2:
 ;------------------------------------------------------------------------------
 ERR1B:
 	ld a, 0x1B                      ; 3C76  3e1b         error 27
-L3C78:
+.ret_error:
 	scf                             ; 3C78  37           CY = error
 	pop hl                          ; 3C79  e1
-L3C7A:
+.token_start:
 	dec hl                          ; 3C7A  2b
 	dec hl                          ; 3C7B  2b
 	ret                             ; 3C7C  c9
@@ -13721,10 +14152,16 @@ ENDPRG:
 RUNERROR:
 	ld b, a                         ; 3C95  47           B = error number
 	call RESTPOS                    ; 3C96  cd4d3f       restore the position saved by SAVEPOS
-	jr L3C9C                        ; 3C99  1801
+	jr RUNERR2.record_error         ; 3C99  1801
+
+
+
+;------------------------------------------------------------------------------
+; 3C9BH - Handles error A without restoring the saved position
+;------------------------------------------------------------------------------
 RUNERR2:
 	ld b, a                         ; 3C9B  47
-L3C9C:
+.record_error:
 	call DIRMODE                    ; 3C9C  cd1425
 	jr z, DIRERRPRT                 ; 3C9F  284e
 	ld a, (0xFE0D)                  ; 3CA1  3a0dfe       FE0DH = 0 (no error recorded yet) ?
@@ -13747,14 +14184,14 @@ L3C9C:
 	pop hl                          ; 3CC2  e1
 	ld a, (ERL)                     ; 3CC3  3a9bf8
 	dec a                           ; 3CC6  3d
-	jr z, L3CD6                     ; 3CC7  280d         error 1: print it
+	jr z, .print_error              ; 3CC7  280d         error 1: print it
 	ld a, (ONERADR)                 ; 3CC9  3ab8f8       ON ERROR GOTO line set?
 	rla                             ; 3CCC  17
-	jr c, L3CD6                     ; 3CCD  3807         b7 set (ON ERROR GOTO 0): print message
+	jr c, .print_error              ; 3CCD  3807         b7 set (ON ERROR GOTO 0): print message
 	ld a, (BMODE)                   ; 3CCF  3abcf1
 	bit 0, a                        ; 3CD2  cb47         ON ERROR routine not running (BMODE.0 = 0)?
 	jr z, ONERRGO                   ; 3CD4  2827         yes: jump to it
-L3CD6:
+.print_error:
 	ld a, (INTFLG)                  ; 3CD6  3a8af8
 	res 6, a                        ; 3CD9  cbb7         INTFLG b6 := 0
 	ld (INTFLG), a                  ; 3CDB  328af8
@@ -13861,10 +14298,10 @@ SKIPLABEL:
 	call SKIPQUOTE                  ; 3D5F  cd2c25       skip the quoted label
 	ld a, (hl)                      ; 3D62  7e
 	cp 0x3A                         ; 3D63  fe3a         ':' after it?
-	jr nz, L3D69                    ; 3D65  2002
+	jr nz, .test_line_end           ; 3D65  2002
 	inc hl                          ; 3D67  23           yes: skip it
 	ld a, (hl)                      ; 3D68  7e
-L3D69:
+.test_line_end:
 	cp 0x0D                         ; 3D69  fe0d         CR?
 	scf                             ; 3D6B  37           yes: C (line ended)
 	ret z                           ; 3D6C  c8
@@ -13952,7 +14389,7 @@ BINTDISP:
 	ld b, 0x00                      ; 3DAA  0600
 	ld c, 0x01                      ; 3DAC  0e01
 	ld a, (BINTST)                  ; 3DAE  3acff1
-L3DB1:
+.test_source:
 	and c                           ; 3DB1  a1           source enabled?
 	jp z, BINTNEXT                  ; 3DB2  ca403e       no: next source
 	ld a, c                         ; 3DB5  79           armed?
@@ -13978,21 +14415,21 @@ L3DB1:
 	push bc                         ; 3DD2  c5
 	call INTSLOT                    ; 3DD3  cd3f1e       find the slot record of source B
 	pop bc                          ; 3DD6  c1
-	jr nc, L3DE0                    ; 3DD7  3007         slot found: go
-L3DD9:
+	jr nc, .slot_found              ; 3DD7  3007         slot found: go
+.drop_masks:
 	ld hl, 0xF335                   ; 3DD9  2135f3       no record: drop the saved masks again
 	dec (hl)                        ; 3DDC  35
 	dec (hl)                        ; 3DDD  35
 	and a                           ; 3DDE  a7           NC; armed/pending bits stay cleared ?
 	ret                             ; 3DDF  c9
-L3DE0:
+.slot_found:
 	ld a, b                         ; 3DE0  78
 	cp 0x0E                         ; 3DE1  fe0e         source 0EH (ON TIME$)?
-	jr nz, L3DED                    ; 3DE3  2008
+	jr nz, .start_gosub             ; 3DE3  2008
 	ld a, (BINTREQ)                 ; 3DE5  3a27f1       yes: clear BINTREQ bit 6
 	res 6, a                        ; 3DE8  cbb7
 	ld (BINTREQ), a                 ; 3DEA  3227f1
-L3DED:
+.start_gosub:
 	push hl                         ; 3DED  e5           save the slot pointer
 	call SAVEBANK                   ; 3DEE  cd1c25       save port 31H (FE61H)
 	push hl                         ; 3DF1  e5
@@ -14022,7 +14459,7 @@ L3DED:
 	call LINSRH2                    ; 3E1B  cdc502       search the line in that bank
 	call RESTBANK                   ; 3E1E  cd2425       restore port 31H
 	pop hl                          ; 3E21  e1
-	jr c, L3DD9                     ; 3E22  38b5         line not found: drop the masks again
+	jr c, .drop_masks               ; 3E22  38b5         line not found: drop the masks again
 	ld de, (SRCHADR)                ; 3E24  ed5ba6f8     DE = address found, swapped, b15 set
 	ld a, e                         ; 3E28  7b
 	or 0x80                         ; 3E29  f680
@@ -14053,13 +14490,13 @@ BINTNEXT:
 	ret nc                          ; 3E44  d0
 	cp 0x08                         ; 3E45  fe08         second half (8-15)?
 	ld a, (BINTST)                  ; 3E47  3acff1
-	jr c, L3E55                     ; 3E4A  3809
+	jr c, .next_mask                ; 3E4A  3809
 	ld hl, 0xF1D2                   ; 3E4C  21d2f1       armed mask, 2nd byte
 	ld de, BINTP2                   ; 3E4F  11d4f1       pending mask, 2nd byte
 	ld a, (0xF1D0)                  ; 3E52  3ad0f1       enabled mask, 2nd byte
-L3E55:
+.next_mask:
 	rlc c                           ; 3E55  cb01         next bit mask
-	jp L3DB1                        ; 3E57  c3b13d       test the next source
+	jp BINTDISP.test_source         ; 3E57  c3b13d       test the next source
 
 
 
@@ -14105,10 +14542,10 @@ BUFCLR_I:
 	ld hl, EDMARK                   ; 3E84  210efe       10 bytes from EDMARK
 	ld b, 0x0A                      ; 3E87  060a
 	xor a                           ; 3E89  af
-L3E8A:
+.loop:
 	ld (hl), a                      ; 3E8A  77
 	inc hl                          ; 3E8B  23
-	djnz L3E8A                      ; 3E8C  10fc
+	djnz .loop                      ; 3E8C  10fc
 	ret                             ; 3E8E  c9
 
 
@@ -14145,42 +14582,42 @@ TIMETOK:
 	push hl                         ; 3E9F  e5
 	ld hl, 0x3ED4                   ; 3EA0  21d43e       table of five tokens (TOKTAB5)
 	ld b, 0x05                      ; 3EA3  0605         B = 5 entries
-L3EA5:
+.next_token:
 	ld a, e                         ; 3EA5  7b           low byte equal?
 	cp (hl)                         ; 3EA6  be
 	inc hl                          ; 3EA7  23
-	jr nz, L3EAC                    ; 3EA8  2002         no: skip the high byte
+	jr nz, .test_match              ; 3EA8  2002         no: skip the high byte
 	ld a, d                         ; 3EAA  7a
 	cp (hl)                         ; 3EAB  be
-L3EAC:
+.test_match:
 	inc hl                          ; 3EAC  23           both equal?
-	jr z, L3EB6                     ; 3EAD  2807
-	djnz L3EA5                      ; 3EAF  10f4         no: next entry
+	jr z, .found                    ; 3EAD  2807
+	djnz .next_token                ; 3EAF  10f4         no: next entry
 	pop hl                          ; 3EB1  e1
 	scf                             ; 3EB2  37
 	ld a, 0x01                      ; 3EB3  3e01         A = 1
 	ret                             ; 3EB5  c9
-L3EB6:
+.found:
 	pop hl                          ; 3EB6  e1           matched: HL = text pointer
 	ld a, (hl)                      ; 3EB7  7e           A = next text character
 	dec b                           ; 3EB8  05           B = index (4..0)
-	jr nz, L3EC1                    ; 3EB9  2006         not index 0: use the character
+	jr nz, .test_time               ; 3EB9  2006         not index 0: use the character
 	push hl                         ; 3EBB  e5
 	inc hl                          ; 3EBC  23
 	inc hl                          ; 3EBD  23
 	inc hl                          ; 3EBE  23
 	ld a, (hl)                      ; 3EBF  7e           index 0: character 3 bytes on ?
 	pop hl                          ; 3EC0  e1
-L3EC1:
+.test_time:
 	push af                         ; 3EC1  f5
 	ld a, 0x04                      ; 3EC2  3e04         index 4 (TIME$)?
 	cp b                            ; 3EC4  b8
-	jr nz, L3ECE                    ; 3EC5  2007
+	jr nz, .test_equals             ; 3EC5  2007
 	ld a, (hl)                      ; 3EC7  7e
 	cp 0xF1                         ; 3EC8  fef1         followed by F1H?
-	jr nz, L3ECE                    ; 3ECA  2002
+	jr nz, .test_equals             ; 3ECA  2002
 	ld b, 0xFF                      ; 3ECC  06ff         yes: B = FFH
-L3ECE:
+.test_equals:
 	pop af                          ; 3ECE  f1
 	cp 0x3D                         ; 3ECF  fe3d         "=" ?  Z = assignment form
 	scf                             ; 3ED1  37
@@ -14215,9 +14652,9 @@ NEXTPOS:
 	cp 0x0D                         ; 3EE6  fe0d         CR?
 	push af                         ; 3EE8  f5
 	ld a, 0xFF                      ; 3EE9  3eff         not CR: A = FFH
-	jr nz, L3EEE                    ; 3EEB  2001
+	jr nz, .save_position           ; 3EEB  2001
 	rra                             ; 3EED  1f           CR: A = 7FH
-L3EEE:
+.save_position:
 	push hl                         ; 3EEE  e5
 	and h                           ; 3EEF  a4           save position (b15 cleared at CR)
 	call SAVEPOS2                   ; 3EF0  cd253f       CONT position := here
@@ -14230,35 +14667,35 @@ L3EEE:
 ; 3EF5H - NEXTPOS entry with Z = at CR (ext)
 ;------------------------------------------------------------------------------
 NEXTPOS2:
-	jr nz, L3F18                    ; 3EF5  2021         not CR: ':' handling
+	jr nz, .test_colon              ; 3EF5  2021         not CR: ':' handling
 	inc hl                          ; 3EF7  23           skip the CR
-L3EF8:
+.test_line:
 	ld a, (hl)                      ; 3EF8  7e           E = first byte (line number high)
 	ld e, a                         ; 3EF9  5f
 	inc hl                          ; 3EFA  23
 	ld d, (hl)                      ; 3EFB  56           D = second byte (line number low)
 	or d                            ; 3EFC  b2           zero line number?
-	jr nz, L3F0C                    ; 3EFD  200d         no: a real line
+	jr nz, .new_line                ; 3EFD  200d         no: a real line
 	ld hl, LBINTP                   ; 3EFF  21cef1       zero: continue in the next bank
 	inc (hl)                        ; 3F02  34
 	ld a, (hl)                      ; 3F03  7e           bank + 1
 	ld d, 0x80                      ; 3F04  1680         start of the program area
 	call SELLBANK                   ; 3F06  cd0e24       map that bank
 	ex de, hl                       ; 3F09  eb
-	jr L3EF8                        ; 3F0A  18ec
-L3F0C:
+	jr .test_line                   ; 3F0A  18ec
+.new_line:
 	inc hl                          ; 3F0C  23           skip line number and length byte
 	inc hl                          ; 3F0D  23
 	res 7, h                        ; 3F0E  cbbc         b15 cleared
 	ld (CURLINE), de                ; 3F10  ed539cf8     CURLINE := line number (big-endian)
-L3F14:
+.store_position:
 	ld (PROCPTR), hl                ; 3F14  2200fe       PROCPTR := text
 	ret                             ; 3F17  c9
-L3F18:
+.test_colon:
 	cp 0x3A                         ; 3F18  fe3a         ':' after the statement?
-	jr nz, L3F14                    ; 3F1A  20f8
+	jr nz, .store_position          ; 3F1A  20f8
 	inc hl                          ; 3F1C  23           yes: skip it
-	jr L3F14                        ; 3F1D  18f5
+	jr .store_position              ; 3F1D  18f5
 
 
 
@@ -14272,6 +14709,12 @@ SAVEPOS:
 	ld hl, (PROCPTR)                ; 3F1F  2a00fe
 	ld a, h                         ; 3F22  7c           b15 cleared
 	and 0x7F                        ; 3F23  e67f
+
+
+
+;------------------------------------------------------------------------------
+; 3F25H - Remembers the execution position A (high) / L, as SAVEPOS
+;------------------------------------------------------------------------------
 SAVEPOS2:
 	ld h, l                         ; 3F25  65           swap bytes: H = low, L = high
 	ld l, a                         ; 3F26  6f
@@ -14322,9 +14765,13 @@ BRKOFF:
 	and 0x02                        ; 3F6F  e602         NZ = BREAK OFF
 	ret                             ; 3F71  c9
 
-; Program slot A (0), ADTBL entry 5 only, S1 and S2 without program
+
+
+;------------------------------------------------------------------------------
+; 3F72H - Program slot A (0), ADTBL entry 5 only, S1 and S2 without program
 ; Patch-area part of PC15MAPS0 (from 17D8H).
-S3F72:
+;------------------------------------------------------------------------------
+SELS0ONLY:
 	call SELPRG                     ; 3F72  cdc41f       program slot A
 	ld a, 0x05                      ; 3F75  3e05         ADTBL entry 5 only
 	call ADTBLONE                   ; 3F77  cdb617
@@ -14347,36 +14794,58 @@ PERPOLLFE:
 	pop hl                          ; 3F8C  e1
 	ret                             ; 3F8D  c9
 
-; Pop an operand as an integer -> DE; NZ if it is above 255 (for EVARRAY)
-S3F8E:
+
+
+;------------------------------------------------------------------------------
+; 3F8EH - Pop an operand as an integer -> DE; NZ if it is above 255 (for EVARRAY)
+;------------------------------------------------------------------------------
+EVPOPBYTE:
 	call EVPOPINT                   ; 3F8E  cd9833       operand -> integer DE
 	ret c                           ; 3F91  d8
 	ld a, d                         ; 3F92  7a           D <> 0: NZ
 	or a                            ; 3F93  b7
 	ret                             ; 3F94  c9
 
-; F88C := A and the port 3DH mirror := A (from 37D9H)
-S3F95:
+
+
+;------------------------------------------------------------------------------
+; 3F95H - F88C := A and the port 3DH mirror := A (from 37D9H)
+;------------------------------------------------------------------------------
+SETPORT3DM:
 	ld (0xF88C), a                  ; 3F95  328cf8
 	ld (PORT3D_M), a                ; 3F98  327df0
 	ret                             ; 3F9B  c9
 
-; Continuation of EVCMDRET: restore port 31H and F88C, push the result flags (BC)
-; and go on at L37F3.
-L3F9C:
+
+
+;------------------------------------------------------------------------------
+; 3F9CH - Continuation of EVCMDRET: restore port 31H and F88C
+; Then pushes the result flags (BC) and goes on at EVCMDRET.test_result.
+;------------------------------------------------------------------------------
+EVCMDRETPATCH:
 	out (P_BANK), a                 ; 3F9C  d331         restore port 31H
 	pop af                          ; 3F9E  f1
 	ld (0xF88C), a                  ; 3F9F  328cf8       restore F88C
 	push bc                         ; 3FA2  c5           result flags back on the stack
-	jp L37F3                        ; 3FA3  c3f337
+	jp EVCMDRET.test_result         ; 3FA3  c3f337
 
-; EVDEPTH := A, then initialise the evaluator stacks (EVINIT)
+
+
+;------------------------------------------------------------------------------
+; 3FA6H - EVDEPTH := A, then initialise the evaluator stacks (EVINIT)
 ; Patch-area part of EXPREX_I (2F48H); HL and DE are swapped first.
-S3FA6:
+;------------------------------------------------------------------------------
+EXPREXPATCH:
 	ld (EVDEPTH), a                 ; 3FA6  3238fe       EVDEPTH := A
 	ex de, hl                       ; 3FA9  eb
 	jp EVINIT                       ; 3FAA  c34b30       initialise the stacks
-L3FAD:
+
+
+
+;------------------------------------------------------------------------------
+; 3FADH - patch stub, entered from 4416H in B3b
+;------------------------------------------------------------------------------
+NEWBANKSPATCH:
 	call CMPHLDE                    ; 3FAD  cd4319
 	jp z, 0x4430                    ; 3FB0  ca3044
 	jp 0x4419                       ; 3FB3  c31944
@@ -14392,11 +14861,23 @@ EVPOPINT2:
 	pop bc                          ; 3FB9  c1           restore BC
 	pop hl                          ; 3FBA  e1           restore HL
 	ret                             ; 3FBB  c9
-L3FBC:
+
+
+
+;------------------------------------------------------------------------------
+; 3FBCH - patch stub, entered from 6FAEH in B3 (DSKF), returns to 6FB1H / 6FE4H there
+;------------------------------------------------------------------------------
+DSKFPATCH:
 	jp z, 0x6FE4                    ; 3FBC  cae46f
 	ld hl, 0xF3CC                   ; 3FBF  21ccf3
 	jp 0x6FB1                       ; 3FC2  c3b16f
-L3FC5:
+
+
+
+;------------------------------------------------------------------------------
+; 3FC5H - patch stub, entered from 4EFCH in P1-B0
+;------------------------------------------------------------------------------
+DELBLOCKPATCH:
 	call SELLBANK                   ; 3FC5  cd0e24
 	ld hl, 0x8001                   ; 3FC8  210180
 	call CMPHLDE                    ; 3FCB  cd4319
@@ -14420,15 +14901,15 @@ AUTONEXT:
 	jr z, $ + 84                    ; 3FDC  2852         no: AUTO off (P1-B0 4030H)
 	ld a, (DSPMODE)                 ; 3FDE  3a42fe
 	bit 0, a                        ; 3FE1  cb47         DSPMODE b0: keep the number?
-	jr nz, L3FFF                    ; 3FE3  201a         yes: not advanced
+	jr nz, .load_autoln             ; 3FE3  201a         yes: not advanced
 	ld hl, (EDLINENO)               ; 3FE5  2a06fe       line number being edited
 	ld d, h                         ; 3FE8  54
 	ld e, l                         ; 3FE9  5d
 	ld a, h                         ; 3FEA  7c
 	or l                            ; 3FEB  b5
-	jr nz, L3FF2                    ; 3FEC  2004         zero: use AUTOLN
+	jr nz, .add_increment           ; 3FEC  2004         zero: use AUTOLN
 	ld de, (AUTOLN)                 ; 3FEE  ed5bb5f1
-L3FF2:
+.add_increment:
 	ld hl, (AUTOINC)                ; 3FF2  2ab7f1       AUTOINC
 	add hl, de                      ; 3FF5  19           next number
 	jr c, $ + 58                    ; 3FF6  3838         overflow: AUTO off
@@ -14436,5 +14917,5 @@ L3FF2:
 	inc a                           ; 3FF9  3c           high byte FFH = too large?
 	jr z, $ + 54                    ; 3FFA  2834         yes: AUTO off
 	ld (AUTOLN), hl                 ; 3FFC  22b5f1       AUTOLN := next number
-L3FFF:
-	.db 0xED                        ; 3FFF  ed           first byte (EDH) of LD DE,(AUTOLN); the instruction continues at 4000H in P1-B0
+.load_autoln:
+	.db 0xED                        ; 3FFF  ed           first byte of LD DE,(AUTOLN), rest in P1-B0

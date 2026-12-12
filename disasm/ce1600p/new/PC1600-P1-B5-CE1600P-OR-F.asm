@@ -375,12 +375,12 @@ FDRESETFN:
 ;------------------------------------------------------------------------------
 FDWKALLOC:
 	call FDPRESENT                  ; 4085  cda641       any usable drive? A = drive count
-	jr c, L40B9                     ; 4088  382f         no: CHECK 5
+	jr c, .flag_check5              ; 4088  382f         no: CHECK 5
 	push af                         ; 408A  f5
 	ld c, 0x05                      ; 408B  0e05         EXROMWK area 5, 428H bytes
 	ld de, 0x0428                   ; 408D  112804
 	call EXROMWK                    ; 4090  cddf02
-	jr c, L40B8                     ; 4093  3823         no memory: CHECK 5
+	jr c, .no_memory                ; 4093  3823         no memory: CHECK 5
 	ld hl, (0xF038)                 ; 4095  2a38f0       HL -> work area (PTRTAB entry 5)
 	inc h                           ; 4098  24
 	inc h                           ; 4099  24
@@ -394,9 +394,9 @@ FDWKALLOC:
 	pop af                          ; 40A9  f1           drive count
 	ld (de), a                      ; 40AA  12           IY+0CH := drive count
 	cp 0x01                         ; 40AB  fe01         one drive?
-	jr z, L40B0                     ; 40AD  2801
+	jr z, .set_one_drive            ; 40AD  2801
 	xor a                           ; 40AF  af           two drives: 0
-L40B0:
+.set_one_drive:
 	inc de                          ; 40B0  13
 	ld (de), a                      ; 40B1  12           IY+0DH := 1 (one drive) / 0
 	inc de                          ; 40B2  13
@@ -405,9 +405,9 @@ L40B0:
 	ret                             ; 40B7  c9
 
 ; No drive or no memory: flag the module for P0-B0 (CHECK 5).
-L40B8:
+.no_memory:
 	pop af                          ; 40B8  f1
-L40B9:
+.flag_check5:
 	ld hl, 0xFA23                   ; 40B9  2123fa
 	set 2, (hl)                     ; 40BC  cbd6         FA23H b2 := 1 (CHECK 5, module dropped)
 	ret                             ; 40BE  c9
@@ -417,7 +417,8 @@ L40B9:
 
 
 ;------------------------------------------------------------------------------
-; 40CDH - Not code: bytes D8H 03H EEH 42H, the last 4 bytes of the 6 copied to IY+0EH..13H
+; 40CDH - Not code: D8H 03H EEH 42H, initial values of IY+10H..13H
+; The last 4 bytes of the 6 copied to IY+0EH..13H
 ; by FDWKALLOC (IY+10H = D8H ?, IY+11H = 3 retries, IY+12H/13H -> FDBADFN, the
 ; default handler). Disassembled as RET C / INC BC / XOR 42H; nothing jumps here.
 ;------------------------------------------------------------------------------
@@ -435,22 +436,22 @@ FDRETC:
 ;------------------------------------------------------------------------------
 FDRECHK:
 	call FDPRESENT                  ; 40D1  cda641       A = drive count, CY: none
-	jr c, L40F0                     ; 40D4  381a
+	jr c, .flag_check5              ; 40D4  381a
 	ld bc, (0xF038)                 ; 40D6  ed4b38f0
 	ld hl, (0xF036)                 ; 40DA  2a36f0
 	sbc hl, bc                      ; 40DD  ed42         area 5 empty (start = end)?
-	jr z, L40F0                     ; 40DF  280f
+	jr z, .flag_check5              ; 40DF  280f
 	ld hl, 0x041D                   ; 40E1  211d04       HL -> IY+0CH
 	add hl, bc                      ; 40E4  09
 	cp (hl)                         ; 40E5  be           same drive count?
-	jr nz, L40F0                    ; 40E6  2008
+	jr nz, .flag_check5             ; 40E6  2008
 	inc hl                          ; 40E8  23
 	inc hl                          ; 40E9  23
 	ld (hl), 0x00                   ; 40EA  3600         IY+0EH := 0
 	inc hl                          ; 40EC  23
 	ld (hl), 0x00                   ; 40ED  3600         IY+0FH := 0 (flags)
 	ret                             ; 40EF  c9
-L40F0:
+.flag_check5:
 	ld hl, 0xFA23                   ; 40F0  2123fa
 	set 2, (hl)                     ; 40F3  cbd6         FA23H b2 := 1 (CHECK 5)
 	ret                             ; 40F5  c9
@@ -495,7 +496,7 @@ FDBOOTSRCH:
 	ld b, a                         ; 411E  47
 	call FDLOGREAD2                 ; 411F  cdb558
 	pop ix                          ; 4122  dde1
-	jr c, L4142                     ; 4124  381c         read error
+	jr c, .read_error               ; 4124  381c         read error
 	pop iy                          ; 4126  fde1
 	ld bc, (0xF038)                 ; 4128  ed4b38f0     BC -> byte 3 of the boot sector
 	inc bc                          ; 412C  03
@@ -507,14 +508,14 @@ FDBOOTSRCH:
 	ld (hl), 0x01                   ; 4133  3601         HL = work+200H: tag := drive 1
 	xor a                           ; 4135  af
 	ld b, 0x0E                      ; 4136  060e         tag +1..+0EH := 0: sector 0, not changed
-L4138:
+.clear_tag:
 	inc hl                          ; 4138  23
 	ld (hl), a                      ; 4139  77
-	djnz L4138                      ; 413A  10fc
+	djnz .clear_tag                 ; 413A  10fc
 	ld a, 0x10                      ; 413C  3e10         UU := 10H: boot sector found
 	ld (UU), a                      ; 413E  3218fa
 	ret                             ; 4141  c9
-L4142:
+.read_error:
 	set 6, (iy + 0x0F)              ; 4142  fdcb0ff6     IY+0FH b6 := 1: X: not readable
 	pop iy                          ; 4146  fde1
 	ret                             ; 4148  c9
@@ -536,20 +537,20 @@ FDBOOTGO:
 	inc h                           ; 4153  24
 	ld a, 0x01                      ; 4154  3e01
 	cp (hl)                         ; 4156  be           drive 1 cached?
-	jr nz, L4171                    ; 4157  2018
+	jr nz, .flag_check5             ; 4157  2018
 	ld bc, 0x000D                   ; 4159  010d00       cached sector (tag +0DH/+0EH) still 0?
 	add hl, bc                      ; 415C  09
 	ld a, (hl)                      ; 415D  7e
 	inc hl                          ; 415E  23
 	or (hl)                         ; 415F  b6
-	jr nz, L4171                    ; 4160  200f
+	jr nz, .flag_check5             ; 4160  200f
 	ld bc, (0xF038)                 ; 4162  ed4b38f0
 	ld iy, 0x0411                   ; 4166  fd211104     IY -> driver variables
 	add iy, bc                      ; 416A  fd09
 	ld hl, 0x0020                   ; 416C  212000       jump to work+20H (boot code)
 	add hl, bc                      ; 416F  09
 	jp (hl)                         ; 4170  e9
-L4171:
+.flag_check5:
 	ld hl, 0xFA23                   ; 4171  2123fa
 	set 2, (hl)                     ; 4174  cbd6         FA23H b2 := 1 (CHECK 5)
 	ret                             ; 4176  c9
@@ -566,18 +567,18 @@ L4171:
 FDDRVON:
 	ld b, 0x02                      ; 4177  0602
 	call DELAYB                     ; 4179  cdcc44       short delay
-L417C:
+.set_port:
 	in a, (0x82)                    ; 417C  db82         port 82H b6 := 1
 	or 0x40                         ; 417E  f640
 	out (0x82), a                   ; 4180  d382
 	in a, (0x82)                    ; 4182  db82         b6 reads back 1?
 	and 0x40                        ; 4184  e640
-	jr z, L417C                     ; 4186  28f4
+	jr z, .set_port                 ; 4186  28f4
 	ld b, 0x02                      ; 4188  0602
 	call DELAYB                     ; 418A  cdcc44
 	in a, (0x82)                    ; 418D  db82         still 1 after the delay?
 	and 0x40                        ; 418F  e640
-	jr z, L417C                     ; 4191  28e9
+	jr z, .set_port                 ; 4191  28e9
 	call FDPOWERCHK                 ; 4193  cd9d41       drive present?
 	ret nc                          ; 4196  d0
 	ld hl, ROM4MAP                  ; 4197  21aef0       no: ROM4MAP b2 := 0 (bank 5 module off)
@@ -646,46 +647,46 @@ FDAUTORUN:
 	ld (iy + 0x14), l               ; 41CA  fd7514
 	ld (iy + 0x15), h               ; 41CD  fd7415
 	bit 6, (iy + 0x0F)              ; 41D0  fdcb0f76     X: not readable at boot?
-	jr nz, L41F3                    ; 41D4  201d
+	jr nz, .try_y                   ; 41D4  201d
 	ld a, 0x01                      ; 41D6  3e01         DEVNAME := 1 (X:)
 	ld (DEVNAME), a                 ; 41D8  3216fc
 	push de                         ; 41DB  d5
 	call FDFINDFILE                 ; 41DC  cd874f       look for the name on X:
 	pop de                          ; 41DF  d1
-	jr c, L41F3                     ; 41E0  3811         not found: try Y:
+	jr c, .try_y                    ; 41E0  3811         not found: try Y:
 	ld a, 0x58                      ; 41E2  3e58         found on X:
-L41E4:
+.found:
 	pop bc                          ; 41E4  c1           drop the unwind address
 	inc de                          ; 41E5  13
 	ld (de), a                      ; 41E6  12           DE+1 := 'X' / 'Y'
 	xor a                           ; 41E7  af
 	ld b, 0x03                      ; 41E8  0603
-L41EA:
+.clear_fcb:
 	inc de                          ; 41EA  13           DE+2..4 := 0
 	ld (de), a                      ; 41EB  12
-	djnz L41EA                      ; 41EC  10fc
-L41EE:
+	djnz .clear_fcb                 ; 41EC  10fc
+.exit:
 	pop iy                          ; 41EE  fde1
 	pop ix                          ; 41F0  dde1
 	ret                             ; 41F2  c9
 
 ; Not on X:: try Y: when two drives are connected.
-L41F3:
+.try_y:
 	ld a, 0x02                      ; 41F3  3e02
 	cp (iy + 0x0C)                  ; 41F5  fdbe0c       two drives?
-	jr nz, L4208                    ; 41F8  200e
+	jr nz, .not_found               ; 41F8  200e
 	ld (DEVNAME), a                 ; 41FA  3216fc       DEVNAME := 2 (Y:)
 	push de                         ; 41FD  d5
 	call FDFINDFILE                 ; 41FE  cd874f
 	pop de                          ; 4201  d1
-	jr c, L4208                     ; 4202  3804         not found
+	jr c, .not_found                ; 4202  3804         not found
 	ld a, 0x59                      ; 4204  3e59         found on Y:
-	jr L41E4                        ; 4206  18dc
-L4208:
+	jr .found                       ; 4206  18dc
+.not_found:
 	pop bc                          ; 4208  c1           drop the unwind address
 	ld a, 0x98                      ; 4209  3e98         ERL := 98H (error 152): no AUTORUN file
 	ld (ERL), a                     ; 420B  329bf8
-	jr L41EE                        ; 420E  18de
+	jr .exit                        ; 420E  18de
 
 
 
@@ -759,7 +760,7 @@ FDFILEHND:
 	ld bc, (0xF038)                 ; 426A  ed4b38f0     BC -> work area 5
 	ld hl, (0xF036)                 ; 426E  2a36f0
 	sbc hl, bc                      ; 4271  ed42         work area 5 empty?
-	jr z, L42B3                     ; 4273  283e
+	jr z, .no_work_area             ; 4273  283e
 	ld iy, 0x0411                   ; 4275  fd211104     IY -> driver variables
 	add iy, bc                      ; 4279  fd09
 	pop bc                          ; 427B  c1
@@ -775,40 +776,40 @@ FDFILEHND:
 	ld (ERL), a                     ; 428D  329bf8       ERL := 0
 	ld a, c                         ; 4290  79
 	cp 0x0F                         ; 4291  fe0f         C below 0FH?
-	jr c, L42AB                     ; 4293  3816
+	jr c, .other_function           ; 4293  3816
 	cp 0x28                         ; 4295  fe28         C above 27H?
-	jr nc, L42AB                    ; 4297  3012
+	jr nc, .other_function          ; 4297  3012
 	sub 0x0F                        ; 4299  d60f         index into B5FILETAB
 	ld hl, B5FILETAB                ; 429B  211042
 	rlca                            ; 429E  07
 	add a, l                        ; 429F  85
 	ld l, a                         ; 42A0  6f
-	jr nc, L42A4                    ; 42A1  3001
+	jr nc, .get_handler             ; 42A1  3001
 	inc h                           ; 42A3  24
-L42A4:
+.get_handler:
 	ld a, (hl)                      ; 42A4  7e           HL = handler
 	inc hl                          ; 42A5  23
 	ld h, (hl)                      ; 42A6  66
 	ld l, a                         ; 42A7  6f
-L42A8:
+.jump_handler:
 	pop af                          ; 42A8  f1           HL restored, handler on the stack
 	ex (sp), hl                     ; 42A9  e3
 	ret                             ; 42AA  c9           jump to it, returns to FDFILEEXIT
 
 ; Function outside 0FH..27H: the handler in IY+12H (FDBADFN).
-L42AB:
+.other_function:
 	ld l, (iy + 0x12)               ; 42AB  fd6e12
 	ld h, (iy + 0x13)               ; 42AE  fd6613
-	jr L42A8                        ; 42B1  18f5
+	jr .jump_handler                ; 42B1  18f5
 
 ; No work area: report whether a drive is there.
-L42B3:
+.no_work_area:
 	call FDCNCTDRV                  ; 42B3  cd8c43       B b0 = X: present
 	bit 0, b                        ; 42B6  cb40
 	ld a, 0xA6                      ; 42B8  3ea6         X: present: ERL := A6H (166)
-	jr nz, L42BE                    ; 42BA  2002
+	jr nz, .set_erl                 ; 42BA  2002
 	ld a, 0x9B                      ; 42BC  3e9b         no drive: ERL := 9BH (155)
-L42BE:
+.set_erl:
 	ld (ERL), a                     ; 42BE  329bf8
 	pop bc                          ; 42C1  c1
 	pop hl                          ; 42C2  e1
@@ -827,30 +828,30 @@ L42BE:
 FDFILEEXIT:
 	ld a, (ERL)                     ; 42C3  3a9bf8       error?
 	or a                            ; 42C6  b7
-	jr nz, L42D4                    ; 42C7  200b
+	jr nz, .error                   ; 42C7  200b
 	in a, (P_LHIF)                  ; 42C9  db1b         LH-5811 IF b1: BREAK latched?
 	bit 1, a                        ; 42CB  cb4f
-	jr nz, L42D1                    ; 42CD  2002
+	jr nz, .break_latched           ; 42CD  2002
 	xor a                           ; 42CF  af           no: A = 0
 	ret                             ; 42D0  c9
-L42D1:
+.break_latched:
 	ld a, 0x08                      ; 42D1  3e08         yes: A = 08H
 	ret                             ; 42D3  c9
-L42D4:
+.error:
 	sub 0x96                        ; 42D4  d696         index ERL - 96H into FDERRTAB
 	push hl                         ; 42D6  e5
 	ld hl, FDERRTAB                 ; 42D7  215442
 	add a, l                        ; 42DA  85
 	ld l, a                         ; 42DB  6f
-	jr nc, L42DF                    ; 42DC  3001
+	jr nc, .check_err150            ; 42DC  3001
 	inc h                           ; 42DE  24
-L42DF:
+.check_err150:
 	ld a, (ERL)                     ; 42DF  3a9bf8
 	cp 0x96                         ; 42E2  fe96         ERL = 96H (150)?
-	jr nz, L42EB                    ; 42E4  2005
+	jr nz, .get_status              ; 42E4  2005
 	ld a, 0xA2                      ; 42E6  3ea2         yes: report it as A2H (162)
 	ld (ERL), a                     ; 42E8  329bf8
-L42EB:
+.get_status:
 	ld a, (hl)                      ; 42EB  7e           A = IOCS status
 	pop hl                          ; 42EC  e1
 	ret                             ; 42ED  c9
@@ -865,11 +866,11 @@ L42EB:
 FDBADFN:
 	ld a, c                         ; 42EE  79
 	sub 0x80                        ; 42EF  d680         disk IOCS (80H and up)?
-	jr nc, L42F9                    ; 42F1  3006
+	jr nc, .disk_iocs               ; 42F1  3006
 	ld a, 0x9E                      ; 42F3  3e9e         no: ERL := 9EH (158)
 	ld (ERL), a                     ; 42F5  329bf8
 	ret                             ; 42F8  c9
-L42F9:
+.disk_iocs:
 	xor a                           ; 42F9  af           disk IOCS: A = 0
 	ret                             ; 42FA  c9
 
@@ -924,29 +925,29 @@ FDIOCS:
 	push af                         ; 4331  f5
 	ld a, c                         ; 4332  79
 	cp 0x80                         ; 4333  fe80         C below 80H?
-	jr c, L434D                     ; 4335  3816
+	jr c, .other_function           ; 4335  3816
 	cp 0x90                         ; 4337  fe90         C above 8FH?
-	jr nc, L434D                    ; 4339  3012
+	jr nc, .other_function          ; 4339  3012
 	sub 0x80                        ; 433B  d680         index into FDIOCSTAB
 	ld hl, FDIOCSTAB                ; 433D  21fb42
 	rlca                            ; 4340  07
 	add a, l                        ; 4341  85
 	ld l, a                         ; 4342  6f
-	jr nc, L4346                    ; 4343  3001
+	jr nc, .get_routine             ; 4343  3001
 	inc h                           ; 4345  24
-L4346:
+.get_routine:
 	ld a, (hl)                      ; 4346  7e
 	inc hl                          ; 4347  23
 	ld h, (hl)                      ; 4348  66
 	ld l, a                         ; 4349  6f
-L434A:
+.jump_routine:
 	pop af                          ; 434A  f1           HL restored, routine on the stack
 	ex (sp), hl                     ; 434B  e3
 	ret                             ; 434C  c9
-L434D:
+.other_function:
 	ld l, (iy + 0x12)               ; 434D  fd6e12       outside 80H..8FH: IY+12H (FDBADFN)
 	ld h, (iy + 0x13)               ; 4350  fd6613
-	jr L434A                        ; 4353  18f5
+	jr .jump_routine                ; 4353  18f5
 
 
 
@@ -961,7 +962,7 @@ L434D:
 FDDSKINIT:
 	call FDSELDRV                   ; 4355  cd5e43
 	call FDRESETHW                  ; 4358  cd7543
-	jp L43C2                        ; 435B  c3c243       continue in FDRESTORE
+	jp FDRESTDRV                    ; 435B  c3c243       continue in FDRESTORE
 
 
 
@@ -975,11 +976,11 @@ FDDSKINIT:
 ;------------------------------------------------------------------------------
 FDSELDRV:
 	cp 0x01                         ; 435E  fe01         X:?
-	jr z, L4369                     ; 4360  2807
+	jr z, .set_base                 ; 4360  2807
 	cp (iy + 0x0C)                  ; 4362  fdbe0c       the second of two drives?
-	jr z, L4369                     ; 4365  2802
+	jr z, .set_base                 ; 4365  2802
 	ld a, 0x01                      ; 4367  3e01         no: use X:
-L4369:
+.set_base:
 	ld (iy + 0x16), 0x78            ; 4369  fd361678     base 78H
 	cp 0x01                         ; 436D  fe01
 	ret z                           ; 436F  c8
@@ -1029,10 +1030,10 @@ FDCNCTDRV:
 	in a, (0x79)                    ; 4396  db79         X: reads it back?
 	and 0x0F                        ; 4398  e60f
 	cp 0x05                         ; 439A  fe05
-	jr nz, L43A0                    ; 439C  2002
+	jr nz, .check_y                 ; 439C  2002
 	inc c                           ; 439E  0c           yes: count 1, B b0
 	ld b, c                         ; 439F  41
-L43A0:
+.check_y:
 	pop af                          ; 43A0  f1
 	out (0x79), a                   ; 43A1  d379         restore 79H
 	in a, (0x71)                    ; 43A3  db71         same for Y: (port 71H)
@@ -1042,10 +1043,10 @@ L43A0:
 	in a, (0x71)                    ; 43AA  db71
 	and 0x0F                        ; 43AC  e60f
 	cp 0x05                         ; 43AE  fe05         Y: reads it back?
-	jr nz, L43B5                    ; 43B0  2003
+	jr nz, .ret_count               ; 43B0  2003
 	inc c                           ; 43B2  0c           yes: count + 1, B b1
 	set 1, b                        ; 43B3  cbc8
-L43B5:
+.ret_count:
 	pop af                          ; 43B5  f1
 	out (0x71), a                   ; 43B6  d371         restore 71H
 	ld a, c                         ; 43B8  79
@@ -1067,31 +1068,37 @@ FDRESTORE:
 	call FDCHKMEDIA                 ; 43BB  cdeb43       single drive: is the right disk in?
 	pop af                          ; 43BE  f1
 	call FDSELDRV                   ; 43BF  cd5e43
-L43C2:
+
+
+
+;------------------------------------------------------------------------------
+; 43C2H - Restore on the drive already selected, without the disk check
+;------------------------------------------------------------------------------
+FDRESTDRV:
 	ld b, (iy + 0x11)               ; 43C2  fd4611       B = retries (IY+11H)
-L43C5:
+.retry:
 	push bc                         ; 43C5  c5
 	call FDMOTORON                  ; 43C6  cd0e44       motor on: A = drive status
-	jr c, L43E9                     ; 43C9  381e         no motor / disk / battery: return
+	jr c, .no_motor                 ; 43C9  381e         no motor / disk / battery: return
 	call FDSTATUS                   ; 43CB  cd9044       head to track 0
-	jr nc, L43E1                    ; 43CE  3011         done
+	jr nc, .settle                  ; 43CE  3011         done
 	pop bc                          ; 43D0  c1
 	bit 0, a                        ; 43D1  cb47         timeout (b0)?
-	jr nz, L43DB                    ; 43D3  2006
+	jr nz, .motor_off               ; 43D3  2006
 	bit 6, a                        ; 43D5  cb77         battery low?
-	jr nz, L43DB                    ; 43D7  2002
-	djnz L43C5                      ; 43D9  10ea         else retry
-L43DB:
+	jr nz, .motor_off               ; 43D7  2002
+	djnz .retry                     ; 43D9  10ea         else retry
+.motor_off:
 	push af                         ; 43DB  f5
 	call FDMOTORCMD                 ; 43DC  cd3e44       motor off, A / CY kept
 	pop af                          ; 43DF  f1
 	ret                             ; 43E0  c9
-L43E1:
+.settle:
 	ld b, 0x05                      ; 43E1  0605         done: let the head settle
 	call DELAYB                     ; 43E3  cdcc44
 	pop bc                          ; 43E6  c1
-	jr L43DB                        ; 43E7  18f2
-L43E9:
+	jr .motor_off                   ; 43E7  18f2
+.no_motor:
 	pop bc                          ; 43E9  c1
 	ret                             ; 43EA  c9
 
@@ -1110,23 +1117,23 @@ FDCHKMEDIA:
 	push af                         ; 43EB  f5
 	ld a, (iy + 0x0C)               ; 43EC  fd7e0c       two drives?
 	cp 0x02                         ; 43EF  fe02
-	jr nz, L43F5                    ; 43F1  2002
+	jr nz, .single_drive            ; 43F1  2002
 	pop af                          ; 43F3  f1
 	ret                             ; 43F4  c9
-L43F5:
+.single_drive:
 	pop af                          ; 43F5  f1
 	cp (iy + 0x0D)                  ; 43F6  fdbe0d       the disk of drive A is in?
 	ret z                           ; 43F9  c8
 	push af                         ; 43FA  f5
 	call FDASKDISK                  ; 43FB  cd975b       prompt; Z: BREAK (key 0EH)
-	jr z, L4405                     ; 43FE  2805
+	jr z, .break                    ; 43FE  2805
 	pop af                          ; 4400  f1
 	ld (iy + 0x0D), a               ; 4401  fd770d       IY+0DH := drive A
 	ret                             ; 4404  c9
 
 ; BREAK at the prompt: unwind to IY+14H with A = 0, NC (the IOCS caller; inside
 ; a FILE function FDFILEEXIT then makes the status).
-L4405:
+.break:
 	ld l, (iy + 0x14)               ; 4405  fd6e14       SP := IY+14H
 	ld h, (iy + 0x15)               ; 4408  fd6615
 	ld sp, hl                       ; 440B  f9
@@ -1147,7 +1154,7 @@ L4405:
 ;------------------------------------------------------------------------------
 FDMOTORON:
 	call FDBATTCHK                  ; 440E  cd4944       battery low?
-	jr c, L443B                     ; 4411  3828
+	jr c, .battery_low              ; 4411  3828
 	ld a, (iy + 0x16)               ; 4413  fd7e16       C = base+2 (motor register)
 	add a, 0x02                     ; 4416  c602
 	ld c, a                         ; 4418  4f
@@ -1155,24 +1162,24 @@ FDMOTORON:
 	out (c), b                      ; 441B  ed41
 	push bc                         ; 441D  c5
 	call FDWAITRDY                  ; 441E  cd8044       up to speed? A = status
-	jr c, L4430                     ; 4421  380d         timeout
+	jr c, .timeout                  ; 4421  380d         timeout
 	bit 3, a                        ; 4423  cb5f         disk in the drive (b3)?
-	jr z, L4435                     ; 4425  280e
+	jr z, .no_disk                  ; 4425  280e
 	call FDBATTCHK                  ; 4427  cd4944       battery still good?
 	pop bc                          ; 442A  c1
 	ret nc                          ; 442B  d0           yes: NC, A = status
 	ld a, 0x40                      ; 442C  3e40         no: 40H, motor off
-	jr L4444                        ; 442E  1814
-L4430:
+	jr FDMOTOROFFC                  ; 442E  1814
+.timeout:
 	pop bc                          ; 4430  c1
 	ld a, 0xFF                      ; 4431  3eff         timeout: FFH, motor off
-	jr L4444                        ; 4433  180f
-L4435:
+	jr FDMOTOROFFC                  ; 4433  180f
+.no_disk:
 	pop bc                          ; 4435  c1
 	scf                             ; 4436  37           no disk: 80H, motor off
 	ld a, 0x80                      ; 4437  3e80
-	jr L4444                        ; 4439  1809
-L443B:
+	jr FDMOTOROFFC                  ; 4439  1809
+.battery_low:
 	ld a, 0x40                      ; 443B  3e40         battery low before the start: 40H, CY
 	ret                             ; 443D  c9
 
@@ -1188,7 +1195,13 @@ FDMOTORCMD:
 	ld a, (iy + 0x16)               ; 443E  fd7e16       C = base+2
 	add a, 0x02                     ; 4441  c602
 	ld c, a                         ; 4443  4f
-L4444:
+
+
+
+;------------------------------------------------------------------------------
+; 4444H - Switch the drive motor off, C = base+2 already set
+;------------------------------------------------------------------------------
+FDMOTOROFFC:
 	ld b, 0x01                      ; 4444  0601
 	out (c), b                      ; 4446  ed41
 	ret                             ; 4448  c9
@@ -1210,17 +1223,17 @@ FDBATTCHK:
 	ld c, 0x1A                      ; 444C  0e1a         timer IOCS 1AH SRA2: analog channel 2
 	call TIMER                      ; 444E  cdd501
 	cp 0xA8                         ; 4451  fea8         A8H or more?
-	jr nc, L4473                    ; 4453  301e
+	jr nc, .battery_ok              ; 4453  301e
 	push hl                         ; 4455  e5
 	push de                         ; 4456  d5
 	ld b, 0x04                      ; 4457  0604         sum four more readings
 	ld hl, 0x0000                   ; 4459  210000
 	ld d, h                         ; 445C  54
-L445D:
+.add_reading:
 	call TIMER                      ; 445D  cdd501
 	ld e, a                         ; 4460  5f
 	add hl, de                      ; 4461  19
-	djnz L445D                      ; 4462  10f9
+	djnz .add_reading               ; 4462  10f9
 	srl h                           ; 4464  cb3c         / 4: the average
 	rr l                            ; 4466  cb1d
 	srl h                           ; 4468  cb3c
@@ -1228,13 +1241,13 @@ L445D:
 	ld a, l                         ; 446C  7d
 	pop de                          ; 446D  d1
 	cp 0xA8                         ; 446E  fea8         average A8H or more?
-	jr c, L4476                     ; 4470  3804
+	jr c, .battery_low              ; 4470  3804
 	pop hl                          ; 4472  e1
-L4473:
+.battery_ok:
 	pop bc                          ; 4473  c1
 	pop af                          ; 4474  f1
 	ret                             ; 4475  c9
-L4476:
+.battery_low:
 	ld hl, CONTADR                  ; 4476  21b9f0       low: F0B9H b2 := 1
 	set 2, (hl)                     ; 4479  cbd6
 	pop hl                          ; 447B  e1
@@ -1246,7 +1259,8 @@ L4476:
 
 
 ;------------------------------------------------------------------------------
-; 4480H - Wait until the motor is up to speed (status b7 = 0), 200 delay units at most
+; 4480H - Wait until the motor is up to speed (status b7 = 0)
+; Waits 200 delay units at most.
 ;
 ; Modified registers: A = status of port base, B, C = base
 ;   Error conditions: CY: timeout
@@ -1255,11 +1269,11 @@ FDWAITRDY:
 	ld c, (iy + 0x16)               ; 4480  fd4e16
 	ld b, 0xC8                      ; 4483  06c8
 	or a                            ; 4485  b7
-L4486:
+.poll:
 	in a, (c)                       ; 4486  ed78         b7 = 0: up to speed, NC
 	ret p                           ; 4488  f0
 	call DELAY1                     ; 4489  cdd544
-	djnz L4486                      ; 448C  10f8
+	djnz .poll                      ; 448C  10f8
 	scf                             ; 448E  37
 	ret                             ; 448F  c9
 
@@ -1279,39 +1293,39 @@ FDSTATUS:
 	ld c, (iy + 0x16)               ; 4490  fd4e16
 	in a, (c)                       ; 4493  ed78         disk in the drive (b3)?
 	bit 3, a                        ; 4495  cb5f
-	jr z, L44C2                     ; 4497  2829
+	jr z, .no_disk                  ; 4497  2829
 	ld b, 0x01                      ; 4499  0601         command 01H
 	out (c), b                      ; 449B  ed41         command 01H: restore
 	ld a, c                         ; 449D  79           drive X:?
 	cp 0x78                         ; 449E  fe78
-	jr nz, L44C6                    ; 44A0  2024
+	jr nz, .drive_y                 ; 44A0  2024
 	set 1, (iy + 0x0F)              ; 44A2  fdcb0fce     IY+0FH b1 := 1: X: calibrated
-L44A6:
+.wait_end:
 	ld b, 0xC8                      ; 44A6  06c8
 	call FDWAITIDX                  ; 44A8  cde444       wait for the end of the command
-	jr c, L44BF                     ; 44AB  3812         timeout: A = 01H
+	jr c, .timeout                  ; 44AB  3812         timeout: A = 01H
 	call FDBATTCHK                  ; 44AD  cd4944       battery low?
-	jr nc, L44B4                    ; 44B0  3002
+	jr nc, .check_changed           ; 44B0  3002
 	set 6, a                        ; 44B2  cbf7         yes: 40H
-L44B4:
+.check_changed:
 	bit 5, a                        ; 44B4  cb6f         status b6 (shifted to b5): disk changed?
-	jr z, L44BA                     ; 44B6  2802
+	jr z, .ret_errors               ; 44B6  2802
 	set 7, a                        ; 44B8  cbff         yes: 80H
-L44BA:
+.ret_errors:
 	and 0xDE                        ; 44BA  e6de         keep the error bits
 	ret z                           ; 44BC  c8
 	scf                             ; 44BD  37
 	ret                             ; 44BE  c9
-L44BF:
+.timeout:
 	ld a, 0x01                      ; 44BF  3e01         timeout: A = 01H, CY
 	ret                             ; 44C1  c9
-L44C2:
+.no_disk:
 	ld a, 0x80                      ; 44C2  3e80         no disk: 80H
 	scf                             ; 44C4  37
 	ret                             ; 44C5  c9
-L44C6:
+.drive_y:
 	set 2, (iy + 0x0F)              ; 44C6  fdcb0fd6     IY+0FH b2 := 1: Y: calibrated
-	jr L44A6                        ; 44CA  18da
+	jr .wait_end                    ; 44CA  18da
 
 
 
@@ -1335,13 +1349,13 @@ DELAY1:
 	push af                         ; 44D5  f5
 	push bc                         ; 44D6  c5
 	ld b, 0x12                      ; 44D7  0612         18 x 68 DJNZ loops
-L44D9:
+.outer_loop:
 	push bc                         ; 44D9  c5
 	ld b, 0x44                      ; 44DA  0644
-L44DC:
-	djnz L44DC                      ; 44DC  10fe
+.inner_loop:
+	djnz .inner_loop                ; 44DC  10fe
 	pop bc                          ; 44DE  c1
-	djnz L44D9                      ; 44DF  10f8
+	djnz .outer_loop                ; 44DF  10f8
 	pop bc                          ; 44E1  c1
 	pop af                          ; 44E2  f1
 	ret                             ; 44E3  c9
@@ -1364,21 +1378,21 @@ FDWAITIDX:
 	add a, 0x02                     ; 44E7  c602
 	ld c, a                         ; 44E9  4f
 	push hl                         ; 44EA  e5
-L44EB:
+.next_unit:
 	ld hl, 0x0250                   ; 44EB  215002       592 polls per unit
-L44EE:
+.poll:
 	in a, (c)                       ; 44EE  ed78
 	srl a                           ; 44F0  cb3f         b0 = 0: done, NC
-	jr nc, L4502                    ; 44F2  300e
+	jr nc, .exit                    ; 44F2  300e
 	dec hl                          ; 44F4  2b
 	ld a, h                         ; 44F5  7c
 	or l                            ; 44F6  b5
-	jr nz, L44EE                    ; 44F7  20f5
-	djnz L44EB                      ; 44F9  10f0
+	jr nz, .poll                    ; 44F7  20f5
+	djnz .next_unit                 ; 44F9  10f0
 	in a, (c)                       ; 44FB  ed78         last look at the status
 	srl a                           ; 44FD  cb3f
 	call FDRESETHW                  ; 44FF  cd7543       reset the interface (AF kept)
-L4502:
+.exit:
 	pop hl                          ; 4502  e1
 	ret                             ; 4503  c9
 
@@ -1401,9 +1415,9 @@ FDFORMAT:
 	inc h                           ; 4507  24
 	inc h                           ; 4508  24
 	cp (hl)                         ; 4509  be           cache holds this drive?
-	jr nz, L450E                    ; 450A  2002
+	jr nz, .clear_drive_block       ; 450A  2002
 	ld (hl), 0x00                   ; 450C  3600         yes: cache empty
-L450E:
+.clear_drive_block:
 	ld d, a                         ; 450E  57
 	call FDDRVWORK                  ; 450F  cdfb4f       IX -> drive block, B = 0
 	ld (ix + 0x02), b               ; 4512  dd7002       drive block +2..+4 := 0
@@ -1415,39 +1429,39 @@ L450E:
 	pop af                          ; 4520  f1
 	call FDSELDRV                   ; 4521  cd5e43
 	ld e, (iy + 0x11)               ; 4524  fd5e11       E = retries
-L4527:
+.restore:
 	call FDMOTORON                  ; 4527  cd0e44       motor on: A = drive status
 	ret c                           ; 452A  d8
 	bit 6, a                        ; 452B  cb77         write protected (b6 = 0)?
-	jr z, L4545                     ; 452D  2816
+	jr z, .write_protected          ; 452D  2816
 	call FDSTATUS                   ; 452F  cd9044       head to track 0
-	jr nc, L454A                    ; 4532  3016         ok
+	jr nc, .format_tracks           ; 4532  3016         ok
 	dec e                           ; 4534  1d           retries used up?
-	jr z, L453F                     ; 4535  2808
+	jr z, .motor_off                ; 4535  2808
 	bit 0, a                        ; 4537  cb47         timeout (b0)?
-	jr nz, L453F                    ; 4539  2004
+	jr nz, .motor_off               ; 4539  2004
 	bit 6, a                        ; 453B  cb77         battery low? else retry
-	jr z, L4527                     ; 453D  28e8
+	jr z, .restore                  ; 453D  28e8
 
 ; Common exit: motor off, A and the flags as they are.
-L453F:
+.motor_off:
 	push af                         ; 453F  f5
 	call FDMOTORCMD                 ; 4540  cd3e44
 	pop af                          ; 4543  f1
 	ret                             ; 4544  c9
 
 ; Write-protected diskette.
-L4545:
+.write_protected:
 	ld a, 0x20                      ; 4545  3e20         20H: write protected
 	scf                             ; 4547  37
-	jr L453F                        ; 4548  18f5
+	jr .motor_off                   ; 4548  18f5
 
 ; Format the tracks: H = track 0..15, D = 1, L = sector 0..7.
-L454A:
+.format_tracks:
 	ld b, 0x05                      ; 454A  0605
 	call DELAYB                     ; 454C  cdcc44
 	ld h, 0x00                      ; 454F  2600         track 0
-L4551:
+.format_track:
 	ld d, 0x01                      ; 4551  1601         D = 1, sector 0
 	ld l, 0x00                      ; 4553  2e00
 	ld c, (iy + 0x16)               ; 4555  fd4e16
@@ -1456,94 +1470,94 @@ L4551:
 	out (c), a                      ; 455B  ed79
 	inc c                           ; 455D  0c
 	inc c                           ; 455E  0c
-L455F:
+.id_track:
 	in a, (c)                       ; 455F  ed78         base+2 b0 = 0: ended early (error)
 	rra                             ; 4561  1f
-	jr nc, L4588                    ; 4562  3024
+	jr nc, .ended_early             ; 4562  3024
 	rra                             ; 4564  1f           b1: ready for a byte?
-	jp nc, L455F                    ; 4565  d25f45
+	jp nc, .id_track                ; 4565  d25f45
 	inc c                           ; 4568  0c
 	out (c), h                      ; 4569  ed61         ID: track
 	dec c                           ; 456B  0d
-L456C:
+.id_sector:
 	in a, (c)                       ; 456C  ed78
 	rra                             ; 456E  1f
-	jr nc, L4588                    ; 456F  3017
+	jr nc, .ended_early             ; 456F  3017
 	rra                             ; 4571  1f
-	jp nc, L456C                    ; 4572  d26c45
+	jp nc, .id_sector               ; 4572  d26c45
 	inc c                           ; 4575  0c
 	out (c), l                      ; 4576  ed69         ID: sector
 	dec c                           ; 4578  0d
-L4579:
+.id_byte3:
 	in a, (c)                       ; 4579  ed78
 	rra                             ; 457B  1f
-	jp nc, L4588                    ; 457C  d28845
+	jp nc, .ended_early             ; 457C  d28845
 	rra                             ; 457F  1f
-	jr nc, L4579                    ; 4580  30f7
+	jr nc, .id_byte3                ; 4580  30f7
 	inc c                           ; 4582  0c
 	out (c), d                      ; 4583  ed51         ID byte 3 := 01H (meaning ?)
 	dec c                           ; 4585  0d
-	jr L45BF                        ; 4586  1837
+	jr .next_id                     ; 4586  1837
 
 ; Transfer ended early: disk changed (status b6) gives 80H and stops, the
 ; others are retried.
-L4588:
+.ended_early:
 	ei                              ; 4588  fb
 	bit 5, a                        ; 4589  cb6f         status b6 (shifted): disk changed?
-	jr nz, L45B2                    ; 458B  2025
+	jr nz, .disk_changed            ; 458B  2025
 	res 7, a                        ; 458D  cbbf         clear the bit RRA brought in
-L458F:
+.retry_track:
 	dec e                           ; 458F  1d           retries used up?
-	jr z, L45B4                     ; 4590  2822
-L4592:
+	jr z, .ret_errors               ; 4590  2822
+.restore_head:
 	call FDSTATUS                   ; 4592  cd9044       head to track 0
-	jr c, L459D                     ; 4595  3806
-L4597:
+	jr c, .check_fatal              ; 4595  3806
+.seek_track:
 	ld b, h                         ; 4597  44           B = track H
 	call FDSEEK                     ; 4598  cd3149       seek, then format the track
-	jr nc, L4551                    ; 459B  30b4
-L459D:
+	jr nc, .format_track            ; 459B  30b4
+.check_fatal:
 	dec e                           ; 459D  1d           retries used up?
-	jp z, L453F                     ; 459E  ca3f45
+	jp z, .motor_off                ; 459E  ca3f45
 	bit 0, a                        ; 45A1  cb47         timeout (b0)?
-	jp nz, L453F                    ; 45A3  c23f45
+	jp nz, .motor_off               ; 45A3  c23f45
 	bit 6, a                        ; 45A6  cb77         battery low?
-	jp nz, L453F                    ; 45A8  c23f45
+	jp nz, .motor_off               ; 45A8  c23f45
 	bit 7, a                        ; 45AB  cb7f         no disk?
-	jp nz, L453F                    ; 45AD  c23f45
-	jr L4592                        ; 45B0  18e0
-L45B2:
+	jp nz, .motor_off               ; 45AD  c23f45
+	jr .restore_head                ; 45B0  18e0
+.disk_changed:
 	set 7, a                        ; 45B2  cbff         80H: no disk
-L45B4:
+.ret_errors:
 	and 0xDE                        ; 45B4  e6de         error bits?
 	scf                             ; 45B6  37
-	jp nz, L453F                    ; 45B7  c23f45
+	jp nz, .motor_off               ; 45B7  c23f45
 	set 1, a                        ; 45BA  cbcf         none: 02H read / write error
-	jp L453F                        ; 45BC  c33f45
-L45BF:
+	jp .motor_off                   ; 45BC  c33f45
+.next_id:
 	inc l                           ; 45BF  2c           next sector
 	ld a, 0x07                      ; 45C0  3e07
 	cp l                            ; 45C2  bd
-	jr nc, L455F                    ; 45C3  309a         L <= 7: next ID field
+	jr nc, .id_track                ; 45C3  309a         L <= 7: next ID field
 	ei                              ; 45C5  fb
 	ld b, 0x0A                      ; 45C6  060a         wait for the end of the command
 	call FDWAITIDX                  ; 45C8  cde444
-	jr nc, L45D2                    ; 45CB  3005
-L45CD:
+	jr nc, .check_status            ; 45CB  3005
+.timeout:
 	ld a, 0x01                      ; 45CD  3e01         timeout: 01H
-	jp L453F                        ; 45CF  c33f45
-L45D2:
+	jp .motor_off                   ; 45CF  c33f45
+.check_status:
 	bit 5, a                        ; 45D2  cb6f         disk changed?
-	jr nz, L45B2                    ; 45D4  20dc
+	jr nz, .disk_changed            ; 45D4  20dc
 	and 0xDE                        ; 45D6  e6de         errors: retry
-	jr nz, L458F                    ; 45D8  20b5
+	jr nz, .retry_track             ; 45D8  20b5
 
 ; Read every sector of the track back (command 40H), data dropped.
 	ld a, (iy + 0x16)               ; 45DA  fd7e16       C = base+1 (sector register)
 	add a, 0x01                     ; 45DD  c601
 	ld c, a                         ; 45DF  4f
 	ld l, 0x00                      ; 45E0  2e00
-L45E2:
+.verify_sector:
 	ld b, 0x00                      ; 45E2  0600         B = 0: 256 bytes per loop
 	out (c), l                      ; 45E4  ed69         sector register := L
 	dec c                           ; 45E6  0d
@@ -1552,50 +1566,50 @@ L45E2:
 	out (c), a                      ; 45EA  ed79
 	inc c                           ; 45EC  0c
 	inc c                           ; 45ED  0c
-L45EE:
+.read_first_half:
 	in a, (c)                       ; 45EE  ed78         ended early?
 	rra                             ; 45F0  1f
-	jr nc, L4588                    ; 45F1  3095
+	jr nc, .ended_early             ; 45F1  3095
 	rra                             ; 45F3  1f           byte ready?
-	jp nc, L45EE                    ; 45F4  d2ee45
+	jp nc, .read_first_half         ; 45F4  d2ee45
 	inc c                           ; 45F7  0c
 	in a, (c)                       ; 45F8  ed78         first 256 bytes, dropped
 	dec c                           ; 45FA  0d
-	djnz L45EE                      ; 45FB  10f1
-L45FD:
+	djnz .read_first_half           ; 45FB  10f1
+.read_second_half:
 	in a, (c)                       ; 45FD  ed78         second 256 bytes
 	rra                             ; 45FF  1f
-	jr nc, L4588                    ; 4600  3086
+	jr nc, .ended_early             ; 4600  3086
 	rra                             ; 4602  1f
-	jp nc, L45FD                    ; 4603  d2fd45
+	jp nc, .read_second_half        ; 4603  d2fd45
 	inc c                           ; 4606  0c
 	in a, (c)                       ; 4607  ed78
 	dec c                           ; 4609  0d
-	djnz L45FD                      ; 460A  10f1
+	djnz .read_second_half          ; 460A  10f1
 	ei                              ; 460C  fb
 	dec c                           ; 460D  0d           C = base+1, kept in D
 	ld d, c                         ; 460E  51
 	ld b, 0x01                      ; 460F  0601         wait for the end of the command
 	call FDWAITIDX                  ; 4611  cde444
-	jr c, L45CD                     ; 4614  38b7         timeout: 01H
+	jr c, .timeout                  ; 4614  38b7         timeout: 01H
 	bit 5, a                        ; 4616  cb6f         disk changed?
-	jr nz, L45B2                    ; 4618  2098
+	jr nz, .disk_changed            ; 4618  2098
 	and 0xDE                        ; 461A  e6de         errors: retry the track
-	jp nz, L458F                    ; 461C  c28f45
+	jp nz, .retry_track             ; 461C  c28f45
 	inc l                           ; 461F  2c           next sector
 	ld c, d                         ; 4620  4a
 	ld a, 0x07                      ; 4621  3e07
 	cp l                            ; 4623  bd           all 8 read?
-	jr nc, L45E2                    ; 4624  30bc         L <= 7: read the next sector
+	jr nc, .verify_sector           ; 4624  30bc         L <= 7: read the next sector
 	inc h                           ; 4626  24           next track
 	ld a, h                         ; 4627  7c
 	cp 0x10                         ; 4628  fe10         H < 16: next track
-	jp c, L4597                     ; 462A  da9745
+	jp c, .seek_track               ; 462A  da9745
 
 ; Write the system area of track 0: boot sector, two FAT copies, directory.
-L462D:
+.write_system:
 	call FDSTATUS                   ; 462D  cd9044       head to track 0
-	jr c, L4664                     ; 4630  3832
+	jr c, .system_error             ; 4630  3832
 	ld b, 0x05                      ; 4632  0605
 	call DELAYB                     ; 4634  cdcc44
 	ld a, (iy + 0x16)               ; 4637  fd7e16       C = base+1
@@ -1604,39 +1618,39 @@ L462D:
 	xor a                           ; 463D  af           sector 0 filled with H = 0
 	ld h, a                         ; 463E  67
 	call FDFMTTRACK                 ; 463F  cd7946
-	jr c, L4664                     ; 4642  3820
+	jr c, .system_error             ; 4642  3820
 	ld d, 0x01                      ; 4644  1601         sectors 1 and 2: empty FAT
 	ld a, d                         ; 4646  7a
-L4647:
+.write_fat:
 	dec c                           ; 4647  0d
 	call FDFMTSECT                  ; 4648  cdc946
-	jr c, L4664                     ; 464B  3817
+	jr c, .system_error             ; 464B  3817
 	inc d                           ; 464D  14
 	ld a, d                         ; 464E  7a
 	cp 0x02                         ; 464F  fe02         second copy?
-	jr z, L4647                     ; 4651  28f4
+	jr z, .write_fat                ; 4651  28f4
 	ld h, 0x00                      ; 4653  2600         sectors 3..5: zeros
-L4655:
+.write_directory:
 	dec c                           ; 4655  0d
 	call FDFMTTRACK                 ; 4656  cd7946
-	jr c, L4664                     ; 4659  3809
+	jr c, .system_error             ; 4659  3809
 	inc d                           ; 465B  14
 	ld a, d                         ; 465C  7a
 	cp 0x06                         ; 465D  fe06         directory done? (leaves A = 6)
-	jr c, L4655                     ; 465F  38f4
-	jp L453F                        ; 4661  c33f45       done: NC, A = 06H left over (quirk)
+	jr c, .write_directory          ; 465F  38f4
+	jp .motor_off                   ; 4661  c33f45       done: NC, A = 06H left over (quirk)
 
 ; Error in the system area: retry it unless fatal.
-L4664:
+.system_error:
 	bit 0, a                        ; 4664  cb47         timeout (b0)?
-	jp nz, L453F                    ; 4666  c23f45
+	jp nz, .motor_off               ; 4666  c23f45
 	bit 6, a                        ; 4669  cb77         battery low?
-	jp nz, L453F                    ; 466B  c23f45
+	jp nz, .motor_off               ; 466B  c23f45
 	bit 7, a                        ; 466E  cb7f         no disk?
-	jp nz, L453F                    ; 4670  c23f45
+	jp nz, .motor_off               ; 4670  c23f45
 	dec e                           ; 4673  1d           retries left?
-	jr nz, L462D                    ; 4674  20b7
-	jp L453F                        ; 4676  c33f45
+	jr nz, .write_system            ; 4674  20b7
+	jp .motor_off                   ; 4676  c33f45
 
 
 
@@ -1658,53 +1672,62 @@ FDFMTTRACK:
 	out (c), a                      ; 4681  ed79
 	inc c                           ; 4683  0c
 	inc c                           ; 4684  0c
-L4685:
+.write_first_half:
 	in a, (c)                       ; 4685  ed78         ended early?
 	rra                             ; 4687  1f
-	jr nc, L46B9                    ; 4688  302f
+	jr nc, FDWRTABORT               ; 4688  302f
 	rra                             ; 468A  1f           byte ready?
-	jp nc, L4685                    ; 468B  d28546
+	jp nc, .write_first_half        ; 468B  d28546
 	inc c                           ; 468E  0c
 	out (c), h                      ; 468F  ed61         first 256 bytes of H
 	dec c                           ; 4691  0d
-	djnz L4685                      ; 4692  10f1
-L4694:
+	djnz .write_first_half          ; 4692  10f1
+.write_second_half:
 	in a, (c)                       ; 4694  ed78
 	rra                             ; 4696  1f
-	jr nc, L46B9                    ; 4697  3020
+	jr nc, FDWRTABORT               ; 4697  3020
 	rra                             ; 4699  1f
-	jp nc, L4694                    ; 469A  d29446
+	jp nc, .write_second_half       ; 469A  d29446
 	inc c                           ; 469D  0c
 	out (c), h                      ; 469E  ed61         second 256 bytes
 	dec c                           ; 46A0  0d
-	djnz L4694                      ; 46A1  10f1
+	djnz .write_second_half         ; 46A1  10f1
 
-; Shared tail (also FDFMTSECT): wait for the end, turn the status into error bits.
-L46A3:
+
+
+;------------------------------------------------------------------------------
+; 46A3H - Wait for the end of a sector write, status -> error bits
+; Shared tail of FDFMTTRACK and FDFMTSECT.
+;------------------------------------------------------------------------------
+FDWRTEND:
 	ei                              ; 46A3  fb
 	ld b, 0x02                      ; 46A4  0602         wait for the end of the command
 	call FDWAITIDX                  ; 46A6  cde444
-	jr nc, L46AE                    ; 46A9  3003
+	jr nc, .check_changed           ; 46A9  3003
 	ld a, 0x01                      ; 46AB  3e01         timeout: A = 01H, CY
 	ret                             ; 46AD  c9
-L46AE:
+.check_changed:
 	bit 5, a                        ; 46AE  cb6f         disk changed?
-	jr z, L46B4                     ; 46B0  2802
+	jr z, .ret_errors               ; 46B0  2802
 	set 7, a                        ; 46B2  cbff         yes: 80H
-L46B4:
+.ret_errors:
 	and 0xDE                        ; 46B4  e6de         error bits?
 	ret z                           ; 46B6  c8
 	scf                             ; 46B7  37
 	ret                             ; 46B8  c9
 
-; Transfer ended early.
-L46B9:
+
+
+;------------------------------------------------------------------------------
+; 46B9H - Sector write ended early: status -> error bits
+;------------------------------------------------------------------------------
+FDWRTABORT:
 	ei                              ; 46B9  fb
 	res 7, a                        ; 46BA  cbbf         clear the bit RRA brought in
 	bit 5, a                        ; 46BC  cb6f         disk changed?
-	jr z, L46C2                     ; 46BE  2802
+	jr z, .ret_errors               ; 46BE  2802
 	set 7, a                        ; 46C0  cbff
-L46C2:
+.ret_errors:
 	and 0xDE                        ; 46C2  e6de         error bits?
 	scf                             ; 46C4  37
 	ret nz                          ; 46C5  c0
@@ -1731,38 +1754,38 @@ FDFMTSECT:
 	out (c), a                      ; 46D4  ed79
 	inc c                           ; 46D6  0c
 	inc c                           ; 46D7  0c
-L46D8:
+.write_media_id:
 	in a, (c)                       ; 46D8  ed78         ended early?
 	rra                             ; 46DA  1f
-	jr nc, L4706                    ; 46DB  3029
+	jr nc, .ended_early             ; 46DB  3029
 	rra                             ; 46DD  1f
-	jp nc, L46D8                    ; 46DE  d2d846
+	jp nc, .write_media_id          ; 46DE  d2d846
 	inc c                           ; 46E1  0c
 	out (c), l                      ; 46E2  ed69         byte 0: F2H
 	dec c                           ; 46E4  0d
-L46E5:
+.write_first_half:
 	in a, (c)                       ; 46E5  ed78
 	rra                             ; 46E7  1f
-	jr nc, L4706                    ; 46E8  301c
+	jr nc, .ended_early             ; 46E8  301c
 	rra                             ; 46EA  1f
-	jp nc, L46E5                    ; 46EB  d2e546
+	jp nc, .write_first_half        ; 46EB  d2e546
 	inc c                           ; 46EE  0c
 	out (c), h                      ; 46EF  ed61         bytes 1..255: H
 	dec c                           ; 46F1  0d
-	djnz L46E5                      ; 46F2  10f1
-L46F4:
+	djnz .write_first_half          ; 46F2  10f1
+.write_second_half:
 	in a, (c)                       ; 46F4  ed78
 	rra                             ; 46F6  1f
-	jr nc, L4706                    ; 46F7  300d
+	jr nc, .ended_early             ; 46F7  300d
 	rra                             ; 46F9  1f
-	jp nc, L46F4                    ; 46FA  d2f446
+	jp nc, .write_second_half       ; 46FA  d2f446
 	inc c                           ; 46FD  0c
 	out (c), h                      ; 46FE  ed61         bytes 256..511: H
 	dec c                           ; 4700  0d
-	djnz L46F4                      ; 4701  10f1
-	jp L46A3                        ; 4703  c3a346       wait for the end
-L4706:
-	jp L46B9                        ; 4706  c3b946
+	djnz .write_second_half         ; 4701  10f1
+	jp FDWRTEND                     ; 4703  c3a346       wait for the end
+.ended_early:
+	jp FDWRTABORT                   ; 4706  c3b946
 
 
 
@@ -1785,7 +1808,13 @@ L4706:
 FDDREAD:
 	set 3, (iy + 0x0F)              ; 4709  fdcb0fde     IY+0FH b3 := 1: read
 	res 4, (iy + 0x0F)              ; 470D  fdcb0fa6     b4 := 0
-L4711:
+
+
+
+;------------------------------------------------------------------------------
+; 4711H - Shared body of DREAD / DWRITE / DVERIFY (IY+0FH b3, b4)
+;------------------------------------------------------------------------------
+FDTRANSFER:
 	push af                         ; 4711  f5
 	call FDCHKMEDIA                 ; 4712  cdeb43       single drive: is the right disk in?
 	pop af                          ; 4715  f1
@@ -1796,154 +1825,154 @@ L4711:
 	pop bc                          ; 4720  c1
 	ret c                           ; 4721  d8
 	bit 4, (iy + 0x0F)              ; 4722  fdcb0f66     writing?
-	jr z, L4737                     ; 4726  280f
+	jr z, .check_changed            ; 4726  280f
 	bit 6, a                        ; 4728  cb77         not write protected (b6 = 1)?
-	jr nz, L4737                    ; 472A  200b
+	jr nz, .check_changed           ; 472A  200b
 	ld a, 0x20                      ; 472C  3e20         20H: write protected
 	scf                             ; 472E  37
 
 ; Common exit: motor off, A and the flags kept.
-L472F:
+.motor_off:
 	push af                         ; 472F  f5
 	push bc                         ; 4730  c5
 	call FDMOTORCMD                 ; 4731  cd3e44
 	pop bc                          ; 4734  c1
 	pop af                          ; 4735  f1
 	ret                             ; 4736  c9
-L4737:
+.check_changed:
 	ld a, (iy + 0x16)               ; 4737  fd7e16       C = base+2
 	add a, 0x02                     ; 473A  c602
 	ld c, a                         ; 473C  4f
 	in a, (c)                       ; 473D  ed78         b6: disk changed?
 	ld c, (iy + 0x11)               ; 473F  fd4e11       C = retries
 	bit 6, a                        ; 4742  cb77         changed: restore first
-	jr nz, L47A3                    ; 4744  205d
+	jr nz, .restore                 ; 4744  205d
 	ld a, (iy + 0x16)               ; 4746  fd7e16       X: or Y:?
 	cp 0x78                         ; 4749  fe78
-	jr nz, L4778                    ; 474B  202b
+	jr nz, .drive_y                 ; 474B  202b
 	bit 1, (iy + 0x0F)              ; 474D  fdcb0f4e     X: used before? (b1, then set)
 	set 1, (iy + 0x0F)              ; 4751  fdcb0fce
-	jr z, L47A3                     ; 4755  284c         no: restore first
+	jr z, .restore                  ; 4755  284c         no: restore first
 
 ; First loop: sectors E..7 of track D, then the next track while IY+17H > 0.
-L4757:
+.first_loop:
 	push bc                         ; 4757  c5
-L4758:
+.seek_track:
 	ld b, d                         ; 4758  42           seek track D, check its ID
 	call FDSEEKOUT                  ; 4759  cd2d49
-	jr c, L47A9                     ; 475C  384b
-L475E:
+	jr c, .error                    ; 475C  384b
+.next_sector:
 	bit 3, (iy + 0x0F)              ; 475E  fdcb0f5e     read?
-	jr z, L476B                     ; 4762  2807
+	jr z, .write_or_verify          ; 4762  2807
 	call FDRDSECT                   ; 4764  cd2e48
-	jr c, L47A9                     ; 4767  3840
-	jr L4789                        ; 4769  181e
-L476B:
+	jr c, .error                    ; 4767  3840
+	jr .sector_done                 ; 4769  181e
+.write_or_verify:
 	bit 4, (iy + 0x0F)              ; 476B  fdcb0f66     write?
-	jr z, L4784                     ; 476F  2813
+	jr z, .verify                   ; 476F  2813
 	call FDWRSECT                   ; 4771  cd9248
-	jr c, L47A9                     ; 4774  3833
-	jr L4789                        ; 4776  1811
-L4778:
+	jr c, .error                    ; 4774  3833
+	jr .sector_done                 ; 4776  1811
+.drive_y:
 	bit 2, (iy + 0x0F)              ; 4778  fdcb0f56     Y: used before? (b2, then set)
 	set 2, (iy + 0x0F)              ; 477C  fdcb0fd6
-	jr z, L47A3                     ; 4780  2821         no: restore first
-	jr L4757                        ; 4782  18d3
-L4784:
+	jr z, .restore                  ; 4780  2821         no: restore first
+	jr .first_loop                  ; 4782  18d3
+.verify:
 	call FDVFSECT                   ; 4784  cdcd48       verify
-	jr c, L47BE                     ; 4787  3835         mismatch or error
-L4789:
+	jr c, .verify_failed            ; 4787  3835         mismatch or error
+.sector_done:
 	pop bc                          ; 4789  c1           B = sectors left, C = retries
 	dec b                           ; 478A  05
-	jr z, L472F                     ; 478B  28a2         all done: exit, NC
+	jr z, .motor_off                ; 478B  28a2         all done: exit, NC
 	push bc                         ; 478D  c5
 	inc e                           ; 478E  1c           next sector
 	ld a, 0x08                      ; 478F  3e08         end of the track?
 	cp e                            ; 4791  bb
-	jr nz, L475E                    ; 4792  20ca
+	jr nz, .next_sector             ; 4792  20ca
 	inc d                           ; 4794  14           next track, sector 0
 	ld e, 0x00                      ; 4795  1e00
 	ld a, (iy + 0x17)               ; 4797  fd7e17       more track changes in this loop?
 	or a                            ; 479A  b7
-	jr z, L47C6                     ; 479B  2829         no: the last track in the second loop
+	jr z, .last_track               ; 479B  2829         no: the last track in the second loop
 	dec a                           ; 479D  3d
 	ld (iy + 0x17), a               ; 479E  fd7717       one fewer
-	jr L4758                        ; 47A1  18b5
+	jr .seek_track                  ; 47A1  18b5
 
 ; Restore the head, then seek again and retry.
-L47A3:
+.restore:
 	push bc                         ; 47A3  c5
 	call FDSTATUS                   ; 47A4  cd9044       head to track 0
-	jr nc, L4758                    ; 47A7  30af         ok: seek and retry the sector
+	jr nc, .seek_track              ; 47A7  30af         ok: seek and retry the sector
 
 ; Error: give up when the retries are used up or the error is fatal.
-L47A9:
+.error:
 	pop bc                          ; 47A9  c1
 	dec c                           ; 47AA  0d           retries used up?
-	jr z, L472F                     ; 47AB  2882
+	jr z, .motor_off                ; 47AB  2882
 	bit 0, a                        ; 47AD  cb47         timeout (b0)?
-	jp nz, L472F                    ; 47AF  c22f47
+	jp nz, .motor_off               ; 47AF  c22f47
 	bit 6, a                        ; 47B2  cb77         battery low?
-	jp nz, L472F                    ; 47B4  c22f47
+	jp nz, .motor_off               ; 47B4  c22f47
 	bit 7, a                        ; 47B7  cb7f         no disk?
-	jp nz, L472F                    ; 47B9  c22f47
-	jr L47A3                        ; 47BC  18e5         else restore and retry
+	jp nz, .motor_off               ; 47B9  c22f47
+	jr .restore                     ; 47BC  18e5         else restore and retry
 
 ; Verify failed: A = 0 is a mismatch (exit), else a drive error (retry).
-L47BE:
+.verify_failed:
 	or a                            ; 47BE  b7
 	scf                             ; 47BF  37           mismatch keeps A = 0, CY
-	jr nz, L47A9                    ; 47C0  20e7
+	jr nz, .error                   ; 47C0  20e7
 	pop bc                          ; 47C2  c1
-	jp L472F                        ; 47C3  c32f47       mismatch: CY, A = 0
+	jp .motor_off                   ; 47C3  c32f47       mismatch: CY, A = 0
 
 ; Second loop: the last track, without the end-of-track check.
-L47C6:
+.last_track:
 	ld b, d                         ; 47C6  42
 	call FDSEEKOUT                  ; 47C7  cd2d49       seek track D, check its ID
-	jr c, L47FC                     ; 47CA  3830
-L47CC:
+	jr c, .last_error               ; 47CA  3830
+.last_next_sector:
 	bit 3, (iy + 0x0F)              ; 47CC  fdcb0f5e     read?
-	jr z, L47D9                     ; 47D0  2807
+	jr z, .last_write_verify        ; 47D0  2807
 	call FDRDSECT                   ; 47D2  cd2e48
-	jr c, L47FC                     ; 47D5  3825
-	jr L47EB                        ; 47D7  1812
-L47D9:
+	jr c, .last_error               ; 47D5  3825
+	jr .last_sector_done            ; 47D7  1812
+.last_write_verify:
 	bit 4, (iy + 0x0F)              ; 47D9  fdcb0f66     write?
-	jr z, L47E6                     ; 47DD  2807
+	jr z, .last_verify              ; 47DD  2807
 	call FDWRSECT                   ; 47DF  cd9248
-	jr c, L47FC                     ; 47E2  3818
-	jr L47EB                        ; 47E4  1805
-L47E6:
+	jr c, .last_error               ; 47E2  3818
+	jr .last_sector_done            ; 47E4  1805
+.last_verify:
 	call FDVFSECT                   ; 47E6  cdcd48       verify
-	jr c, L47F4                     ; 47E9  3809
-L47EB:
+	jr c, .last_verify_failed       ; 47E9  3809
+.last_sector_done:
 	pop bc                          ; 47EB  c1           B = sectors left
 	dec b                           ; 47EC  05
-	jp z, L472F                     ; 47ED  ca2f47       all done: exit
+	jp z, .motor_off                ; 47ED  ca2f47       all done: exit
 	push bc                         ; 47F0  c5
 	inc e                           ; 47F1  1c           next sector
-	jr L47CC                        ; 47F2  18d8
-L47F4:
+	jr .last_next_sector            ; 47F2  18d8
+.last_verify_failed:
 	or a                            ; 47F4  b7           drive error or mismatch?
 	scf                             ; 47F5  37
-	jr nz, L47FC                    ; 47F6  2004
+	jr nz, .last_error              ; 47F6  2004
 	pop bc                          ; 47F8  c1
-	jp L472F                        ; 47F9  c32f47       mismatch: CY, A = 0
-L47FC:
+	jp .motor_off                   ; 47F9  c32f47       mismatch: CY, A = 0
+.last_error:
 	pop bc                          ; 47FC  c1
 	dec c                           ; 47FD  0d           retries used up?
-	jp z, L472F                     ; 47FE  ca2f47
+	jp z, .motor_off                ; 47FE  ca2f47
 	bit 0, a                        ; 4801  cb47         timeout (b0)?
-	jp nz, L472F                    ; 4803  c22f47
+	jp nz, .motor_off               ; 4803  c22f47
 	bit 6, a                        ; 4806  cb77         battery low?
-	jp nz, L472F                    ; 4808  c22f47
+	jp nz, .motor_off               ; 4808  c22f47
 	bit 7, a                        ; 480B  cb7f         no disk?
-	jp nz, L472F                    ; 480D  c22f47
+	jp nz, .motor_off               ; 480D  c22f47
 	push bc                         ; 4810  c5
 	call FDSTATUS                   ; 4811  cd9044       restore the head, then retry the track
-	jr c, L47FC                     ; 4814  38e6         restore failed: count it
-	jr L47C6                        ; 4816  18ae
+	jr c, .last_error               ; 4814  38e6         restore failed: count it
+	jr .last_track                  ; 4816  18ae
 
 
 
@@ -1954,7 +1983,7 @@ L47FC:
 FDDWRITE:
 	res 3, (iy + 0x0F)              ; 4818  fdcb0f9e
 	set 4, (iy + 0x0F)              ; 481C  fdcb0fe6
-	jp L4711                        ; 4820  c31147       body of DREAD
+	jp FDTRANSFER                   ; 4820  c31147       body of DREAD
 
 
 
@@ -1966,7 +1995,7 @@ FDDWRITE:
 FDDVERIFY:
 	res 3, (iy + 0x0F)              ; 4823  fdcb0f9e
 	res 4, (iy + 0x0F)              ; 4827  fdcb0fa6
-	jp L4711                        ; 482B  c31147       body of DREAD
+	jp FDTRANSFER                   ; 482B  c31147       body of DREAD
 
 
 
@@ -1991,63 +2020,72 @@ FDRDSECT:
 	out (c), a                      ; 483D  ed79
 	inc c                           ; 483F  0c
 	inc c                           ; 4840  0c
-L4841:
+.read_first_half:
 	in a, (c)                       ; 4841  ed78         ended early?
 	rra                             ; 4843  1f
-	jr nc, L4881                    ; 4844  303b
+	jr nc, FDSECTABORT              ; 4844  303b
 	rra                             ; 4846  1f           byte ready?
-	jp nc, L4841                    ; 4847  d24148
+	jp nc, .read_first_half         ; 4847  d24148
 	inc c                           ; 484A  0c
 	ini                             ; 484B  eda2         first 256 bytes -> (HL)
-	jr z, L4853                     ; 484D  2804
+	jr z, .second_half              ; 484D  2804
 	dec c                           ; 484F  0d
-	jp L4841                        ; 4850  c34148
-L4853:
+	jp .read_first_half             ; 4850  c34148
+.second_half:
 	dec c                           ; 4853  0d
-L4854:
+.read_second_half:
 	in a, (c)                       ; 4854  ed78         second 256 bytes
 	rra                             ; 4856  1f
-	jr nc, L4881                    ; 4857  3028
+	jr nc, FDSECTABORT              ; 4857  3028
 	rra                             ; 4859  1f
-	jp nc, L4854                    ; 485A  d25448
+	jp nc, .read_second_half        ; 485A  d25448
 	inc c                           ; 485D  0c
 	ini                             ; 485E  eda2
-	jr z, L4866                     ; 4860  2804
+	jr z, FDSECTEND                 ; 4860  2804
 	dec c                           ; 4862  0d
-	jp L4854                        ; 4863  c35448
+	jp .read_second_half            ; 4863  c35448
 
-; Shared tail of the sector routines: wait for the end of the command. Success:
-; the saved HL is dropped, so HL points past the data.
-L4866:
+
+
+;------------------------------------------------------------------------------
+; 4866H - Shared tail of the sector routines: wait for the command end
+; Success: the saved HL is dropped, so HL points past the data.
+;------------------------------------------------------------------------------
+FDSECTEND:
 	ei                              ; 4866  fb
 	ld b, 0x01                      ; 4867  0601         wait for the end of the command
 	call FDWAITIDX                  ; 4869  cde444
-	jr nc, L4872                    ; 486C  3004
+	jr nc, .check_changed           ; 486C  3004
 	ld a, 0x01                      ; 486E  3e01         timeout: A = 01H, CY, HL kept
 	pop hl                          ; 4870  e1
 	ret                             ; 4871  c9
-L4872:
+.check_changed:
 	bit 5, a                        ; 4872  cb6f         disk changed?
-	jr z, L4878                     ; 4874  2802
+	jr z, .check_errors             ; 4874  2802
 	set 7, a                        ; 4876  cbff         yes: 80H
-L4878:
+.check_errors:
 	and 0xDE                        ; 4878  e6de         error bits?
-	jr z, L487F                     ; 487A  2803
+	jr z, .ok                       ; 487A  2803
 	scf                             ; 487C  37           yes: CY, HL kept
 	pop hl                          ; 487D  e1
 	ret                             ; 487E  c9
-L487F:
+.ok:
 	pop bc                          ; 487F  c1           ok: drop the saved HL, NC
 	ret                             ; 4880  c9
 
-; Shared error tail: the command ended during the transfer (status b0 = 0).
-L4881:
+
+
+;------------------------------------------------------------------------------
+; 4881H - Shared error tail: the command ended during the transfer
+; Status b0 = 0.
+;------------------------------------------------------------------------------
+FDSECTABORT:
 	ei                              ; 4881  fb
 	res 7, a                        ; 4882  cbbf         clear the bit RRA brought in
 	bit 5, a                        ; 4884  cb6f         disk changed?
-	jr z, L488A                     ; 4886  2802
+	jr z, .ret_errors               ; 4886  2802
 	set 7, a                        ; 4888  cbff         yes: 80H
-L488A:
+.ret_errors:
 	and 0xDE                        ; 488A  e6de         error bits?
 	scf                             ; 488C  37
 	pop hl                          ; 488D  e1           HL restored
@@ -2077,30 +2115,30 @@ FDWRSECT:
 	out (c), a                      ; 48A1  ed79
 	inc c                           ; 48A3  0c
 	inc c                           ; 48A4  0c
-L48A5:
+.write_first_half:
 	in a, (c)                       ; 48A5  ed78         ended early?
 	rra                             ; 48A7  1f
-	jp nc, L4881                    ; 48A8  d28148
+	jp nc, FDSECTABORT              ; 48A8  d28148
 	rra                             ; 48AB  1f           byte ready?
-	jp nc, L48A5                    ; 48AC  d2a548
+	jp nc, .write_first_half        ; 48AC  d2a548
 	inc c                           ; 48AF  0c
 	outi                            ; 48B0  eda3         first 256 bytes from (HL)
-	jr z, L48B8                     ; 48B2  2804
+	jr z, .second_half              ; 48B2  2804
 	dec c                           ; 48B4  0d
-	jp L48A5                        ; 48B5  c3a548
-L48B8:
+	jp .write_first_half            ; 48B5  c3a548
+.second_half:
 	dec c                           ; 48B8  0d
-L48B9:
+.write_second_half:
 	in a, (c)                       ; 48B9  ed78         second 256 bytes
 	rra                             ; 48BB  1f
-	jp nc, L4881                    ; 48BC  d28148
+	jp nc, FDSECTABORT              ; 48BC  d28148
 	rra                             ; 48BF  1f
-	jp nc, L48B9                    ; 48C0  d2b948
+	jp nc, .write_second_half       ; 48C0  d2b948
 	inc c                           ; 48C3  0c
 	outi                            ; 48C4  eda3
-	jp z, L4866                     ; 48C6  ca6648       all sent: wait for the end
+	jp z, FDSECTEND                 ; 48C6  ca6648       all sent: wait for the end
 	dec c                           ; 48C9  0d
-	jp L48B9                        ; 48CA  c3b948
+	jp .write_second_half           ; 48CA  c3b948
 
 
 
@@ -2126,41 +2164,45 @@ FDVFSECT:
 	out (c), a                      ; 48DC  ed79
 	inc c                           ; 48DE  0c
 	inc c                           ; 48DF  0c
-L48E0:
+.cmp_first_half:
 	in a, (c)                       ; 48E0  ed78         ended early?
 	rra                             ; 48E2  1f
-	jp nc, L4881                    ; 48E3  d28148
+	jp nc, FDSECTABORT              ; 48E3  d28148
 	rra                             ; 48E6  1f           byte ready?
-	jp nc, L48E0                    ; 48E7  d2e048
+	jp nc, .cmp_first_half          ; 48E7  d2e048
 	inc c                           ; 48EA  0c
 	in a, (c)                       ; 48EB  ed78         byte from the disk
 	cpi                             ; 48ED  eda1         same as (HL)? (BC - 1: C back to base+2)
-	jr nz, L4909                    ; 48EF  2018         no: mismatch
-	djnz L48E0                      ; 48F1  10ed
-L48F3:
+	jr nz, FDVFMISMATCH             ; 48EF  2018         no: mismatch
+	djnz .cmp_first_half            ; 48F1  10ed
+.cmp_second_half:
 	in a, (c)                       ; 48F3  ed78         second 256 bytes
 	rra                             ; 48F5  1f
-	jp nc, L4881                    ; 48F6  d28148
+	jp nc, FDSECTABORT              ; 48F6  d28148
 	rra                             ; 48F9  1f
-	jp nc, L48F3                    ; 48FA  d2f348
+	jp nc, .cmp_second_half         ; 48FA  d2f348
 	inc c                           ; 48FD  0c
 	in a, (c)                       ; 48FE  ed78
 	cpi                             ; 4900  eda1
-	jr nz, L4909                    ; 4902  2005
-	djnz L48F3                      ; 4904  10ed
-	jp L4866                        ; 4906  c36648       all equal: wait for the end
+	jr nz, FDVFMISMATCH             ; 4902  2005
+	djnz .cmp_second_half           ; 4904  10ed
+	jp FDSECTEND                    ; 4906  c36648       all equal: wait for the end
 
-; Mismatch: let the command run out, then A = 0 and CY.
-L4909:
+
+
+;------------------------------------------------------------------------------
+; 4909H - Verify mismatch: let the command run out, then A = 0 and CY
+;------------------------------------------------------------------------------
+FDVFMISMATCH:
 	ei                              ; 4909  fb
 	ld b, 0x04                      ; 490A  0604         wait for the end of the command
 	call FDWAITIDX                  ; 490C  cde444
 	pop hl                          ; 490F  e1
-	jr c, L4915                     ; 4910  3803
+	jr c, .timeout                  ; 4910  3803
 	xor a                           ; 4912  af           mismatch: A = 0, CY
 	scf                             ; 4913  37
 	ret                             ; 4914  c9
-L4915:
+.timeout:
 	ld a, 0x01                      ; 4915  3e01         timeout: A = 01H, CY
 	ret                             ; 4917  c9
 
@@ -2203,7 +2245,7 @@ FDSECTCNT:
 ;------------------------------------------------------------------------------
 FDSEEKOUT:
 	ld c, 0xFF                      ; 492D  0eff         C = FFH: check the ID after the seek
-	jr L4933                        ; 492F  1802
+	jr FDSEEKCHK                    ; 492F  1802
 
 
 
@@ -2217,7 +2259,13 @@ FDSEEKOUT:
 ;------------------------------------------------------------------------------
 FDSEEK:
 	ld c, 0x00                      ; 4931  0e00         C = 0: no ID check
-L4933:
+
+
+
+;------------------------------------------------------------------------------
+; 4933H - Seek track B; C = FFH: with ID check, C = 0: without
+;------------------------------------------------------------------------------
+FDSEEKCHK:
 	push bc                         ; 4933  c5
 	ld a, (iy + 0x16)               ; 4934  fd7e16       C = base+3 (data)
 	add a, 0x03                     ; 4937  c603
@@ -2228,36 +2276,36 @@ L4933:
 	dec c                           ; 493E  0d
 	in a, (c)                       ; 493F  ed78         base: disk in the drive (b3)?
 	bit 3, a                        ; 4941  cb5f
-	jr nz, L494A                    ; 4943  2005
+	jr nz, .seek                    ; 4943  2005
 	pop bc                          ; 4945  c1           no: 80H, CY
 	ld a, 0x80                      ; 4946  3e80
 	scf                             ; 4948  37
 	ret                             ; 4949  c9
-L494A:
+.seek:
 	ld a, 0x20                      ; 494A  3e20         command 20H: seek
 	out (c), a                      ; 494C  ed79
 	ld b, 0xC8                      ; 494E  06c8         wait for the end, 200 units at most
-L4950:
+.wait_end:
 	call FDWAITIDX                  ; 4950  cde444
-	jr nc, L4959                    ; 4953  3004
+	jr nc, .check_status            ; 4953  3004
 	ld a, 0x01                      ; 4955  3e01         timeout: 01H
 	pop bc                          ; 4957  c1
 	ret                             ; 4958  c9
-L4959:
+.check_status:
 	call FDBATTCHK                  ; 4959  cd4944       battery low?
-	jr nc, L4960                    ; 495C  3002
+	jr nc, .check_changed           ; 495C  3002
 	set 6, a                        ; 495E  cbf7         yes: 40H
-L4960:
+.check_changed:
 	bit 5, a                        ; 4960  cb6f         disk changed?
-	jr z, L4966                     ; 4962  2802
+	jr z, .check_errors             ; 4962  2802
 	set 7, a                        ; 4964  cbff         yes: 80H
-L4966:
+.check_errors:
 	and 0xDE                        ; 4966  e6de         error bits?
-	jr z, L496D                     ; 4968  2803
+	jr z, .settle                   ; 4968  2803
 	pop bc                          ; 496A  c1
 	scf                             ; 496B  37           yes: CY
 	ret                             ; 496C  c9
-L496D:
+.settle:
 	ld b, 0x05                      ; 496D  0605         let the head settle
 	call DELAYB                     ; 496F  cdcc44
 	pop bc                          ; 4972  c1
@@ -2272,52 +2320,52 @@ L496D:
 	out (c), a                      ; 497C  ed79
 	inc c                           ; 497E  0c
 	inc c                           ; 497F  0c
-L4980:
+.read_track:
 	in a, (c)                       ; 4980  ed78         ended early?
 	rra                             ; 4982  1f
-	jr nc, L49B0                    ; 4983  302b
+	jr nc, .ended_early             ; 4983  302b
 	rra                             ; 4985  1f
-	jp nc, L4980                    ; 4986  d28049
+	jp nc, .read_track              ; 4986  d28049
 	inc c                           ; 4989  0c
 	in b, (c)                       ; 498A  ed40         ID byte 1 = track -> B
 	dec c                           ; 498C  0d
-L498D:
+.read_sector:
 	in a, (c)                       ; 498D  ed78
 	rra                             ; 498F  1f
-	jr nc, L49B0                    ; 4990  301e
+	jr nc, .ended_early             ; 4990  301e
 	rra                             ; 4992  1f
-	jp nc, L498D                    ; 4993  d28d49
+	jp nc, .read_sector             ; 4993  d28d49
 	inc c                           ; 4996  0c
 	in a, (c)                       ; 4997  ed78         ID byte 2 (sector), dropped
 	dec c                           ; 4999  0d
-L499A:
+.read_byte3:
 	in a, (c)                       ; 499A  ed78
 	rra                             ; 499C  1f
-	jr nc, L49B0                    ; 499D  3011
+	jr nc, .ended_early             ; 499D  3011
 	rra                             ; 499F  1f
-	jp nc, L499A                    ; 49A0  d29a49
+	jp nc, .read_byte3              ; 49A0  d29a49
 	inc c                           ; 49A3  0c
 	in a, (c)                       ; 49A4  ed78         ID byte 3 (01H from FORMAT), dropped
 	ei                              ; 49A6  fb
 	pop af                          ; 49A7  f1           A = wanted track (pushed B), F = 0
 	cp b                            ; 49A8  b8           the track wanted?
-	jr nz, L49B4                    ; 49A9  2009
+	jr nz, .wrong_track             ; 49A9  2009
 	push af                         ; 49AB  f5           push AF: popped later as BC, C <> 0
 	ld b, 0x01                      ; 49AC  0601         wait for the end, back into the seek tail
-	jr L4950                        ; 49AE  18a0
-L49B0:
+	jr .wait_end                    ; 49AE  18a0
+.ended_early:
 	ex (sp), hl                     ; 49B0  e3           drop the pushed BC (HL kept), error tail
-	jp L4881                        ; 49B1  c38148
+	jp FDSECTABORT                  ; 49B1  c38148
 
 ; Wrong track: let the command run out, then 10H.
-L49B4:
+.wrong_track:
 	ld b, 0x01                      ; 49B4  0601
 	call FDWAITIDX                  ; 49B6  cde444       wait for the end of the command
-	jr c, L49BF                     ; 49B9  3804
+	jr c, .timeout                  ; 49B9  3804
 	ld a, 0x10                      ; 49BB  3e10         10H: track not found, CY
 	scf                             ; 49BD  37
 	ret                             ; 49BE  c9
-L49BF:
+.timeout:
 	ld a, 0x01                      ; 49BF  3e01         timeout: 01H, CY
 	ret                             ; 49C1  c9
 
@@ -2336,11 +2384,11 @@ FDGETDRVST:
 	push af                         ; 49C2  f5
 	call FDCNCTDRV                  ; 49C3  cd8c43       any drive connected?
 	or a                            ; 49C6  b7
-	jr nz, L49CC                    ; 49C7  2003
+	jr nz, .get_status              ; 49C7  2003
 	pop af                          ; 49C9  f1           no: CY, A = drive
 	scf                             ; 49CA  37
 	ret                             ; 49CB  c9
-L49CC:
+.get_status:
 	pop af                          ; 49CC  f1
 	call FDSELDRV                   ; 49CD  cd5e43
 	ld c, (iy + 0x16)               ; 49D0  fd4e16       B = status of port base
@@ -2350,9 +2398,9 @@ L49CC:
 	in a, (c)                       ; 49D7  ed78         base+2 b6: disk changed?
 	bit 6, a                        ; 49D9  cb77
 	ld a, 0x00                      ; 49DB  3e00
-	jr z, L49E1                     ; 49DD  2802
+	jr z, .merge_status             ; 49DD  2802
 	set 2, a                        ; 49DF  cbd7         yes: b2
-L49E1:
+.merge_status:
 	or b                            ; 49E1  b0           merge with the drive status
 	and 0xCD                        ; 49E2  e6cd         b7, b6, b3, b2, b0; NC
 	ret                             ; 49E4  c9
@@ -2371,7 +2419,13 @@ L49E1:
 ;------------------------------------------------------------------------------
 FDHFREAD:
 	set 3, (iy + 0x0F)              ; 49E5  fdcb0fde     IY+0FH b3 := 1: read
-L49E9:
+
+
+
+;------------------------------------------------------------------------------
+; 49E9H - Shared body of HFREAD / HFVERIFY (IY+0FH b3 = 1: read)
+;------------------------------------------------------------------------------
+FDHFTRANSFER:
 	push af                         ; 49E9  f5
 	call FDCHKMEDIA                 ; 49EA  cdeb43       single drive: is the right disk in?
 	pop af                          ; 49ED  f1
@@ -2384,59 +2438,59 @@ L49E9:
 	in a, (c)                       ; 49FB  ed78         b6: disk changed?
 	ld c, (iy + 0x11)               ; 49FD  fd4e11       C = retries
 	bit 6, a                        ; 4A00  cb77         changed: restore first
-	jr nz, L4A45                    ; 4A02  2041
+	jr nz, .restore                 ; 4A02  2041
 	ld a, (iy + 0x16)               ; 4A04  fd7e16       X: or Y:?
 	cp 0x78                         ; 4A07  fe78
-	jr nz, L4A29                    ; 4A09  201e
+	jr nz, .drive_y                 ; 4A09  201e
 	bit 1, (iy + 0x0F)              ; 4A0B  fdcb0f4e     X: used before? (b1, then set)
 	set 1, (iy + 0x0F)              ; 4A0F  fdcb0fce
-	jr z, L4A45                     ; 4A13  2830         no: restore first
-L4A15:
+	jr z, .restore                  ; 4A13  2830         no: restore first
+.start:
 	push bc                         ; 4A15  c5
-L4A16:
+.seek_track:
 	ld b, d                         ; 4A16  42           seek track D, check its ID
 	call FDSEEKOUT                  ; 4A17  cd2d49
-	jr c, L4A4B                     ; 4A1A  382f
+	jr c, .error                    ; 4A1A  382f
 	bit 3, (iy + 0x0F)              ; 4A1C  fdcb0f5e     read?
-	jr z, L4A35                     ; 4A20  2813
+	jr z, .verify                   ; 4A20  2813
 	call FDHFRD                     ; 4A22  cd644a       first 256 bytes of sector E -> (HL)
-	jr c, L4A4B                     ; 4A25  3824
-	jr L4A3E                        ; 4A27  1815
-L4A29:
+	jr c, .error                    ; 4A25  3824
+	jr .done                        ; 4A27  1815
+.drive_y:
 	bit 2, (iy + 0x0F)              ; 4A29  fdcb0f56     Y: used before? (b2, then set)
 	set 2, (iy + 0x0F)              ; 4A2D  fdcb0fd6
-	jr z, L4A45                     ; 4A31  2812         no: restore first
-	jr L4A15                        ; 4A33  18e0
-L4A35:
+	jr z, .restore                  ; 4A31  2812         no: restore first
+	jr .start                       ; 4A33  18e0
+.verify:
 	call FDHFVF                     ; 4A35  cd9b4a       verify against (HL)
-	jr nc, L4A3E                    ; 4A38  3004
+	jr nc, .done                    ; 4A38  3004
 	or a                            ; 4A3A  b7           drive error (A <> 0): retry
 	scf                             ; 4A3B  37
-	jr nz, L4A4B                    ; 4A3C  200d
-L4A3E:
+	jr nz, .error                   ; 4A3C  200d
+.done:
 	pop bc                          ; 4A3E  c1
-L4A3F:
+.motor_off:
 	push af                         ; 4A3F  f5           motor off, A and flags kept
 	call FDMOTORCMD                 ; 4A40  cd3e44
 	pop af                          ; 4A43  f1
 	ret                             ; 4A44  c9
 
 ; Restore the head, then seek again and retry.
-L4A45:
+.restore:
 	push bc                         ; 4A45  c5
 	call FDSTATUS                   ; 4A46  cd9044       head to track 0
-	jr nc, L4A16                    ; 4A49  30cb
-L4A4B:
+	jr nc, .seek_track              ; 4A49  30cb
+.error:
 	pop bc                          ; 4A4B  c1
 	dec c                           ; 4A4C  0d           retries used up?
-	jr z, L4A3F                     ; 4A4D  28f0
+	jr z, .motor_off                ; 4A4D  28f0
 	bit 0, a                        ; 4A4F  cb47         timeout (b0)?
-	jr nz, L4A3F                    ; 4A51  20ec
+	jr nz, .motor_off               ; 4A51  20ec
 	bit 6, a                        ; 4A53  cb77         battery low?
-	jr nz, L4A3F                    ; 4A55  20e8
+	jr nz, .motor_off               ; 4A55  20e8
 	bit 7, a                        ; 4A57  cb7f         no disk?
-	jr nz, L4A3F                    ; 4A59  20e4
-	jr L4A45                        ; 4A5B  18e8
+	jr nz, .motor_off               ; 4A59  20e4
+	jr .restore                     ; 4A5B  18e8
 
 
 
@@ -2447,7 +2501,7 @@ L4A4B:
 ;------------------------------------------------------------------------------
 FDHFVERIFY:
 	res 3, (iy + 0x0F)              ; 4A5D  fdcb0f9e
-	jp L49E9                        ; 4A61  c3e949       body of HFREAD
+	jp FDHFTRANSFER                 ; 4A61  c3e949       body of HFREAD
 
 
 
@@ -2472,30 +2526,30 @@ FDHFRD:
 	out (c), a                      ; 4A73  ed79
 	inc c                           ; 4A75  0c
 	inc c                           ; 4A76  0c
-L4A77:
+.read_first_half:
 	in a, (c)                       ; 4A77  ed78         ended early?
 	rra                             ; 4A79  1f
-	jp nc, L4881                    ; 4A7A  d28148
+	jp nc, FDSECTABORT              ; 4A7A  d28148
 	rra                             ; 4A7D  1f           byte ready?
-	jr nc, L4A77                    ; 4A7E  30f7
+	jr nc, .read_first_half         ; 4A7E  30f7
 	inc c                           ; 4A80  0c
 	ini                             ; 4A81  eda2         256 bytes -> (HL)
-	jr z, L4A88                     ; 4A83  2803
+	jr z, .second_half              ; 4A83  2803
 	dec c                           ; 4A85  0d
-	jr L4A77                        ; 4A86  18ef
-L4A88:
+	jr .read_first_half             ; 4A86  18ef
+.second_half:
 	dec c                           ; 4A88  0d
-L4A89:
+.skip_second_half:
 	in a, (c)                       ; 4A89  ed78         second half
 	rra                             ; 4A8B  1f
-	jp nc, L4881                    ; 4A8C  d28148
+	jp nc, FDSECTABORT              ; 4A8C  d28148
 	rra                             ; 4A8F  1f
-	jr nc, L4A89                    ; 4A90  30f7
+	jr nc, .skip_second_half        ; 4A90  30f7
 	inc c                           ; 4A92  0c
 	in a, (c)                       ; 4A93  ed78         dropped
 	dec c                           ; 4A95  0d
-	djnz L4A89                      ; 4A96  10f1
-	jp L4866                        ; 4A98  c36648       wait for the end
+	djnz .skip_second_half          ; 4A96  10f1
+	jp FDSECTEND                    ; 4A98  c36648       wait for the end
 
 
 
@@ -2505,7 +2559,7 @@ L4A89:
 ; data bytes with (HL) and reads the other 256 bytes without looking at them. The old title
 ; said "header": the code compares the first half of the 512-byte sector (HF = half sector,
 ; as in the CE-1600F IOCS table: HFREAD reads 100H bytes, half a sector).
-; Status port base+2: b0 = 0 ends the transfer (error exit L4881), b1 = 1 a byte is ready at
+; Status port base+2: b0 = 0 ends the transfer (error exit FDSECTABORT), b1 = 1 a byte is ready at
 ; base+3. Interrupts are off during the transfer. Caller: FDHFREAD / FDHFVERIFY (4A35).
 ;
 ;   Entry parameters: E = sector in the track, HL -> data to compare, IY -> floppy work area
@@ -2525,28 +2579,28 @@ FDHFVF:
 	out (c), a                      ; 4AAA  ed79
 	inc c                           ; 4AAC  0c           C := status port (base+2)
 	inc c                           ; 4AAD  0c
-L4AAE:
+.cmp_first_half:
 	in a, (c)                       ; 4AAE  ed78
 	rra                             ; 4AB0  1f           status b0 = 0?
-	jp nc, L4881                    ; 4AB1  d28148       yes: transfer ended, error exit
+	jp nc, FDSECTABORT              ; 4AB1  d28148       yes: transfer ended, error exit
 	rra                             ; 4AB4  1f           b1: byte ready?
-	jp nc, L4AAE                    ; 4AB5  d2ae4a
+	jp nc, .cmp_first_half          ; 4AB5  d2ae4a
 	inc c                           ; 4AB8  0c           data port (base+3)
 	in a, (c)                       ; 4AB9  ed78
 	cpi                             ; 4ABB  eda1         = (HL)? BC - 1 steps C back to status
-	jp nz, L4909                    ; 4ABD  c20949       differs: verify error
-	djnz L4AAE                      ; 4AC0  10ec
-L4AC2:
+	jp nz, FDVFMISMATCH             ; 4ABD  c20949       differs: verify error
+	djnz .cmp_first_half            ; 4AC0  10ec
+.skip_second_half:
 	in a, (c)                       ; 4AC2  ed78         second half: read and drop 256 bytes
 	rra                             ; 4AC4  1f
-	jp nc, L4881                    ; 4AC5  d28148
+	jp nc, FDSECTABORT              ; 4AC5  d28148
 	rra                             ; 4AC8  1f
-	jp nc, L4AC2                    ; 4AC9  d2c24a
+	jp nc, .skip_second_half        ; 4AC9  d2c24a
 	inc c                           ; 4ACC  0c
 	in a, (c)                       ; 4ACD  ed78
 	dec c                           ; 4ACF  0d
-	djnz L4AC2                      ; 4AD0  10f0
-	jp L4866                        ; 4AD2  c36648       end of the command: final status
+	djnz .skip_second_half          ; 4AD0  10f0
+	jp FDSECTEND                    ; 4AD2  c36648       end of the command: final status
 
 
 
@@ -2573,34 +2627,34 @@ FDREADID:
 	out (c), d                      ; 4AE3  ed51
 	inc c                           ; 4AE5  0c
 	inc c                           ; 4AE6  0c
-L4AE7:
+.sum_first_half:
 	in d, (c)                       ; 4AE7  ed50         status into D, A keeps the sum
 	srl d                           ; 4AE9  cb3a         b0 = 0?
-	jr nc, L4B0F                    ; 4AEB  3022         yes: transfer ended, error exit
+	jr nc, .ended_early             ; 4AEB  3022         yes: transfer ended, error exit
 	srl d                           ; 4AED  cb3a         b1: byte ready?
-	jp nc, L4AE7                    ; 4AEF  d2e74a
+	jp nc, .sum_first_half          ; 4AEF  d2e74a
 	inc c                           ; 4AF2  0c
 	in d, (c)                       ; 4AF3  ed50         data byte
 	add a, d                        ; 4AF5  82           add it to the sum
 	dec c                           ; 4AF6  0d
-	djnz L4AE7                      ; 4AF7  10ee
-L4AF9:
+	djnz .sum_first_half            ; 4AF7  10ee
+.skip_second_half:
 	in d, (c)                       ; 4AF9  ed50         second half: read and drop
 	srl d                           ; 4AFB  cb3a
-	jr nc, L4B0F                    ; 4AFD  3010
+	jr nc, .ended_early             ; 4AFD  3010
 	srl d                           ; 4AFF  cb3a
-	jp nc, L4AF9                    ; 4B01  d2f94a
+	jp nc, .skip_second_half        ; 4B01  d2f94a
 	inc c                           ; 4B04  0c
 	in d, (c)                       ; 4B05  ed50
 	dec c                           ; 4B07  0d
-	djnz L4AF9                      ; 4B08  10ef
+	djnz .skip_second_half          ; 4B08  10ef
 	ld d, a                         ; 4B0A  57           D := sum
 	push hl                         ; 4B0B  e5           for the common exit (it pops HL)
-	jp L4866                        ; 4B0C  c36648
-L4B0F:
-	ld a, d                         ; 4B0F  7a           A := status, shifted as L4881 expects
+	jp FDSECTEND                    ; 4B0C  c36648
+.ended_early:
+	ld a, d                         ; 4B0F  7a           A := status, shifted as FDSECTABORT expects
 	push hl                         ; 4B10  e5
-	jp L4881                        ; 4B11  c38148
+	jp FDSECTABORT                  ; 4B11  c38148
 
 
 
@@ -2621,11 +2675,16 @@ FDOPEN:
 	push de                         ; 4B14  d5
 	call FDFINDFILE                 ; 4B15  cd874f       HL -> directory entry
 	pop de                          ; 4B18  d1
-	jr c, L4B5B                     ; 4B19  3840         not found / bad name
+	jr c, FDFILLFCB.not_found       ; 4B19  3840         not found / bad name
 	ex de, hl                       ; 4B1B  eb           HL -> FCB, DE -> entry
 
-; Fill the FCB at HL from the directory entry at DE (shared with FDCREATE).
-L4B1C:
+
+
+;------------------------------------------------------------------------------
+; 4B1CH - Fill the FCB at HL from the directory entry at DE
+; Shared with FDCREATE.
+;------------------------------------------------------------------------------
+FDFILLFCB:
 	ld bc, 0x0006                   ; 4B1C  010600
 	add hl, bc                      ; 4B1F  09
 	ld (hl), 0x00                   ; 4B20  3600         FCB+6 := 0
@@ -2656,10 +2715,10 @@ L4B1C:
 	ld (de), a                      ; 4B44  12
 	xor a                           ; 4B45  af           FCB+30H..32H := 0 (record pointer)
 	ld b, 0x03                      ; 4B46  0603
-L4B48:
+.clear_pointer:
 	inc de                          ; 4B48  13
 	ld (de), a                      ; 4B49  12
-	djnz L4B48                      ; 4B4A  10fc
+	djnz .clear_pointer             ; 4B4A  10fc
 	ld hl, 0x0004                   ; 4B4C  210400       HL -> FCB+36H
 	add hl, de                      ; 4B4F  19
 	ld (hl), a                      ; 4B50  77           FCB+36H/37H := 0
@@ -2670,7 +2729,7 @@ L4B48:
 	ret                             ; 4B5A  c9
 
 ; Not found: error 152 unless an error (bad name, drive) is already in ERL.
-L4B5B:
+.not_found:
 	ld a, (ERL)                     ; 4B5B  3a9bf8       ERL already set?
 	or a                            ; 4B5E  b7
 	ret nz                          ; 4B5F  c0           yes: keep it
@@ -2697,14 +2756,14 @@ FDCLOSE:
 	push de                         ; 4B66  d5
 	call FDGETFNAME                 ; 4B67  cdd34f       name -> FC17H
 	pop ix                          ; 4B6A  dde1         IX -> FCB
-	jp c, L4C26                     ; 4B6C  da264c       bad name: only count the close
+	jp c, .count_close              ; 4B6C  da264c       bad name: only count the close
 	push ix                         ; 4B6F  dde5
 	call FDSELECT2                  ; 4B71  cd6f59       select the drive (FC40H, FC42H)
 	pop ix                          ; 4B74  dde1
 	bit 0, (ix + 0x36)              ; 4B76  ddcb3646     FCB changed (b0)?
 	res 0, (ix + 0x36)              ; 4B7A  ddcb3686     clear it (flags kept)
-	jp c, L4C26                     ; 4B7E  da264c       select error: only count the close
-	jp z, L4C26                     ; 4B81  ca264c       not changed: only count the close
+	jp c, .count_close              ; 4B7E  da264c       select error: only count the close
+	jp z, .count_close              ; 4B81  ca264c       not changed: only count the close
 
 ; A cached data sector of this file (cache tagged with drive + name) is written back first.
 	ld de, 0xFC57                   ; 4B84  1157fc       key FC57H: drive + 11-character name
@@ -2717,20 +2776,20 @@ FDCLOSE:
 	ld de, 0xFC57                   ; 4B94  1157fc
 	call FDCMPCACHE                 ; 4B97  cdb350       cache holds a sector of this file?
 	or a                            ; 4B9A  b7
-	jr nz, L4BA4                    ; 4B9B  2007
+	jr nz, .find_entry              ; 4B9B  2007
 	push ix                         ; 4B9D  dde5
 	call FDFLUSH                    ; 4B9F  cde150       write it back if changed
 	pop ix                          ; 4BA2  dde1
 
 ; Find the directory entry again and check that it still carries the file name.
-L4BA4:
+.find_entry:
 	ld a, (ix + 0x2D)               ; 4BA4  dd7e2d       directory entry number (FCB+2DH)
 	push ix                         ; 4BA7  dde5
 	ld ix, (0xFC42)                 ; 4BA9  dd2a42fc     IX -> media block
 	call FDDIRENTRY                 ; 4BAD  cd1f50       HL -> the entry
 	ld b, 0x0B                      ; 4BB0  060b
 	call FDCMPFNAME                 ; 4BB2  cda850       entry still has this name?
-	jr nz, L4C33                    ; 4BB5  207c         no: entry lost, error 163
+	jr nz, .entry_lost              ; 4BB5  207c         no: entry lost, error 163
 	ex (sp), hl                     ; 4BB7  e3           HL -> FCB, entry +0BH on the stack
 	push hl                         ; 4BB8  e5
 	pop ix                          ; 4BB9  dde1         IX -> FCB
@@ -2743,38 +2802,38 @@ L4BA4:
 ; Size adjustment (FCB+36H b1): size -= record size - valid bytes of the last record
 ; (FCB+37H:FCB+6). A borrow out of a zero high word leaves the size as it is.
 	bit 1, (ix + 0x36)              ; 4BC5  ddcb364e     size changed by a write (b1)?
-	jr z, L4C06                     ; 4BC9  283b         no: copy the size as it is
+	jr z, .copy_size                ; 4BC9  283b         no: copy the size as it is
 	ld c, (ix + 0x06)               ; 4BCB  dd4e06       BC := valid bytes in the last record
 	ld b, (ix + 0x37)               ; 4BCE  dd4637
 	ld a, c                         ; 4BD1  79
 	or b                            ; 4BD2  b0
-	jr z, L4C06                     ; 4BD3  2831         0: no adjustment
+	jr z, .copy_size                ; 4BD3  2831         0: no adjustment
 	push hl                         ; 4BD5  e5
 	ld l, (ix + 0x2E)               ; 4BD6  dd6e2e       HL := record size - valid bytes
 	ld h, (ix + 0x2F)               ; 4BD9  dd662f
 	sbc hl, bc                      ; 4BDC  ed42
-	jr c, L4C05                     ; 4BDE  3825         more valid than the record: none
-	jr z, L4C05                     ; 4BE0  2823         equal: nothing unused
+	jr c, .size_done                ; 4BDE  3825         more valid than the record: none
+	jr z, .size_done                ; 4BE0  2823         equal: nothing unused
 	ld c, l                         ; 4BE2  4d           BC := unused bytes
 	ld b, h                         ; 4BE3  44
 	ld l, (ix + 0x25)               ; 4BE4  dd6e25       size low word - unused
 	ld h, (ix + 0x26)               ; 4BE7  dd6626
 	sbc hl, bc                      ; 4BEA  ed42
-	jr nc, L4BFF                    ; 4BEC  3011         no borrow
+	jr nc, .store_size_low          ; 4BEC  3011         no borrow
 	ld c, (ix + 0x27)               ; 4BEE  dd4e27       borrow: size high word
 	ld b, (ix + 0x28)               ; 4BF1  dd4628
 	ld a, c                         ; 4BF4  79
 	or b                            ; 4BF5  b0
-	jr z, L4C05                     ; 4BF6  280d         0: size too small, leave it
+	jr z, .size_done                ; 4BF6  280d         0: size too small, leave it
 	dec bc                          ; 4BF8  0b           high word - 1
 	ld (ix + 0x27), c               ; 4BF9  dd7127
 	ld (ix + 0x28), b               ; 4BFC  dd7028
-L4BFF:
+.store_size_low:
 	ld (ix + 0x25), l               ; 4BFF  dd7525       store the low word
 	ld (ix + 0x26), h               ; 4C02  dd7426
-L4C05:
+.size_done:
 	pop hl                          ; 4C05  e1
-L4C06:
+.copy_size:
 	ld bc, 0x0004                   ; 4C06  010400       FCB+25H..28H (size) -> entry +1CH..1FH
 	ldir                            ; 4C09  edb0
 	ld (ix + 0x36), b               ; 4C0B  dd7036       FCB flags := 0 (B = 0 after LDIR)
@@ -2785,16 +2844,16 @@ L4C06:
 	ld h, (ix + 0x03)               ; 4C15  dd6603
 	ld a, l                         ; 4C18  7d
 	or h                            ; 4C19  b4
-	jr z, L4C23                     ; 4C1A  2807
+	jr z, .write_directory          ; 4C1A  2807
 	ld ix, (0xFC42)                 ; 4C1C  dd2a42fc     IX -> media block
 	call FDCACHEWR                  ; 4C20  cd2151       write the FAT if its flag byte is 1
-L4C23:
+.write_directory:
 	call FDDIRFLUSH                 ; 4C23  cd414c       write the directory sector back
 
 ; Count the close: open file count (work block +4) - 1, not below 0. After a bad name ***
 ; FC40H is still the one of the last select (FDGETFNAME does not select), so the count of
 ; another drive may be decremented.
-L4C26:
+.count_close:
 	ld ix, (0xFC40)                 ; 4C26  dd2a40fc     IX -> drive work block
 	ld a, (ix + 0x04)               ; 4C2A  dd7e04       open file count
 	or a                            ; 4C2D  b7
@@ -2803,13 +2862,13 @@ L4C26:
 	ret                             ; 4C32  c9
 
 ; Entry lost: forget the cached directory sector (drive byte := 0), error 163.
-L4C33:
+.entry_lost:
 	pop ix                          ; 4C33  dde1         drop the FCB pointer
 	ld hl, (0xFC24)                 ; 4C35  2a24fc       HL -> cache header of the directory sector
 	ld (hl), 0x00                   ; 4C38  3600         drive byte := 0: cache block invalid
 	ld a, 0xA3                      ; 4C3A  3ea3         error 163: entry lost
 	ld (ERL), a                     ; 4C3C  329bf8
-	jr L4C26                        ; 4C3F  18e5
+	jr .count_close                 ; 4C3F  18e5
 
 
 
@@ -2857,26 +2916,26 @@ FDFATADR:
 FDCREATE:
 	push de                         ; 4C5A  d5
 	call FDGETFNAME                 ; 4C5B  cdd34f       name -> FC17H
-	jp c, L4CEC                     ; 4C5E  daec4c       bad name: error 157 already set
+	jp c, .exit                     ; 4C5E  daec4c       bad name: error 157 already set
 	ld hl, 0xFC17                   ; 4C61  2117fc
 	ld a, 0x3F                      ; 4C64  3e3f         '?' anywhere in the 11 characters?
 	ld bc, 0x000B                   ; 4C66  010b00
 	cpir                            ; 4C69  edb1
-	jr z, L4CE7                     ; 4C6B  287a         yes: error 157
+	jr z, .wildcard                 ; 4C6B  287a         yes: error 157
 	call FDFINDSEL                  ; 4C6D  cd8b4f       select, search the name
-	jr nc, L4CBA                    ; 4C70  3048         found: reuse the entry
+	jr nc, .existing_file           ; 4C70  3048         found: reuse the entry
 	ld a, (ERL)                     ; 4C72  3a9bf8       not found: select / drive error?
 	or a                            ; 4C75  b7
-	jp nz, L4CEC                    ; 4C76  c2ec4c       yes: leave
+	jp nz, .exit                    ; 4C76  c2ec4c       yes: leave
 	ld a, (0xFC23)                  ; 4C79  3a23fc       first free entry (FFH = none)
 	cp 0xFF                         ; 4C7C  feff
-	jr z, L4CF3                     ; 4C7E  2873         none: error 164, directory full
+	jr z, .directory_full           ; 4C7E  2873         none: error 164, directory full
 	ld ix, (0xFC42)                 ; 4C80  dd2a42fc     IX -> media block
 	ld a, (0xFC23)                  ; 4C84  3a23fc
 	call FDDIRENTRY                 ; 4C87  cd1f50       HL -> the free entry
 
 ; Build the entry: name, attribute 20H, ten zeros, time, date, first cluster and size 0.
-L4C8A:
+.build_entry:
 	ex de, hl                       ; 4C8A  eb           DE -> entry (kept)
 	push de                         ; 4C8B  d5
 	ld hl, 0xFC17                   ; 4C8C  2117fc
@@ -2886,10 +2945,10 @@ L4C8A:
 	ld (hl), 0x20                   ; 4C95  3620         attribute := 20H (archive)
 	inc hl                          ; 4C97  23
 	ld b, 0x0A                      ; 4C98  060a         +0CH..15H := C = 0 (C is 0 after LDIR)
-L4C9A:
+.clear_reserved:
 	ld (hl), c                      ; 4C9A  71
 	inc hl                          ; 4C9B  23
-	djnz L4C9A                      ; 4C9C  10fc
+	djnz .clear_reserved            ; 4C9C  10fc
 	push hl                         ; 4C9E  e5
 	call FDFATTIME                  ; 4C9F  cdf74c       BC = time, DE = date (buffer at HL)
 	pop hl                          ; 4CA2  e1
@@ -2903,22 +2962,22 @@ L4C9A:
 	inc hl                          ; 4CAA  23
 	xor a                           ; 4CAB  af           +1AH..1FH := 0 (first cluster, size)
 	ld b, 0x06                      ; 4CAC  0606
-L4CAE:
+.clear_size:
 	ld (hl), a                      ; 4CAE  77
 	inc hl                          ; 4CAF  23
-	djnz L4CAE                      ; 4CB0  10fc
+	djnz .clear_size                ; 4CB0  10fc
 	call FDDIRFLUSH                 ; 4CB2  cd414c       write the directory sector
 	pop de                          ; 4CB5  d1           DE -> entry
 	pop hl                          ; 4CB6  e1           HL -> FCB
-	jp L4B1C                        ; 4CB7  c31c4b       fill the FCB as in OPEN
+	jp FDFILLFCB                    ; 4CB7  c31c4b       fill the FCB as in OPEN
 
 ; Existing file: refuse when read-only, else free its cluster chain and write the FAT.
-L4CBA:
+.existing_file:
 	push hl                         ; 4CBA  e5           keep the entry
 	ld de, 0x000B                   ; 4CBB  110b00
 	add hl, de                      ; 4CBE  19
 	bit 0, (hl)                     ; 4CBF  cb46         read-only attribute (+0BH b0)?
-	jr nz, L4CEE                    ; 4CC1  202b         yes: error 159
+	jr nz, .read_only               ; 4CC1  202b         yes: error 159
 	ld e, 0x0F                      ; 4CC3  1e0f         HL -> +1AH (first cluster)
 	add hl, de                      ; 4CC5  19
 	ld a, (hl)                      ; 4CC6  7e
@@ -2926,7 +2985,7 @@ L4CBA:
 	ld h, (hl)                      ; 4CC8  66
 	ld l, a                         ; 4CC9  6f
 	or h                            ; 4CCA  b4
-	jr z, L4CE4                     ; 4CCB  2817         empty file: no chain
+	jr z, .reuse_entry              ; 4CCB  2817         empty file: no chain
 	ld ix, (0xFC40)                 ; 4CCD  dd2a40fc     IX -> drive work block
 	ld e, (ix + 0x02)               ; 4CD1  dd5e02       DE := FAT address
 	ld d, (ix + 0x03)               ; 4CD4  dd5603
@@ -2936,30 +2995,31 @@ L4CBA:
 	ex de, hl                       ; 4CDC  eb           HL -> FAT flag byte
 	ld ix, (0xFC42)                 ; 4CDD  dd2a42fc     IX -> media block
 	call FDCACHEWR2                 ; 4CE1  cd2551       write the FAT now (all copies)
-L4CE4:
+.reuse_entry:
 	pop hl                          ; 4CE4  e1
-	jr L4C8A                        ; 4CE5  18a3         re-initialise the entry
+	jr .build_entry                 ; 4CE5  18a3         re-initialise the entry
 
 ; Error exits: ERL := A, the saved FCB pointer is dropped.
-L4CE7:
+.wildcard:
 	ld a, 0x9D                      ; 4CE7  3e9d         error 157: '?' in the name
-L4CE9:
+.set_erl:
 	ld (ERL), a                     ; 4CE9  329bf8
-L4CEC:
+.exit:
 	pop de                          ; 4CEC  d1
 	ret                             ; 4CED  c9
-L4CEE:
+.read_only:
 	pop hl                          ; 4CEE  e1
 	ld a, 0x9F                      ; 4CEF  3e9f         error 159: file is read-only
-	jr L4CE9                        ; 4CF1  18f6
-L4CF3:
+	jr .set_erl                     ; 4CF1  18f6
+.directory_full:
 	ld a, 0xA4                      ; 4CF3  3ea4         error 164: directory full
-	jr L4CE9                        ; 4CF5  18f2
+	jr .set_erl                     ; 4CF5  18f2
 
 
 
 ;------------------------------------------------------------------------------
-; 4CF7H - Read the RTC (timer IOCS 03H) -> BC = time, DE = date in directory-entry format
+; 4CF7H - Read the RTC: BC = time, DE = date in directory-entry format
+; Uses timer IOCS 03H.
 ; The clock bytes at HL+1..HL+4 (day, hour, minute, second) are converted from BCD; (HL+0)
 ; is the month, which the sub-CPU clock gives as one binary nibble, so it needs no conversion.
 ; Time = hour << 11 | minute << 5 | second / 2, date = month << 5 | day with the year bits
@@ -3057,9 +3117,9 @@ FDBCDBIN:
 ;------------------------------------------------------------------------------
 FDFATFREE:
 	ld a, l                         ; 4D4E  7d
-L4D4F:
+.next_cluster:
 	ld c, 0x00                      ; 4D4F  0e00         new link: 00H (free)
-L4D51:
+.set_link:
 	ld h, a                         ; 4D51  67           H := this cluster
 	call FDFATGET                   ; 4D52  cd654d       A := its link
 	ld l, a                         ; 4D55  6f           L := link
@@ -3069,7 +3129,7 @@ L4D51:
 	or a                            ; 4D5B  b7           link 0: end
 	ret z                           ; 4D5C  c8
 	cp 0xF0                         ; 4D5D  fef0         link below F0H?
-	jr c, L4D4F                     ; 4D5F  38ee         yes: follow it
+	jr c, .next_cluster             ; 4D5F  38ee         yes: follow it
 	ret                             ; 4D61  c9
 
 
@@ -3081,7 +3141,7 @@ L4D51:
 ;------------------------------------------------------------------------------
 FDFATFREEL:
 	ld a, l                         ; 4D62  7d
-	jr L4D51                        ; 4D63  18ec         skip C := 0 for the first cluster
+	jr FDFATFREE.set_link           ; 4D63  18ec         skip C := 0 for the first cluster
 
 
 
@@ -3124,9 +3184,9 @@ FDFATSET:
 ;------------------------------------------------------------------------------
 FDADDADE:
 	add a, e                        ; 4D75  83
-	jr nc, L4D79                    ; 4D76  3001         carry into D
+	jr nc, .store_low               ; 4D76  3001         carry into D
 	inc d                           ; 4D78  14
-L4D79:
+.store_low:
 	ld e, a                         ; 4D79  5f
 	ret                             ; 4D7A  c9
 
@@ -3146,26 +3206,30 @@ FDSFIRST:
 	push de                         ; 4D7B  d5
 	call FDFINDFILE                 ; 4D7C  cd874f       first match: HL -> entry
 
-; Common tail of SEARCH FIRST / NEXT: CY = nothing found.
-L4D7F:
+
+
+;------------------------------------------------------------------------------
+; 4D7FH - Common tail of SEARCH FIRST / NEXT: CY = nothing found
+;------------------------------------------------------------------------------
+FDSRESULT:
 	pop ix                          ; 4D7F  dde1         IX -> FCB
-	jr c, L4D9E                     ; 4D81  381b         none: FCB+2DH := FFH, error
+	jr c, .no_match                 ; 4D81  381b         none: FCB+2DH := FFH, error
 	ld a, (0xFC22)                  ; 4D83  3a22fc       FCB+2DH := entry number
 	ld (ix + 0x2D), a               ; 4D86  dd772d
 	ld de, (0xFC46)                 ; 4D89  ed5b46fc     DE := DMA address
 	ld bc, 0x0020                   ; 4D8D  012000       32 bytes
 	ld a, 0x05                      ; 4D90  3e05         first byte 05H (E5H stored as 05H)?
 	cp (hl)                         ; 4D92  be
-	jr nz, L4D9B                    ; 4D93  2006
+	jr nz, .copy_entry              ; 4D93  2006
 	ld a, 0xE5                      ; 4D95  3ee5         yes: give back E5H
 	ld (de), a                      ; 4D97  12
 	inc de                          ; 4D98  13
 	inc hl                          ; 4D99  23
 	dec bc                          ; 4D9A  0b
-L4D9B:
+.copy_entry:
 	ldir                            ; 4D9B  edb0         copy the entry to the DMA area
 	ret                             ; 4D9D  c9
-L4D9E:
+.no_match:
 	ld (ix + 0x2D), 0xFF            ; 4D9E  dd362dff     FCB+2DH := FFH: search over
 	ld a, (ERL)                     ; 4DA2  3a9bf8       ERL already set?
 	or a                            ; 4DA5  b7
@@ -3188,18 +3252,18 @@ L4D9E:
 FDSNEXT:
 	push de                         ; 4DAD  d5
 	call FDGETFNAME                 ; 4DAE  cdd34f       name -> FC17H
-	jr c, L4D7F                     ; 4DB1  38cc         bad name: error exit
+	jr c, FDSRESULT                 ; 4DB1  38cc         bad name: error exit
 	call FDSELECT                   ; 4DB3  cd6759       select; FC22H / FC23H := FFH
-	jr c, L4D7F                     ; 4DB6  38c7
+	jr c, FDSRESULT                 ; 4DB6  38c7
 	pop ix                          ; 4DB8  dde1         IX -> FCB
 	ld a, (ix + 0x2D)               ; 4DBA  dd7e2d       last entry number
 	cp 0xFF                         ; 4DBD  feff         FFH: search was over?
-	jr z, L4DCB                     ; 4DBF  280a         yes: error 162
+	jr z, .search_over              ; 4DBF  280a         yes: error 162
 	ld (0xFC22), a                  ; 4DC1  3222fc       continue after that entry
 	push ix                         ; 4DC4  dde5
 	call FDSEARCH                   ; 4DC6  cd8f4f
-	jr L4D7F                        ; 4DC9  18b4
-L4DCB:
+	jr FDSRESULT                    ; 4DC9  18b4
+.search_over:
 	ld a, 0xA2                      ; 4DCB  3ea2         error 162: search already over
 	ld (ERL), a                     ; 4DCD  329bf8
 	ret                             ; 4DD0  c9
@@ -3218,7 +3282,7 @@ L4DCB:
 ;------------------------------------------------------------------------------
 FDDELETE:
 	call FDFINDFILE                 ; 4DD1  cd874f       first match: HL -> entry
-	jr c, L4E21                     ; 4DD4  384b         none: error 152
+	jr c, .not_found                ; 4DD4  384b         none: error 152
 	ld ix, (0xFC40)                 ; 4DD6  dd2a40fc     IX -> drive work block
 	ld c, (ix + 0x02)               ; 4DDA  dd4e02       BC := FAT address + 1 (FAT image)
 	ld b, (ix + 0x03)               ; 4DDD  dd4603
@@ -3226,29 +3290,29 @@ FDDELETE:
 	push bc                         ; 4DE1  c5           kept on the stack
 
 ; Per match: skip read-only files, else mark the entry deleted and free its chain.
-L4DE2:
+.delete_entry:
 	push hl                         ; 4DE2  e5           IX -> entry
 	pop ix                          ; 4DE3  dde1
 	bit 0, (ix + 0x0B)              ; 4DE5  ddcb0b46     read-only?
-	jr nz, L4E1A                    ; 4DE9  202f         yes: error 159, next match
+	jr nz, .read_only               ; 4DE9  202f         yes: error 159, next match
 	ld (hl), 0xE5                   ; 4DEB  36e5         entry := E5H (deleted)
 	ld l, (ix + 0x1A)               ; 4DED  dd6e1a       HL := first cluster
 	ld h, (ix + 0x1B)               ; 4DF0  dd661b
 	ld a, l                         ; 4DF3  7d
 	or h                            ; 4DF4  b4
-	jr z, L4DFC                     ; 4DF5  2805         empty file: no chain
+	jr z, .mark_changed             ; 4DF5  2805         empty file: no chain
 	pop de                          ; 4DF7  d1           DE := FAT image
 	push de                         ; 4DF8  d5
 	call FDFATFREE                  ; 4DF9  cd4e4d       free the chain
-L4DFC:
+.mark_changed:
 	ld hl, (0xFC24)                 ; 4DFC  2a24fc       HL -> cache header +0CH (changed flag)
 	ld de, 0x000C                   ; 4DFF  110c00
 	add hl, de                      ; 4E02  19
 	inc d                           ; 4E03  14           D := 1
 	ld (hl), d                      ; 4E04  72           directory sector changed
-L4E05:
+.next_match:
 	call FDSEARCH                   ; 4E05  cd8f4f       next match
-	jr nc, L4DE2                    ; 4E08  30d8         found: delete it too
+	jr nc, .delete_entry            ; 4E08  30d8         found: delete it too
 
 ; End of the directory: write the FAT (always) and the directory sector (if changed).
 	ld ix, (0xFC42)                 ; 4E0A  dd2a42fc     IX -> media block
@@ -3258,11 +3322,11 @@ L4E05:
 	ld hl, (0xFC24)                 ; 4E13  2a24fc       HL -> cache header of the directory sector
 	call FDFLUSH2                   ; 4E16  cde450       write it back if changed
 	ret                             ; 4E19  c9
-L4E1A:
+.read_only:
 	ld a, 0x9F                      ; 4E1A  3e9f         error 159: read-only file kept
 	ld (ERL), a                     ; 4E1C  329bf8
-	jr L4E05                        ; 4E1F  18e4
-L4E21:
+	jr .next_match                  ; 4E1F  18e4
+.not_found:
 	ld a, (ERL)                     ; 4E21  3a9bf8       ERL already set?
 	or a                            ; 4E24  b7
 	ret nz                          ; 4E25  c0
@@ -3296,35 +3360,35 @@ FDRENAME:
 	ld bc, 0x000B                   ; 4E41  010b00
 	ldir                            ; 4E44  edb0
 	call FDFINDSEL                  ; 4E46  cd8b4f       first match of the old name
-	jr c, L4EBA                     ; 4E49  386f         none: error 152
+	jr c, .not_found                ; 4E49  386f         none: error 152
 
 ; Per match: build the new name in FC17H, test that it does not exist, write it.
-L4E4B:
+.rename_entry:
 	push hl                         ; 4E4B  e5           IX -> entry
 	pop ix                          ; 4E4C  dde1
 	bit 0, (ix + 0x0B)              ; 4E4E  ddcb0b46     read-only?
-	jr nz, L4EA7                    ; 4E52  2053         yes: error 159, next match
+	jr nz, .read_only               ; 4E52  2053         yes: error 159, next match
 	ld hl, 0xFC9A                   ; 4E54  219afc       new name pattern
 	ld de, 0xFC17                   ; 4E57  1117fc
 	ld b, 0x0B                      ; 4E5A  060b
-L4E5C:
+.build_name:
 	ld a, (hl)                      ; 4E5C  7e
 	cp 0x3F                         ; 4E5D  fe3f         '?'?
-	jr nz, L4E64                    ; 4E5F  2003
+	jr nz, .store_char              ; 4E5F  2003
 	ld a, (ix + 0x00)               ; 4E61  dd7e00       yes: character of the old name
-L4E64:
+.store_char:
 	ld (de), a                      ; 4E64  12
 	inc hl                          ; 4E65  23
 	inc de                          ; 4E66  13
 	inc ix                          ; 4E67  dd23
-	djnz L4E5C                      ; 4E69  10f1
+	djnz .build_name                ; 4E69  10f1
 	ld a, (0xFC22)                  ; 4E6B  3a22fc       save the current entry number
 	push af                         ; 4E6E  f5
 	ld a, 0xFF                      ; 4E6F  3eff         FC22H := FFH: search from the start
 	ld (0xFC22), a                  ; 4E71  3222fc
 	call FDSEARCH                   ; 4E74  cd8f4f       does the new name exist?
 	pop bc                          ; 4E77  c1           B := entry number being renamed
-	jr nc, L4EAE                    ; 4E78  3034         yes: error 151
+	jr nc, .name_exists             ; 4E78  3034         yes: error 151
 	ld a, b                         ; 4E7A  78
 	call FDDIRENTRY                 ; 4E7B  cd1f50       HL -> the entry again (IX = media)
 	ex de, hl                       ; 4E7E  eb
@@ -3340,29 +3404,29 @@ L4E64:
 	ld de, 0xFC17                   ; 4E93  1117fc
 	ld bc, 0x000B                   ; 4E96  010b00
 	ldir                            ; 4E99  edb0
-L4E9B:
+.next_match:
 	call FDSEARCH                   ; 4E9B  cd8f4f       next match
-	jr nc, L4E4B                    ; 4E9E  30ab         found: rename it too
+	jr nc, .rename_entry            ; 4E9E  30ab         found: rename it too
 	ld hl, (0xFC24)                 ; 4EA0  2a24fc       done: write the directory sector if changed
 	call FDFLUSH2                   ; 4EA3  cde450
 	ret                             ; 4EA6  c9
-L4EA7:
+.read_only:
 	ld a, 0x9F                      ; 4EA7  3e9f         error 159: read-only file kept
 	ld (ERL), a                     ; 4EA9  329bf8
-	jr L4E9B                        ; 4EAC  18ed
-L4EAE:
+	jr .next_match                  ; 4EAC  18ed
+.name_exists:
 	ld hl, (0xFC24)                 ; 4EAE  2a24fc       write what was renamed so far
 	call FDFLUSH2                   ; 4EB1  cde450
 	ld a, 0x97                      ; 4EB4  3e97         error 151: new name exists
-L4EB6:
+.set_erl:
 	ld (ERL), a                     ; 4EB6  329bf8
 	ret                             ; 4EB9  c9
-L4EBA:
+.not_found:
 	ld a, (ERL)                     ; 4EBA  3a9bf8       ERL already set?
 	or a                            ; 4EBD  b7
 	ret nz                          ; 4EBE  c0
 	ld a, 0x98                      ; 4EBF  3e98         error 152: file not found
-	jr L4EB6                        ; 4EC1  18f3
+	jr .set_erl                     ; 4EC1  18f3
 
 
 
@@ -3400,17 +3464,17 @@ FDGETALLOC:
 	xor a                           ; 4EE3  af           A := 0, DE := 0 free counter
 	ld d, a                         ; 4EE4  57
 	ld e, a                         ; 4EE5  5f
-L4EE6:
+.count_free:
 	cp (hl)                         ; 4EE6  be           free entry?
-	jr nz, L4EEA                    ; 4EE7  2001
+	jr nz, .next_cluster            ; 4EE7  2001
 	inc de                          ; 4EE9  13           yes: count it
-L4EEA:
+.next_cluster:
 	dec bc                          ; 4EEA  0b
 	inc hl                          ; 4EEB  23
 	cp c                            ; 4EEC  b9           BC = 0?
-	jr nz, L4EE6                    ; 4EED  20f7
+	jr nz, .count_free              ; 4EED  20f7
 	cp b                            ; 4EEF  b8
-	jr nz, L4EE6                    ; 4EF0  20f4
+	jr nz, .count_free              ; 4EF0  20f4
 	ex de, hl                       ; 4EF2  eb           HL := free clusters, D := pointer high ***
 	ld e, (ix + 0x05)               ; 4EF3  dd5e05       E := sectors per cluster (+5) + 1
 	inc e                           ; 4EF6  1c
@@ -3432,16 +3496,16 @@ L4EEA:
 FDGETLEN:
 	push de                         ; 4EFE  d5
 	call FDFINDFILE                 ; 4EFF  cd874f       HL -> entry
-	jr c, L4F35                     ; 4F02  3831         not found: error
+	jr c, .not_found                ; 4F02  3831         not found: error
 	pop ix                          ; 4F04  dde1         IX -> FCB
 	push hl                         ; 4F06  e5
 	ld e, (ix + 0x2E)               ; 4F07  dd5e2e       DE := record size
 	ld d, (ix + 0x2F)               ; 4F0A  dd562f
 	ld a, e                         ; 4F0D  7b
 	or d                            ; 4F0E  b2
-	jr nz, L4F12                    ; 4F0F  2001         set?
+	jr nz, .divide                  ; 4F0F  2001         set?
 	inc d                           ; 4F11  14           no: 100H
-L4F12:
+.divide:
 	pop ix                          ; 4F12  dde1         IX -> entry
 	ld c, (ix + 0x1E)               ; 4F14  dd4e1e       BC := size high word
 	ld b, (ix + 0x1F)               ; 4F17  dd461f
@@ -3453,17 +3517,17 @@ L4F12:
 	pop de                          ; 4F27  d1           DE := high quotient
 	ld a, l                         ; 4F28  7d
 	or h                            ; 4F29  b4
-	jr z, L4F32                     ; 4F2A  2806         exact?
+	jr z, .ret_records              ; 4F2A  2806         exact?
 	inc bc                          ; 4F2C  03           no: round up
 	ld a, c                         ; 4F2D  79
 	or b                            ; 4F2E  b0
-	jr nz, L4F32                    ; 4F2F  2001
+	jr nz, .ret_records             ; 4F2F  2001
 	inc de                          ; 4F31  13           carry into the high word
-L4F32:
+.ret_records:
 	ld l, c                         ; 4F32  69           HL := records, low word
 	ld h, b                         ; 4F33  60
 	ret                             ; 4F34  c9
-L4F35:
+.not_found:
 	pop de                          ; 4F35  d1
 	ld a, (ERL)                     ; 4F36  3a9bf8       ERL already set?
 	or a                            ; 4F39  b7
@@ -3487,14 +3551,14 @@ L4F35:
 FDSETATTR:
 	push de                         ; 4F41  d5
 	call FDGETFNAME                 ; 4F42  cdd34f       name -> FC17H
-	jr c, L4F79                     ; 4F45  3832         bad name: error 157
+	jr c, .exit                     ; 4F45  3832         bad name: error 157
 	ld hl, 0xFC17                   ; 4F47  2117fc
 	ld a, 0x3F                      ; 4F4A  3e3f         '?' in the name?
 	ld bc, 0x000B                   ; 4F4C  010b00
 	cpir                            ; 4F4F  edb1
-	jr z, L4F74                     ; 4F51  2821         yes: error 157
+	jr z, .wildcard                 ; 4F51  2821         yes: error 157
 	call FDFINDSEL                  ; 4F53  cd8b4f       select and search
-	jr c, L4F7B                     ; 4F56  3823         not found: error 152
+	jr c, .not_found                ; 4F56  3823         not found: error 152
 	pop de                          ; 4F58  d1           DE -> FCB
 	ld bc, 0x000B                   ; 4F59  010b00
 	add hl, bc                      ; 4F5C  09           HL -> entry +0BH (attribute)
@@ -3513,13 +3577,13 @@ FDSETATTR:
 	pop ix                          ; 4F6E  dde1
 	call FDFLUSH3                   ; 4F70  cdec50       write the sector
 	ret                             ; 4F73  c9
-L4F74:
+.wildcard:
 	ld a, 0x9D                      ; 4F74  3e9d         error 157: '?' in the name
 	ld (ERL), a                     ; 4F76  329bf8
-L4F79:
+.exit:
 	pop de                          ; 4F79  d1
 	ret                             ; 4F7A  c9
-L4F7B:
+.not_found:
 	pop de                          ; 4F7B  d1
 	ld a, (ERL)                     ; 4F7C  3a9bf8       ERL already set?
 	or a                            ; 4F7F  b7
@@ -3572,45 +3636,45 @@ FDSEARCH:
 	ret c                           ; 4F96  d8           none left: CY
 
 ; Examine one entry: 00H (never used) and E5H (deleted) are free slots, others are compared.
-L4F97:
+.check_entry:
 	ld a, (hl)                      ; 4F97  7e           first byte of the entry
 	cp 0x00                         ; 4F98  fe00
-	jr z, L4FC0                     ; 4F9A  2824         00H: free, end of the directory
+	jr z, .free_slot                ; 4F9A  2824         00H: free, end of the directory
 	cp 0xE5                         ; 4F9C  fee5
-	jr z, L4FC0                     ; 4F9E  2820         E5H: free (deleted)
+	jr z, .free_slot                ; 4F9E  2820         E5H: free (deleted)
 	push hl                         ; 4FA0  e5
 	ld b, 0x0B                      ; 4FA1  060b
 	ld de, 0xFC17                   ; 4FA3  1117fc
-L4FA6:
+.cmp_char:
 	call FDCMPB                     ; 4FA6  cdab50       same character?
-	jr z, L4FB1                     ; 4FA9  2806         rest equal: name matches
+	jr z, .check_attribute          ; 4FA9  2806         rest equal: name matches
 	cp 0x3F                         ; 4FAB  fe3f         wanted character '?'?
-	jr nz, L4FBD                    ; 4FAD  200e         no: next entry
-	djnz L4FA6                      ; 4FAF  10f5         '?': matches any
-L4FB1:
+	jr nz, .no_match                ; 4FAD  200e         no: next entry
+	djnz .cmp_char                  ; 4FAF  10f5         '?': matches any
+.check_attribute:
 	ld a, (hl)                      ; 4FB1  7e           attribute (+0BH)
 	and (iy + 0x10)                 ; 4FB2  fda610       a bit of the skip mask (D8H)?
 	pop hl                          ; 4FB5  e1
 	ret z                           ; 4FB6  c8           none: found (Z, NC), HL -> entry
-L4FB7:
+.next_entry:
 	call FDDIRNEXT                  ; 4FB7  cd6550       next entry
-	jr nc, L4F97                    ; 4FBA  30db
+	jr nc, .check_entry             ; 4FBA  30db
 	ret                             ; 4FBC  c9           end of the directory: CY
-L4FBD:
+.no_match:
 	pop hl                          ; 4FBD  e1
-	jr L4FB7                        ; 4FBE  18f7
+	jr .next_entry                  ; 4FBE  18f7
 
 ; Free slot: FC23H keeps the first one; a 00H byte ends the directory.
-L4FC0:
+.free_slot:
 	ld a, (0xFC23)                  ; 4FC0  3a23fc       first free entry already noted?
 	inc a                           ; 4FC3  3c
-	jr nz, L4FCC                    ; 4FC4  2006
+	jr nz, .check_end               ; 4FC4  2006
 	ld a, (0xFC22)                  ; 4FC6  3a22fc       no: FC23H := this entry
 	ld (0xFC23), a                  ; 4FC9  3223fc
-L4FCC:
+.check_end:
 	ld a, (hl)                      ; 4FCC  7e
 	cp 0x00                         ; 4FCD  fe00         00H: end of the directory?
-	jr nz, L4FB7                    ; 4FCF  20e6         no (deleted): go on
+	jr nz, .next_entry              ; 4FCF  20e6         no (deleted): go on
 	scf                             ; 4FD1  37           not found: CY
 	ret                             ; 4FD2  c9
 
@@ -3641,22 +3705,22 @@ FDGETFNAME:
 FDCOPYFNAME:
 	ld a, (hl)                      ; 4FDA  7e           first character
 	cp 0x00                         ; 4FDB  fe00
-	jr z, L4FF4                     ; 4FDD  2815         00H: bad name
+	jr z, .bad_name                 ; 4FDD  2815         00H: bad name
 	cp 0x20                         ; 4FDF  fe20
-	jr z, L4FF4                     ; 4FE1  2811         blank: bad name
+	jr z, .bad_name                 ; 4FE1  2811         blank: bad name
 	ld bc, 0x000B                   ; 4FE3  010b00
 	cp 0xE5                         ; 4FE6  fee5         E5H (deleted mark)?
-	jr nz, L4FF0                    ; 4FE8  2006
+	jr nz, .copy                    ; 4FE8  2006
 	ld a, 0x05                      ; 4FEA  3e05         yes: stored as 05H
 	ld (de), a                      ; 4FEC  12
 	inc hl                          ; 4FED  23
 	inc de                          ; 4FEE  13
 	dec bc                          ; 4FEF  0b
-L4FF0:
+.copy:
 	ldir                            ; 4FF0  edb0         copy the name
 	or a                            ; 4FF2  b7           NC: ok
 	ret                             ; 4FF3  c9
-L4FF4:
+.bad_name:
 	ld a, 0x9D                      ; 4FF4  3e9d         error 157: bad file name
 	ld (ERL), a                     ; 4FF6  329bf8
 	scf                             ; 4FF9  37
@@ -3678,20 +3742,20 @@ FDDRVWORK:
 	ld b, a                         ; 4FFB  47           B := drive
 	xor a                           ; 4FFC  af
 	ld c, 0x06                      ; 4FFD  0e06         6 bytes per drive
-	jr L5002                        ; 4FFF  1801
-L5001:
+	jr .next_drive                  ; 4FFF  1801
+.add_block:
 	add a, c                        ; 5001  81
-L5002:
-	djnz L5001                      ; 5002  10fd         A := (drive - 1) * 6
+.next_drive:
+	djnz .add_block                 ; 5002  10fd         A := (drive - 1) * 6
 	push iy                         ; 5004  fde5
 	pop hl                          ; 5006  e1
 	ld bc, 0x0000                   ; 5007  010000       + 0 (no effect)
 	add hl, bc                      ; 500A  09
 	add a, l                        ; 500B  85           HL := IY + A
 	ld l, a                         ; 500C  6f
-	jr nc, L5010                    ; 500D  3001
+	jr nc, .exit                    ; 500D  3001
 	inc h                           ; 500F  24
-L5010:
+.exit:
 	push hl                         ; 5010  e5           IX := HL
 	pop ix                          ; 5011  dde1
 	ret                             ; 5013  c9
@@ -3713,7 +3777,7 @@ FDDIRFIRST:
 
 
 ;------------------------------------------------------------------------------
-; 501FH - Get the address of directory entry A, loading its sector into the cache -> HL
+; 501FH - Get the address of directory entry A, sector via the cache -> HL
 ; The sector is looked up in the one-sector cache (key FC57H: drive, 00H, sector) and read
 ; through FDDIRSECT when it is not there (the old block is written back first if changed).
 ;
@@ -3734,18 +3798,18 @@ FDDIRENTRY:
 	add hl, hl                      ; 502C  29
 	add hl, hl                      ; 502D  29
 	ld b, (ix + 0x04)               ; 502E  dd4604       B := sector shift (+4)
-L5031:
+.div_sector:
 	srl c                           ; 5031  cb39
-	djnz L5031                      ; 5033  10fc
+	djnz .div_sector                ; 5033  10fc
 	ld a, c                         ; 5035  79           C := sector index in the directory
 	ld (0xFC27), a                  ; 5036  3227fc
 	push hl                         ; 5039  e5
 	ld e, (ix + 0x10)               ; 503A  dd5e10       + first directory sector (+10H/11H)
 	ld d, (ix + 0x11)               ; 503D  dd5611
 	add a, e                        ; 5040  83
-	jr nc, L5044                    ; 5041  3001
+	jr nc, .make_key                ; 5041  3001
 	inc d                           ; 5043  14
-L5044:
+.make_key:
 	ld hl, 0xFC5A                   ; 5044  215afc       key FC57H: drive, 00H, sector
 	ld (hl), d                      ; 5047  72
 	dec hl                          ; 5048  2b
@@ -3780,7 +3844,7 @@ FDDIRNEXT:
 	ld a, (0xFC22)                  ; 5065  3a22fc       current entry + 1
 	inc a                           ; 5068  3c
 	cp (ix + 0x0A)                  ; 5069  ddbe0a       beyond the entry count?
-	jr nc, L5088                    ; 506C  301a         yes: CY
+	jr nc, .end_of_directory        ; 506C  301a         yes: CY
 	ld (0xFC22), a                  ; 506E  3222fc
 	ld de, 0x0020                   ; 5071  112000       HL -> next entry (32 bytes on)
 	add hl, de                      ; 5074  19
@@ -3795,14 +3859,15 @@ FDDIRNEXT:
 	dec h                           ; 5085  25
 	or a                            ; 5086  b7
 	ret                             ; 5087  c9
-L5088:
+.end_of_directory:
 	scf                             ; 5088  37
 	ret                             ; 5089  c9
 
 
 
 ;------------------------------------------------------------------------------
-; 508AH - Load directory sector C into the sector cache ((F038H)) -> HL = cache header
+; 508AH - Load directory sector C into the sector cache -> HL = cache header
+; The cache is at (F038H).
 ; Logical sector = first directory sector (media +10H/11H) + C; FDCACHEHIT reads it unless
 ; the cache already holds it.
 ;
@@ -3872,33 +3937,33 @@ FDCMPCACHE:
 	inc h                           ; 50B8  24
 	push hl                         ; 50B9  e5
 	ld b, 0x02                      ; 50BA  0602         drive and key byte 1
-L50BC:
+.cmp_start:
 	ld a, (de)                      ; 50BC  1a
 	cp (hl)                         ; 50BD  be
-	jr nz, L50DC                    ; 50BE  201c
+	jr nz, .no_match                ; 50BE  201c
 	inc de                          ; 50C0  13
 	inc hl                          ; 50C1  23
-	djnz L50BC                      ; 50C2  10f8
+	djnz .cmp_start                 ; 50C2  10f8
 	or a                            ; 50C4  b7           key byte 1 = 0: a sector key?
-	jr nz, L50D8                    ; 50C5  2011         no: compare a file name
+	jr nz, .file_name               ; 50C5  2011         no: compare a file name
 	ld bc, 0x000B                   ; 50C7  010b00       header +0DH: sector number
 	add hl, bc                      ; 50CA  09
 	ld b, 0x02                      ; 50CB  0602
-L50CD:
+.cmp_rest:
 	ld a, (de)                      ; 50CD  1a
 	cp (hl)                         ; 50CE  be
-	jr nz, L50DC                    ; 50CF  200b
+	jr nz, .no_match                ; 50CF  200b
 	inc de                          ; 50D1  13
 	inc hl                          ; 50D2  23
-	djnz L50CD                      ; 50D3  10f8
+	djnz .cmp_rest                  ; 50D3  10f8
 	xor a                           ; 50D5  af           match: A = 0, Z
-	jr L50DE                        ; 50D6  1806
-L50D8:
+	jr .exit                        ; 50D6  1806
+.file_name:
 	ld b, 0x0A                      ; 50D8  060a         the other 10 name characters
-	jr L50CD                        ; 50DA  18f1
-L50DC:
+	jr .cmp_rest                    ; 50DA  18f1
+.no_match:
 	ld a, 0x01                      ; 50DC  3e01         no match: A = 1, NZ
-L50DE:
+.exit:
 	pop hl                          ; 50DE  e1
 	pop de                          ; 50DF  d1
 	ret                             ; 50E0  c9
@@ -4004,13 +4069,13 @@ FDCACHEWR2:
 	pop af                          ; 5136  f1
 
 ; One FAT copy per pass; HL stays at the image, DE moves on by the FAT size.
-L5137:
+.write_copy:
 	push af                         ; 5137  f5
 	push bc                         ; 5138  c5
 	push de                         ; 5139  d5
 	push hl                         ; 513A  e5
 	call FDLOGWRITE2                ; 513B  cdd458       write B sectors from HL
-	jr nc, L5162                    ; 513E  3022         ok: next copy
+	jr nc, .copy_written            ; 513E  3022         ok: next copy
 
 ; Drive error: forget the drive's FAT and open files, drop the cache, unwind.
 	ld ix, (0xFC40)                 ; 5140  dd2a40fc
@@ -4026,29 +4091,29 @@ L5137:
 	ld h, (iy + 0x15)               ; 515D  fd6615
 	ld sp, hl                       ; 5160  f9
 	ret                             ; 5161  c9
-L5162:
+.copy_written:
 	pop hl                          ; 5162  e1
 	pop de                          ; 5163  d1
 	pop bc                          ; 5164  c1
 	ld a, e                         ; 5165  7b           DE := next copy's first sector
 	add a, b                        ; 5166  80
 	ld e, a                         ; 5167  5f
-	jr nc, L516B                    ; 5168  3001
+	jr nc, .count_copy              ; 5168  3001
 	inc d                           ; 516A  14
-L516B:
+.count_copy:
 	pop af                          ; 516B  f1
 	push hl                         ; 516C  e5
 	ld hl, 0xFC57                   ; 516D  2157fc
 	dec (hl)                        ; 5170  35           copies left - 1
 	pop hl                          ; 5171  e1
-	jr nz, L5137                    ; 5172  20c3         more: write the next copy
+	jr nz, .write_copy              ; 5172  20c3         more: write the next copy
 	ld ix, (0xFC40)                 ; 5174  dd2a40fc     IX -> drive work block
 	xor a                           ; 5178  af           sum 256 bytes of the FAT image
 	ld b, a                         ; 5179  47
-L517A:
+.add_byte:
 	add a, (hl)                     ; 517A  86
 	inc hl                          ; 517B  23
-	djnz L517A                      ; 517C  10fc
+	djnz .add_byte                  ; 517C  10fc
 	ld (ix + 0x05), a               ; 517E  dd7705       work +5 := FAT checksum
 	ret                             ; 5181  c9
 
@@ -4078,7 +4143,7 @@ FDGEOM:
 ; status has b2 set (FDGETDRVST: controller status b6, disk changed). On a miss the old block
 ; is written back if changed (FDFLUSH) and the sector read (errors unwind); the header gets the
 ; drive, +1..+0CH := 0 (no file tag, unchanged) and the sector.
-; *** Bug: the re-read path (51B4) jumps to L51BF with only AF on the stack (HL / DE were
+; *** Bug: the re-read path (51B4) jumps to .reload with only AF on the stack (HL / DE were
 ; already popped). Its POP DE takes the return address (read as the sector number), POP HL the
 ; word the caller pushed (the cache header in both callers), and the final RET skips a level.
 ;
@@ -4088,16 +4153,16 @@ FDGEOM:
 ;------------------------------------------------------------------------------
 FDCACHEHIT:
 	cp (hl)                         ; 518F  be           same drive?
-	jr nz, L51B9                    ; 5190  2027         no: replace the block
+	jr nz, .replace_block           ; 5190  2027         no: replace the block
 	push hl                         ; 5192  e5
 	pop ix                          ; 5193  dde1
 	push af                         ; 5195  f5
 	ld a, e                         ; 5196  7b
 	cp (ix + 0x0D)                  ; 5197  ddbe0d       same sector?
-	jr nz, L51B8                    ; 519A  201c
+	jr nz, .other_sector            ; 519A  201c
 	ld a, d                         ; 519C  7a
 	cp (ix + 0x0E)                  ; 519D  ddbe0e
-	jr nz, L51B8                    ; 51A0  2016
+	jr nz, .other_sector            ; 51A0  2016
 	pop af                          ; 51A2  f1
 	inc (ix + 0x0C)                 ; 51A3  dd340c       changed flag set (test without A)?
 	dec (ix + 0x0C)                 ; 51A6  dd350c
@@ -4109,19 +4174,19 @@ FDCACHEHIT:
 	pop de                          ; 51B0  d1
 	pop hl                          ; 51B1  e1
 	bit 2, a                        ; 51B2  cb57         b2: disk changed (status b6)?
-	jr nz, L51BF                    ; 51B4  2009         yes: reload *** stack holds only AF
+	jr nz, .reload                  ; 51B4  2009         yes: reload *** stack holds only AF
 	pop af                          ; 51B6  f1
 	ret                             ; 51B7  c9           hit
-L51B8:
+.other_sector:
 	pop af                          ; 51B8  f1
 
 ; Miss: write the old block back, then read the sector. Stack here: HL, DE, AF.
-L51B9:
+.replace_block:
 	push hl                         ; 51B9  e5
 	push de                         ; 51BA  d5
 	push af                         ; 51BB  f5
 	call FDFLUSH                    ; 51BC  cde150       write the old block back if changed
-L51BF:
+.reload:
 	pop af                          ; 51BF  f1
 	push af                         ; 51C0  f5
 	call FDDRVWORK                  ; 51C1  cdfb4f       IX -> drive work block
@@ -4149,10 +4214,10 @@ L51BF:
 	xor a                           ; 51E2  af
 	inc hl                          ; 51E3  23
 	ld b, 0x0C                      ; 51E4  060c         +1..+0CH := 0: no file tag, unchanged
-L51E6:
+.clear_header:
 	ld (hl), a                      ; 51E6  77
 	inc hl                          ; 51E7  23
-	djnz L51E6                      ; 51E8  10fc
+	djnz .clear_header              ; 51E8  10fc
 	ld (hl), e                      ; 51EA  73           +0DH/0EH := sector
 	inc hl                          ; 51EB  23
 	ld (hl), d                      ; 51EC  72
@@ -4179,19 +4244,19 @@ FDMUL16:
 FDMUL16A:
 	ld a, b                         ; 51F1  78
 	ld b, 0x11                      ; 51F2  0611         16 bits + 1 pass
-L51F4:
+.next_bit:
 	rra                             ; 51F4  1f           next multiplier bit -> CY
 	rr c                            ; 51F5  cb19
-	djnz L51FB                      ; 51F7  1002
+	djnz .test_bit                  ; 51F7  1002
 	ld b, a                         ; 51F9  47           done: B := high byte of the low word
 	ret                             ; 51FA  c9
-L51FB:
-	jr nc, L51FE                    ; 51FB  3001         bit 0: no add
+.test_bit:
+	jr nc, .shift_product           ; 51FB  3001         bit 0: no add
 	add hl, de                      ; 51FD  19           bit 1: + DE
-L51FE:
+.shift_product:
 	rr h                            ; 51FE  cb1c         shift the product right
 	rr l                            ; 5200  cb1d
-	jr L51F4                        ; 5202  18f0
+	jr .next_bit                    ; 5202  18f0
 
 
 
@@ -4216,25 +4281,25 @@ FDDIV16A:
 	ld b, 0x10                      ; 5208  0610         16 quotient bits
 	rl c                            ; 520A  cb11         dividend bit 15 -> CY
 	rla                             ; 520C  17
-L520D:
+.next_bit:
 	rl l                            ; 520D  cb15         shift it into HL
 	rl h                            ; 520F  cb14
-	jr c, L5220                     ; 5211  380d         HL overflowed 16 bits: subtract anyway
+	jr c, .overflow                 ; 5211  380d         HL overflowed 16 bits: subtract anyway
 	sbc hl, de                      ; 5213  ed52         fits?
-	jr nc, L5218                    ; 5215  3001         yes: keep the difference
+	jr nc, .quotient_bit            ; 5215  3001         yes: keep the difference
 	add hl, de                      ; 5217  19           no: restore
-L5218:
+.quotient_bit:
 	ccf                             ; 5218  3f           quotient bit := NOT borrow
-L5219:
+.shift_quotient:
 	rl c                            ; 5219  cb11         shift the quotient bit in
 	rla                             ; 521B  17
-	djnz L520D                      ; 521C  10ef
+	djnz .next_bit                  ; 521C  10ef
 	ld b, a                         ; 521E  47           BC := quotient
 	ret                             ; 521F  c9
-L5220:
+.overflow:
 	or a                            ; 5220  b7           17-bit HL - DE: borrow = quotient bit 1
 	sbc hl, de                      ; 5221  ed52
-	jr L5219                        ; 5223  18f4
+	jr .shift_quotient              ; 5223  18f4
 
 
 
@@ -4252,15 +4317,20 @@ L5220:
 FDSEQRD:
 	push de                         ; 5225  d5
 	call FDGETFNAME                 ; 5226  cdd34f       name -> FC17H
-	jr c, L5265                     ; 5229  383a         bad name: error 157
+	jr c, FDSEQWR.drop_fcb          ; 5229  383a         bad name: error 157
 	call FDSELECT                   ; 522B  cd6759       select the drive
-	jr c, L5265                     ; 522E  3835
+	jr c, FDSEQWR.drop_fcb          ; 522E  3835
 	pop de                          ; 5230  d1           DE -> FCB
 	call FDRECPOS                   ; 5231  cd6752       DE:BC := record number, HL := 1 record
 	call FDREAD                     ; 5234  cd8852       read it: DE:HL = last record read
 
-; Advance the record pointer past the last record done (not when none was: Z).
-L5237:
+
+
+;------------------------------------------------------------------------------
+; 5237H - Advance the record pointer past the last record done
+; Not when none was done (Z). Shared with FDSEQWR.
+;------------------------------------------------------------------------------
+FDADVREC:
 	call FDINC32                    ; 5237  cd8152       next record unless none was done
 	ld ix, (0xFC3E)                 ; 523A  dd2a3efc     IX -> FCB
 	ld a, l                         ; 523E  7d           FCB+30H := low 7 bits
@@ -4287,21 +4357,22 @@ L5237:
 FDSEQWR:
 	push de                         ; 5251  d5
 	call FDGETFNAME                 ; 5252  cdd34f       name -> FC17H
-	jr c, L5265                     ; 5255  380e         bad name: error 157
+	jr c, .drop_fcb                 ; 5255  380e         bad name: error 157
 	call FDSELECT                   ; 5257  cd6759       select the drive
-	jr c, L5265                     ; 525A  3809
+	jr c, .drop_fcb                 ; 525A  3809
 	pop de                          ; 525C  d1
 	call FDRECPOS                   ; 525D  cd6752       DE:BC := record number, HL := 1 record
 	call FDWRITE                    ; 5260  cdeb53       write it
-	jr L5237                        ; 5263  18d2         advance the record pointer
-L5265:
+	jr FDADVREC                     ; 5263  18d2         advance the record pointer
+.drop_fcb:
 	pop de                          ; 5265  d1           drop the FCB pointer
 	ret                             ; 5266  c9
 
 
 
 ;------------------------------------------------------------------------------
-; 5267H - Convert the FCB record pointer (FCB+30H..32H) to a record number DE:BC, HL := 1
+; 5267H - Convert the FCB record pointer to a record number DE:BC, HL := 1
+; The pointer is FCB+30H..32H.
 ; Record number = (FCB+32H:31H) << 7 | FCB+30H (7 bits), as CP/M's extent / record. The old
 ; title said "byte position": it is a record number; FDSETUP makes the byte position.
 ;
@@ -4369,42 +4440,42 @@ FDREAD:
 	ld de, (0xFC30)                 ; 52A3  ed5b30fc
 	sbc hl, de                      ; 52A7  ed52
 	pop hl                          ; 52A9  e1
-	jp c, L533C                     ; 52AA  da3c53       position past the size: error 150
-	jr nz, L52BC                    ; 52AD  200d         high words differ: enough left
+	jp c, .end_of_file              ; 52AA  da3c53       position past the size: error 150
+	jr nz, .find_start              ; 52AD  200d         high words differ: enough left
 	ld a, h                         ; 52AF  7c
 	or l                            ; 52B0  b5
-	jp z, L533C                     ; 52B1  ca3c53       nothing left: error 150
+	jp z, .end_of_file              ; 52B1  ca3c53       nothing left: error 150
 	push hl                         ; 52B4  e5           bytes left < BC?
 	sbc hl, bc                      ; 52B5  ed42
 	pop hl                          ; 52B7  e1
-	jr nc, L52BC                    ; 52B8  3002         no: keep BC
+	jr nc, .find_start              ; 52B8  3002         no: keep BC
 	ld c, l                         ; 52BA  4d           yes: BC := bytes left (short read)
 	ld b, h                         ; 52BB  44
 
 ; Find the cluster of the start position and copy the head part through the cache.
-L52BC:
+.find_start:
 	call FDXFERSPLIT                ; 52BC  cdda55       head / whole sectors / tail -> FC10H..15H
 	ld bc, (0xFC36)                 ; 52BF  ed4b36fc     BC := cluster index of the start
 	call FDCLUSTFIND                ; 52C3  cd1456       walk the FAT chain to it
 	ld a, b                         ; 52C6  78
 	or c                            ; 52C7  b1
-	jr nz, L5340                    ; 52C8  2076         chain too short: error 150
+	jr nz, .chain_short             ; 52C8  2076         chain too short: error 150
 	ld (0xFC36), hl                 ; 52CA  2236fc       FC36H := cluster, FC3CH := its index
 	ld (0xFC3C), de                 ; 52CD  ed533cfc
 	call FDHEADCOPY                 ; 52D1  cd5f56       head bytes: cache -> DMA
 	ld hl, (0xFC12)                 ; 52D4  2a12fc       whole sectors to read?
 	ld a, h                         ; 52D7  7c
 	or l                            ; 52D8  b5
-	jr nz, L534A                    ; 52D9  206f         yes: read them first
+	jr nz, .whole_sectors           ; 52D9  206f         yes: read them first
 
 ; Tail part: the bytes of the last, partial sector.
-L52DB:
+.tail:
 	call FDXFERINIT                 ; 52DB  cd0957       next sector, tail count -> FC10H; CY: none
 	call nc, FDHEADCOPY             ; 52DE  d45f56       tail bytes: cache -> DMA
 
 ; Finish: count the records done, pad the last one with zeros, check the count, store the
 ; cluster position in the FCB.
-L52E1:
+.finish:
 	ld hl, (0xFC39)                 ; 52E1  2a39fc       HL := bytes transferred
 	ld de, (0xFC46)                 ; 52E4  ed5b46fc
 	or a                            ; 52E8  b7
@@ -4417,26 +4488,26 @@ L52E1:
 	call FDDIV16                    ; 52F7  cd0452       BC := whole records, HL := rest
 	ld a, l                         ; 52FA  7d
 	or h                            ; 52FB  b4
-	jr z, L530E                     ; 52FC  2810         no partial record
+	jr z, .check_count              ; 52FC  2810         no partial record
 	inc bc                          ; 52FE  03           count the partial record
 	ex de, hl                       ; 52FF  eb
 	sbc hl, de                      ; 5300  ed52         HL := record size - rest
 	ld de, (0xFC39)                 ; 5302  ed5b39fc     DE -> end of the data
-L5306:
+.zero_fill:
 	xor a                           ; 5306  af           zero-fill the rest of the record
 	ld (de), a                      ; 5307  12
 	inc de                          ; 5308  13
 	dec hl                          ; 5309  2b
 	ld a, h                         ; 530A  7c
 	or l                            ; 530B  b5
-	jr nz, L5306                    ; 530C  20f8
-L530E:
+	jr nz, .zero_fill               ; 530C  20f8
+.check_count:
 	ld hl, (0xFC28)                 ; 530E  2a28fc       records requested - records done
 	sbc hl, bc                      ; 5311  ed42
-	jr z, L531A                     ; 5313  2805         all done?
+	jr z, .store_cluster            ; 5313  2805         all done?
 	ld a, 0xA2                      ; 5315  3ea2         no: error 162 (short read)
 	ld (ERL), a                     ; 5317  329bf8
-L531A:
+.store_cluster:
 	ld hl, (0xFC36)                 ; 531A  2a36fc       FCB+29H := current cluster
 	ld (ix + 0x29), l               ; 531D  dd7529
 	ld (ix + 0x2A), h               ; 5320  dd742a
@@ -4445,7 +4516,7 @@ L531A:
 	ld (ix + 0x2C), h               ; 5329  dd742c
 
 ; Return DE:HL = first record + done - 1 (the last record done), BC = done.
-L532C:
+.ret_last_record:
 	ld hl, (0xFC2A)                 ; 532C  2a2afc       DE:HL := first record
 	ld de, (0xFC2C)                 ; 532F  ed5b2cfc
 	ld a, b                         ; 5333  78           any record done?
@@ -4459,36 +4530,36 @@ L532C:
 	ret                             ; 533B  c9
 
 ; Error exits: ERL := 150 (end of file / chain too short), nothing done (BC = 0).
-L533C:
+.end_of_file:
 	ld a, 0x96                      ; 533C  3e96         error 150: end of file
-	jr L5342                        ; 533E  1802
-L5340:
+	jr .set_erl                     ; 533E  1802
+.chain_short:
 	ld a, 0x96                      ; 5340  3e96         error 150: cluster chain too short
-L5342:
+.set_erl:
 	ld (ERL), a                     ; 5342  329bf8
-L5345:
+.none_done:
 	xor a                           ; 5345  af           A := 0, BC := 0 records done
 	ld c, a                         ; 5346  4f
 	ld b, a                         ; 5347  47
-	jr L532C                        ; 5348  18e2
+	jr .ret_last_record             ; 5348  18e2
 
 ; Whole sectors: read runs of consecutive sectors (FDFATFINDFREE) straight into the DMA area.
 ; A run of one sector that is in the cache is copied from there; a longer run containing the
 ; cached sector is read and then patched with the cache block when that block is changed.
-L534A:
+.whole_sectors:
 	call FDCLUSTALLOC               ; 534A  cd1f57       step to the next sector (CY: chain ended)
-	jr c, L52E1                     ; 534D  3892         chain ended: finish
+	jr c, .finish                   ; 534D  3892         chain ended: finish
 	ld a, 0x01                      ; 534F  3e01
 	ld (0xFC52), a                  ; 5351  3252fc       FC52H := 1: sectors are in use
 	ld hl, (0xFC36)                 ; 5354  2a36fc       HL := cluster, A := sector in it
 	ld a, (0xFC38)                  ; 5357  3a38fc
 	ld bc, (0xFC12)                 ; 535A  ed4b12fc     BC := whole sectors left
-L535E:
+.next_run:
 	push bc                         ; 535E  c5           keep the count
 	call FDFATFINDFREE              ; 535F  cd5e57       A := run length, DE := its first sector
-	jr c, L537E                     ; 5362  381a         cache holds no sector of the run
+	jr c, .read_run                 ; 5362  381a         cache holds no sector of the run
 	cp 0x01                         ; 5364  fe01         run of one sector?
-	jr nz, L537E                    ; 5366  2016         no: read the run, patch it later
+	jr nz, .read_run                ; 5366  2016         no: read the run, patch it later
 	push bc                         ; 5368  c5           next cluster kept
 	ex de, hl                       ; 5369  eb           DE := DMA pointer
 	push ix                         ; 536A  dde5         HL -> cache data (header - 200H)
@@ -4500,8 +4571,8 @@ L535E:
 	ld b, (ix + 0x02)               ; 5376  dd4602
 	ldir                            ; 5379  edb0         copy the cached sector to the DMA area
 	inc c                           ; 537B  0c           BC := 1 sector done
-	jr L5395                        ; 537C  1817
-L537E:
+	jr .run_done                    ; 537C  1817
+.read_run:
 	push bc                         ; 537E  c5           next cluster kept
 	push ix                         ; 537F  dde5
 	push af                         ; 5381  f5
@@ -4513,35 +4584,35 @@ L537E:
 	pop ix                          ; 538E  dde1
 	ld c, a                         ; 5390  4f           BC := run length
 	ld b, 0x00                      ; 5391  0600
-	jr nc, L53B0                    ; 5393  301b         NC: the cached sector is in the run
+	jr nc, .patch_run               ; 5393  301b         NC: the cached sector is in the run
 
 ; Count the run off; go on with the next cluster unless the chain ends.
-L5395:
+.run_done:
 	pop de                          ; 5395  d1           DE := next cluster
 	pop hl                          ; 5396  e1           HL := sectors left
 	or a                            ; 5397  b7
 	sbc hl, bc                      ; 5398  ed42         minus the run
-	jp z, L52DB                     ; 539A  cadb52       none left: tail part
+	jp z, .tail                     ; 539A  cadb52       none left: tail part
 	ld c, l                         ; 539D  4d
 	ld b, h                         ; 539E  44
 	ld a, e                         ; 539F  7b           next cluster >= F0H (end mark)?
 	cp 0xF0                         ; 53A0  fef0
-	jp nc, L52E1                    ; 53A2  d2e152       yes: finish (short)
+	jp nc, .finish                  ; 53A2  d2e152       yes: finish (short)
 	ld hl, (0xFC3C)                 ; 53A5  2a3cfc       FC3CH := cluster index + 1
 	inc hl                          ; 53A8  23
 	ld (0xFC3C), hl                 ; 53A9  223cfc
 	ex de, hl                       ; 53AC  eb           HL := next cluster
 	xor a                           ; 53AD  af           from its sector 0
-	jr L535E                        ; 53AE  18ae
+	jr .next_run                    ; 53AE  18ae
 
 ; Patch: the cache block holds a sector of the run; when it is changed its newer data is
 ; copied over the sector just read. *** Bug: DE is not a logical sector here but the track /
 ; sector (D / E 0..7) of the run's last sector, as LOG2TS5 and FDDREAD leave it; HL is the end
 ; of the run. Target = end - (DE - cached + 1) * sector size is only right on track 0.
-L53B0:
+.patch_run:
 	ld a, (ix + 0x0C)               ; 53B0  dd7e0c       cache block changed?
 	or a                            ; 53B3  b7
-	jr z, L5395                     ; 53B4  28df         no: the disk data is current
+	jr z, .run_done                 ; 53B4  28df         no: the disk data is current
 	push bc                         ; 53B6  c5
 	push hl                         ; 53B7  e5
 	ld hl, (0xFC42)                 ; 53B8  2a42fc       BC := bytes per sector
@@ -4570,21 +4641,32 @@ L53B0:
 	dec h                           ; 53DA  25
 	ldir                            ; 53DB  edb0         copy the cached sector over the read data
 	pop bc                          ; 53DD  c1
-	jr L5395                        ; 53DE  18b5
+	jr .run_done                    ; 53DE  18b5
 
-; Error exits of FDWRITE, both with Z, so FDINC32 leaves DE:HL as they are. Read-only (159):
+
+
+;------------------------------------------------------------------------------
+; 53E0H - Error exit of FDWRITE: the file is read-only (159)
+; Both error exits of FDWRITE return with Z, so FDINC32 leaves DE:HL as they are. Read-only (159):
 ; DE:HL is still FDRECPOS's DE:0001H, so FDSEQWR sets the record pointer to record 1 (when
 ; DE = 0) ***. Zero bytes (162): DE:HL is the start byte position (not reachable from
 ; FDSEQWR, whose byte count is the record size).
-L53E0:
+;------------------------------------------------------------------------------
+FDWRREADONLY:
 	xor a                           ; 53E0  af           Z: no record done
 	ld a, 0x9F                      ; 53E1  3e9f         error 159: file is read-only
-L53E3:
+.set_erl:
 	ld (ERL), a                     ; 53E3  329bf8
 	ret                             ; 53E6  c9
-L53E7:
+
+
+
+;------------------------------------------------------------------------------
+; 53E7H - Error exit of FDWRITE: zero bytes to write (162)
+;------------------------------------------------------------------------------
+FDWRNOBYTES:
 	ld a, 0xA2                      ; 53E7  3ea2         error 162: zero bytes to write
-	jr L53E3                        ; 53E9  18f8
+	jr FDWRREADONLY.set_erl         ; 53E9  18f8
 
 
 
@@ -4603,7 +4685,7 @@ L53E7:
 ;------------------------------------------------------------------------------
 FDWRITE:
 	bit 0, (ix + 0x14)              ; 53EB  ddcb1446     read-only attribute?
-	jr nz, L53E0                    ; 53EF  20ef         yes: error 159
+	jr nz, FDWRREADONLY             ; 53EF  20ef         yes: error 159
 	call FDSETUP                    ; 53F1  cd5455       BC := bytes; position, cluster index
 	push bc                         ; 53F4  c5
 	ld hl, 0xFC57                   ; 53F5  2157fc       RTC scratch buffer FC57H
@@ -4622,14 +4704,14 @@ FDWRITE:
 	ld de, (0xFC30)                 ; 5418  ed5b30fc
 	ld a, b                         ; 541C  78
 	or c                            ; 541D  b1
-	jr z, L53E7                     ; 541E  28c7         no bytes: error 162
+	jr z, FDWRNOBYTES               ; 541E  28c7         no bytes: error 162
 
 ; Cluster index of the last byte to write: (position + bytes - 1) / sector size >> shift.
 	dec bc                          ; 5420  0b           DE:HL := position of the last byte
 	add hl, bc                      ; 5421  09
-	jr nc, L5425                    ; 5422  3001
+	jr nc, .last_cluster            ; 5422  3001
 	inc de                          ; 5424  13
-L5425:
+.last_cluster:
 	ld c, l                         ; 5425  4d
 	ld b, h                         ; 5426  44
 	ex de, hl                       ; 5427  eb
@@ -4641,12 +4723,12 @@ L5425:
 	ld h, b                         ; 5436  60
 	ld b, (ix + 0x06)               ; 5437  dd4606       log2(sectors per cluster) + 1
 	dec b                           ; 543A  05
-	jr z, L5443                     ; 543B  2806         one sector per cluster: no shift
-L543D:
+	jr z, .file_sectors             ; 543B  2806         one sector per cluster: no shift
+.div_cluster:
 	srl h                           ; 543D  cb3c
 	rr l                            ; 543F  cb1d
-	djnz L543D                      ; 5441  10fa
-L5443:
+	djnz .div_cluster               ; 5441  10fa
+.file_sectors:
 	push hl                         ; 5443  e5           keep the last cluster index
 
 ; Sectors in the file now: size / sector size, rounded up -> FC4EH (FDTAILCOPY does not read
@@ -4659,9 +4741,9 @@ L5443:
 	call FDDIV16A                   ; 5454  cd0752       / bytes per sector
 	ld a, h                         ; 5457  7c
 	or l                            ; 5458  b5
-	jr z, L545C                     ; 5459  2801
+	jr z, .walk_chain               ; 5459  2801
 	inc bc                          ; 545B  03           rest: one more
-L545C:
+.walk_chain:
 	ld (0xFC4E), bc                 ; 545C  ed434efc     FC4EH := sectors in the file
 
 ; Walk the chain to the cluster of the start position; append clusters when it is too short.
@@ -4674,16 +4756,16 @@ L545C:
 	sbc hl, de                      ; 5470  ed52         DE := clusters needed after this one
 	ex de, hl                       ; 5472  eb
 	pop hl                          ; 5473  e1           HL := cluster
-	jr z, L5494                     ; 5474  281e         none: no allocation
+	jr z, .head                     ; 5474  281e         none: no allocation
 	ld a, b                         ; 5476  78           start cluster reached?
 	or c                            ; 5477  b1
-	jr z, L54E9                     ; 5478  286f         yes: check the clusters after it
+	jr z, .check_chain              ; 5478  286f         yes: check the clusters after it
 	push bc                         ; 547A  c5
 	ld c, e                         ; 547B  4b
 	ld b, d                         ; 547C  42
 	call FDFATLINK                  ; 547D  cd1258       append BC = DE clusters after HL
 	pop bc                          ; 5480  c1
-	jp c, L54F7                     ; 5481  daf754       disk full: error 164
+	jp c, .disk_full                ; 5481  daf754       disk full: error 164
 	ld de, (0xFC3C)                 ; 5484  ed5b3cfc     DE := index of the next cluster
 	inc de                          ; 5488  13
 	dec bc                          ; 5489  0b
@@ -4692,12 +4774,12 @@ L545C:
 	ld (0xFC3C), de                 ; 5490  ed533cfc
 
 ; Head part: DMA -> cached sector (FDTAILCOPY reads the sector first unless it is new).
-L5494:
+.head:
 	call FDTAILCOPY                 ; 5494  cd6d56       head bytes: DMA -> cache, marked changed
 	ld hl, (0xFC12)                 ; 5497  2a12fc       whole sectors to write?
 	ld a, h                         ; 549A  7c
 	or l                            ; 549B  b5
-	jr z, L54FF                     ; 549C  2861         no: tail part
+	jr z, .tail                     ; 549C  2861         no: tail part
 	ld de, (0xFC32)                 ; 549E  ed5b32fc     FC32H := sector index + whole sectors
 	add hl, de                      ; 54A2  19
 	ld (0xFC32), hl                 ; 54A3  2232fc
@@ -4708,12 +4790,12 @@ L5494:
 	ld hl, (0xFC36)                 ; 54B1  2a36fc
 	ld bc, (0xFC12)                 ; 54B4  ed4b12fc     BC := whole sectors left
 	res 5, (iy + 0x0F)              ; 54B8  fdcb0fae     b5 := 0: verify with FDDVERIFY
-L54BC:
+.next_run:
 	push bc                         ; 54BC  c5           keep the count
 	call FDFATFINDFREE              ; 54BD  cd5e57       A := run length, DE := its first sector
-	jr c, L54C6                     ; 54C0  3804         cache holds no sector of the run
+	jr c, .write_run                ; 54C0  3804         cache holds no sector of the run
 	ld (ix + 0x00), 0x00            ; 54C2  dd360000     it does: drop the cache block
-L54C6:
+.write_run:
 	push bc                         ; 54C6  c5
 	push af                         ; 54C7  f5
 	ld ix, (0xFC42)                 ; 54C8  dd2a42fc     IX -> media block
@@ -4727,32 +4809,32 @@ L54C6:
 	xor a                           ; 54D7  af
 	ld b, a                         ; 54D8  47
 	sbc hl, bc                      ; 54D9  ed42         minus the run
-	jr z, L54FF                     ; 54DB  2822         none left: tail part
+	jr z, .tail                     ; 54DB  2822         none left: tail part
 	ld c, l                         ; 54DD  4d
 	ld b, h                         ; 54DE  44
 	ld hl, (0xFC3C)                 ; 54DF  2a3cfc       FC3CH := cluster index + 1
 	inc hl                          ; 54E2  23
 	ld (0xFC3C), hl                 ; 54E3  223cfc
 	ex de, hl                       ; 54E6  eb           HL := next cluster
-	jr L54BC                        ; 54E7  18d3
+	jr .next_run                    ; 54E7  18d3
 
 ; The start cluster exists: walk the clusters still needed after it, append the missing ones.
-L54E9:
+.check_chain:
 	ld c, e                         ; 54E9  4b           BC := clusters needed after it
 	ld b, d                         ; 54EA  42
 	call FDCLUSTNEXT                ; 54EB  cd3256       walk along; BC := missing
 	ld a, b                         ; 54EE  78
 	or c                            ; 54EF  b1
-	jr z, L5494                     ; 54F0  28a2         none missing
+	jr z, .head                     ; 54F0  28a2         none missing
 	call FDFATLINK                  ; 54F2  cd1258       append BC clusters
-	jr nc, L5494                    ; 54F5  309d
-L54F7:
+	jr nc, .head                    ; 54F5  309d
+.disk_full:
 	ld a, 0xA4                      ; 54F7  3ea4         error 164: disk full
 	ld (ERL), a                     ; 54F9  329bf8
-	jp L5345                        ; 54FC  c34553       nothing done (BC = 0)
+	jp FDREAD.none_done             ; 54FC  c34553       nothing done (BC = 0)
 
 ; Tail part, then the new end position = old position + bytes written; the size grows to it.
-L54FF:
+.tail:
 	call FDXFERINIT                 ; 54FF  cd0957       next sector, tail count; CY: none
 	call nc, FDTAILCOPY             ; 5502  d46d56       tail bytes: DMA -> cache
 	ld hl, (0xFC39)                 ; 5505  2a39fc       HL := bytes written
@@ -4762,7 +4844,7 @@ L54FF:
 	ld de, (0xFC2E)                 ; 550F  ed5b2efc     + position low word
 	add hl, de                      ; 5513  19
 	ld (0xFC2E), hl                 ; 5514  222efc       FC2EH := new end, low word
-	jr nc, L5522                    ; 5517  3009
+	jr nc, .check_size              ; 5517  3009
 	ld de, (0xFC30)                 ; 5519  ed5b30fc     carry: FC30H + 1
 	inc de                          ; 551D  13
 	ld (0xFC30), de                 ; 551E  ed5330fc
@@ -4771,7 +4853,7 @@ L54FF:
 ; on a carry), so the high-word test uses the old position low word; the RAM-disk RDWRITE loads
 ; FC30H first. A write that ends inside the file, from a position whose low word is not 0,
 ; then sets the size to the new end (the file is cut there).
-L5522:
+.check_size:
 	ld ix, (0xFC3E)                 ; 5522  dd2a3efc     IX -> FCB
 	ld c, (ix + 0x25)               ; 5526  dd4e25       end - size, low word
 	ld b, (ix + 0x26)               ; 5529  dd4626
@@ -4781,7 +4863,7 @@ L5522:
 	ld b, (ix + 0x28)               ; 5532  dd4628
 	ex de, hl                       ; 5535  eb           HL := FC30H + 1, or old FC2EH ***
 	sbc hl, bc                      ; 5536  ed42
-	jr c, L5549                     ; 5538  380f         end below the size: keep it
+	jr c, .finish                   ; 5538  380f         end below the size: keep it
 	ld de, 0xFC2E                   ; 553A  112efc       size := end position (4 bytes)
 	push ix                         ; 553D  dde5
 	pop hl                          ; 553F  e1
@@ -4790,10 +4872,10 @@ L5522:
 	ex de, hl                       ; 5544  eb
 	ld c, 0x04                      ; 5545  0e04
 	ldir                            ; 5547  edb0
-L5549:
+.finish:
 	set 1, (ix + 0x36)              ; 5549  ddcb36ce     size changed flag (set always)
 	ld bc, (0xFC28)                 ; 554D  ed4b28fc     BC := records requested
-	jp L531A                        ; 5551  c31a53       store the cluster position, return
+	jp FDREAD.store_cluster         ; 5551  c31a53       store the cluster position, return
 
 
 
@@ -4818,10 +4900,10 @@ FDSETUP:
 	ld d, (ix + 0x2F)               ; 5562  dd562f
 	ld a, e                         ; 5565  7b
 	or d                            ; 5566  b2
-	jr nz, L556D                    ; 5567  2004         size set?
+	jr nz, .set_pointers            ; 5567  2004         size set?
 	inc d                           ; 5569  14           no: 256 bytes
 	ld (ix + 0x2F), d               ; 556A  dd722f
-L556D:
+.set_pointers:
 	ld hl, (0xFC46)                 ; 556D  2a46fc       running DMA pointer FC39H := FC46H
 	ld (0xFC39), hl                 ; 5570  2239fc
 	xor a                           ; 5573  af           FC52H := 0: no sector used yet
@@ -4855,13 +4937,13 @@ L556D:
 	and c                           ; 55C4  a1
 	ld (0xFC38), a                  ; 55C5  3238fc       FC38H = sector in the cluster
 	ld a, (ix + 0x06)               ; 55C8  dd7e06
-L55CB:
+.div_cluster:
 	dec a                           ; 55CB  3d
-	jr z, L55D4                     ; 55CC  2806
+	jr z, .store_index              ; 55CC  2806
 	srl b                           ; 55CE  cb38         sector index >> log2
 	rr c                            ; 55D0  cb19
-	jr L55CB                        ; 55D2  18f7
-L55D4:
+	jr .div_cluster                 ; 55D2  18f7
+.store_index:
 	ld (0xFC36), bc                 ; 55D4  ed4336fc     FC36H = cluster index
 	pop bc                          ; 55D8  c1           BC = bytes to transfer
 	ret                             ; 55D9  c9
@@ -4886,20 +4968,20 @@ FDXFERSPLIT:
 	or c                            ; 55E5  b1
 	ld e, a                         ; 55E6  5f
 	ld d, a                         ; 55E7  57
-	jr z, L55FD                     ; 55E8  2813         offset 0: no head part (DE = 0)
+	jr z, .whole_sectors            ; 55E8  2813         offset 0: no head part (DE = 0)
 	ld e, (ix + 0x01)               ; 55EA  dd5e01       DE = sector size
 	ld d, (ix + 0x02)               ; 55ED  dd5602
 	ex de, hl                       ; 55F0  eb
 	sbc hl, bc                      ; 55F1  ed42         size - offset = rest of the sector
 	ex de, hl                       ; 55F3  eb
 	sbc hl, de                      ; 55F4  ed52         count - rest
-	jr nc, L55FD                    ; 55F6  3005         count >= rest: head = rest of the sector
+	jr nc, .whole_sectors           ; 55F6  3005         count >= rest: head = rest of the sector
 	add hl, de                      ; 55F8  19           count < rest: head = count, nothing left
 	ex de, hl                       ; 55F9  eb
 	ld hl, 0x0000                   ; 55FA  210000
 
 ; Remaining bytes / sector size = whole sectors (BC) and tail bytes (HL).
-L55FD:
+.whole_sectors:
 	ld (0xFC10), de                 ; 55FD  ed5310fc     FC10H = head bytes
 	ld c, l                         ; 5601  4d
 	ld b, h                         ; 5602  44
@@ -4932,7 +5014,7 @@ FDCLUSTFIND:
 	ld d, (ix + 0x2C)               ; 5621  dd562c
 	ld a, l                         ; 5624  7d
 	or h                            ; 5625  b4
-	jr z, L565C                     ; 5626  2834         zero: no chain at all
+	jr z, FDCLUSTEMPTY              ; 5626  2834         zero: no chain at all
 	push bc                         ; 5628  c5           keep the target
 	ld a, c                         ; 5629  79           BC = target - cached index
 	sub e                           ; 562A  93
@@ -4940,7 +5022,7 @@ FDCLUSTFIND:
 	ld a, b                         ; 562C  78
 	sbc a, d                        ; 562D  9a
 	ld b, a                         ; 562E  47
-	jr c, L5650                     ; 562F  381f         target before the cache: walk from the start
+	jr c, FDCLUSTSTART              ; 562F  381f         target before the cache: walk from the start
 	pop af                          ; 5631  f1           drop the target, walk BC steps from here
 
 
@@ -4967,26 +5049,35 @@ FDCLUSTNEXT:
 	ld h, 0x00                      ; 5641  2600
 	pop de                          ; 5643  d1           DE = this cluster
 	cp 0xF0                         ; 5644  fef0         end mark F0H..FFH?
-	jr nc, L564D                    ; 5646  3005         yes: stop at this cluster
+	jr nc, .end_mark                ; 5646  3005         yes: stop at this cluster
 	pop de                          ; 5648  d1
 	inc de                          ; 5649  13           index + 1
 	dec bc                          ; 564A  0b
 	jr FDCLUSTNEXT                  ; 564B  18e5
-L564D:
+.end_mark:
 	ex de, hl                       ; 564D  eb           HL = last cluster
 	pop de                          ; 564E  d1
 	ret                             ; 564F  c9
 
-; Target before the cached position: walk from the first cluster, index 0.
-L5650:
+
+
+;------------------------------------------------------------------------------
+; 5650H - Target before the cached position: walk from the first cluster
+; The walk starts at index 0.
+;------------------------------------------------------------------------------
+FDCLUSTSTART:
 	pop bc                          ; 5650  c1           BC = target
 	ld de, 0x0000                   ; 5651  110000
 	ld l, (ix + 0x23)               ; 5654  dd6e23       HL = first cluster (FCB+23H)
 	ld h, (ix + 0x24)               ; 5657  dd6624
 	jr FDCLUSTNEXT                  ; 565A  18d6
 
-; Empty file: one more step missing, index - 1.
-L565C:
+
+
+;------------------------------------------------------------------------------
+; 565CH - Empty file: one more step missing, index - 1
+;------------------------------------------------------------------------------
+FDCLUSTEMPTY:
 	inc bc                          ; 565C  03           target + 1
 	dec de                          ; 565D  1b           index - 1
 	ret                             ; 565E  c9
@@ -4994,7 +5085,8 @@ L565C:
 
 
 ;------------------------------------------------------------------------------
-; 565FH - Read side of a piece: copy FC10H bytes of the current sector to the DMA area
+; 565FH - Read side of a piece: FC10H bytes, current sector -> DMA area
+; Copies FC10H bytes of the current sector to the DMA area.
 ; The sector comes through the sector cache (FDSECTMAP reads it when needed). Used
 ; for the head and the tail of FDREAD; the old title 'head of a partial sector'
 ; was too narrow.
@@ -5017,7 +5109,8 @@ FDHEADCOPY:
 
 
 ;------------------------------------------------------------------------------
-; 566DH - Write side of a piece: copy FC10H bytes from the DMA area into the current sector
+; 566DH - Write side of a piece: FC10H bytes, DMA area -> current sector
+; Copies FC10H bytes from the DMA area into the current sector
 ; in the sector cache, which is then marked changed (FDFLUSH writes it later). A
 ; sector past the end of the file (FC32H + 1 > FC4EH) is not read first. Used for
 ; the head and the tail of FDWRITE; the old title 'tail of a partial sector' was too
@@ -5075,12 +5168,12 @@ FDSECTMAP:
 	ld a, (0xFC50)                  ; 56A4  3a50fc       new sector?
 	or a                            ; 56A7  b7
 	ld a, (DEVNAME)                 ; 56A8  3a16fc
-	jr nz, L56DB                    ; 56AB  202e         yes: no read
+	jr nz, .new_sector              ; 56AB  202e         yes: no read
 	call FDCACHEHIT                 ; 56AD  cd8f51       sector DE of the drive into the cache
 	pop ix                          ; 56B0  dde1         IX -> cache block
 
 ; Tag the block with the file name and return the addresses for the copy.
-L56B2:
+.tag_block:
 	push ix                         ; 56B2  dde5
 	pop de                          ; 56B4  d1
 	inc de                          ; 56B5  13
@@ -5103,7 +5196,7 @@ L56B2:
 	ret                             ; 56DA  c9
 
 ; New sector: write the block back if changed, then claim it for drive / sector DE.
-L56DB:
+.new_sector:
 	push de                         ; 56DB  d5
 	call FDFLUSH                    ; 56DC  cde150       write back if changed
 	pop de                          ; 56DF  d1
@@ -5112,7 +5205,7 @@ L56DB:
 	ld (ix + 0x00), a               ; 56E5  dd7700       block +0 := drive
 	ld (ix + 0x0D), e               ; 56E8  dd730d       block +0DH/+0EH := logical sector
 	ld (ix + 0x0E), d               ; 56EB  dd720e
-	jr L56B2                        ; 56EE  18c2
+	jr .tag_block                   ; 56EE  18c2
 
 
 
@@ -5130,12 +5223,12 @@ FDCLUST2SECT:
 	ld b, (ix + 0x06)               ; 56F1  dd4606       B = log2(sectors per cluster) + 1
 	dec hl                          ; 56F4  2b           clusters count from 1
 	dec b                           ; 56F5  05
-	jr z, L56FE                     ; 56F6  2806         one sector per cluster: no shift
-L56F8:
+	jr z, .add_sector               ; 56F6  2806         one sector per cluster: no shift
+.mul_cluster:
 	sla l                           ; 56F8  cb25
 	rl h                            ; 56FA  cb14
-	djnz L56F8                      ; 56FC  10fa
-L56FE:
+	djnz .mul_cluster               ; 56FC  10fa
+.add_sector:
 	or l                            ; 56FE  b5
 	ld l, a                         ; 56FF  6f
 	ld c, (ix + 0x0B)               ; 5700  dd4e0b       + first data sector (media +0BH)
@@ -5164,7 +5257,7 @@ FDXFERINIT:
 	ld a, (0xFC15)                  ; 5716  3a15fc
 	ld (0xFC11), a                  ; 5719  3211fc
 	or l                            ; 571C  b5           tail empty?
-	jr z, L575C                     ; 571D  283d         yes: CY, nothing to do
+	jr z, FDXFERNONE                ; 571D  283d         yes: CY, nothing to do
 
 
 
@@ -5188,7 +5281,7 @@ FDCLUSTALLOC:
 	ld ix, (0xFC42)                 ; 5724  dd2a42fc
 	ld a, (0xFC38)                  ; 5728  3a38fc
 	cp (ix + 0x05)                  ; 572B  ddbe05       below sectors per cluster - 1?
-	jr c, L5753                     ; 572E  3823         yes: next sector in this cluster
+	jr c, .same_cluster             ; 572E  3823         yes: next sector in this cluster
 	ld de, (0xFC36)                 ; 5730  ed5b36fc
 	ld a, 0xEF                      ; 5734  3eef         current cluster an end mark (> 0EFH)?
 	sub e                           ; 5736  93
@@ -5209,15 +5302,19 @@ FDCLUSTALLOC:
 	ret                             ; 5752  c9
 
 ; Next sector within the same cluster.
-L5753:
+.same_cluster:
 	ld a, (0xFC38)                  ; 5753  3a38fc
 	inc a                           ; 5756  3c
 	ld (0xFC38), a                  ; 5757  3238fc       FC38H + 1
 	or a                            ; 575A  b7
 	ret                             ; 575B  c9
 
-; FDXFERINIT exit: no tail.
-L575C:
+
+
+;------------------------------------------------------------------------------
+; 575CH - FDXFERINIT exit: no tail
+;------------------------------------------------------------------------------
+FDXFERNONE:
 	scf                             ; 575C  37           CY: nothing to transfer
 	ret                             ; 575D  c9
 
@@ -5244,9 +5341,9 @@ FDFATFINDFREE:
 	push hl                         ; 5763  e5           keep the start cluster
 	ld a, b                         ; 5764  78
 	or a                            ; 5765  b7
-	jr z, L576A                     ; 5766  2802         fewer than 256 wanted?
+	jr z, .set_wanted               ; 5766  2802         fewer than 256 wanted?
 	ld c, 0xFF                      ; 5768  0eff         no: at most 255
-L576A:
+.set_wanted:
 	ld e, c                         ; 576A  59
 	push de                         ; 576B  d5
 	ld a, (ix + 0x05)               ; 576C  dd7e05       sectors per cluster - 1
@@ -5256,7 +5353,7 @@ L576A:
 	ld b, a                         ; 5774  47
 
 ; Take this cluster; go on while the next one in the chain is this one + 1.
-L5775:
+.take_cluster:
 	ld (0xFC36), hl                 ; 5775  2236fc       FC36H = cluster of the run
 	push hl                         ; 5778  e5
 	ld de, (0xFC44)                 ; 5779  ed5b44fc
@@ -5269,19 +5366,19 @@ L5775:
 	ld a, c                         ; 5786  79           wanted - available
 	sub b                           ; 5787  90
 	ld c, a                         ; 5788  4f
-	jr z, L5799                     ; 5789  280e         exactly used up: run complete
+	jr z, .run_complete             ; 5789  280e         exactly used up: run complete
 	ld b, (ix + 0x05)               ; 578B  dd4605       B = sectors per cluster - 1
-	jp c, L580A                     ; 578E  da0a58       fewer wanted than available
+	jp c, .ends_inside              ; 578E  da0a58       fewer wanted than available
 	inc b                           ; 5791  04
 	inc de                          ; 5792  13           this cluster + 1
 	ex de, hl                       ; 5793  eb
 	sbc hl, de                      ; 5794  ed52         = next cluster?
 	ex de, hl                       ; 5796  eb
-	jr z, L5775                     ; 5797  28dc         yes: contiguous, take it too
+	jr z, .take_cluster             ; 5797  28dc         yes: contiguous, take it too
 
 ; Run complete: count the sectors, advance the DMA pointer and the cluster index,
 ; convert the start to a logical sector.
-L5799:
+.run_complete:
 	pop de                          ; 5799  d1           D = start sector, E = wanted
 	ex (sp), hl                     ; 579A  e3           HL = start cluster, stack = next cluster
 	push hl                         ; 579B  e5
@@ -5324,7 +5421,7 @@ L5799:
 	ld de, 0xFC57                   ; 57DE  1157fc
 	call FDCMPCACHE                 ; 57E1  cdb350       does the cache hold this file?
 	or a                            ; 57E4  b7
-	jr nz, L5804                    ; 57E5  201d         no: CY
+	jr nz, .other_file              ; 57E5  201d         no: CY
 	push hl                         ; 57E7  e5           IX -> cache block
 	pop ix                          ; 57E8  dde1
 	ld l, (ix + 0x0D)               ; 57EA  dd6e0d
@@ -5333,31 +5430,31 @@ L5799:
 	sbc hl, de                      ; 57F1  ed52         cached - first sector
 	pop hl                          ; 57F3  e1           HL = sectors in the run
 	ld a, l                         ; 57F4  7d
-	jr c, L5801                     ; 57F5  380a         cached sector before the run: CY
+	jr c, .exit                     ; 57F5  380a         cached sector before the run: CY
 	add hl, de                      ; 57F7  19
 	dec hl                          ; 57F8  2b           last sector of the run
 	ld c, (ix + 0x0D)               ; 57F9  dd4e0d
 	ld b, (ix + 0x0E)               ; 57FC  dd460e
 	sbc hl, bc                      ; 57FF  ed42         CY: cached sector after the run
-L5801:
+.exit:
 	pop hl                          ; 5801  e1           HL = DMA address
 	pop bc                          ; 5802  c1           BC = next cluster
 	ret                             ; 5803  c9
 
 ; The cache holds another file: CY.
-L5804:
+.other_file:
 	pop de                          ; 5804  d1
 	pop hl                          ; 5805  e1
 	ld a, l                         ; 5806  7d           A = sectors in the run
 	scf                             ; 5807  37
-	jr L5801                        ; 5808  18f7
+	jr .exit                        ; 5808  18f7
 
 ; Fewer sectors wanted than this cluster has: the run ends inside it.
-L580A:
+.ends_inside:
 	add a, b                        ; 580A  80           A = last sector used in the cluster
 	ld (0xFC38), a                  ; 580B  3238fc       FC38H := it
 	ld c, 0x00                      ; 580E  0e00         nothing more wanted
-	jr L5799                        ; 5810  1887
+	jr .run_complete                ; 5810  1887
 
 
 
@@ -5394,44 +5491,49 @@ FDFATLINK:
 	ld (0xFC51), a                  ; 582A  3251fc
 	push hl                         ; 582D  e5           keep the old end of the chain
 
-; Test the next cluster: FDFATEND returns here when it is not free.
-L582E:
+
+
+;------------------------------------------------------------------------------
+; 582EH - Test the next cluster (search loop of FDFATLINK)
+; FDFATEND returns here when it is not free.
+;------------------------------------------------------------------------------
+FDFATLINKNEXT:
 	push bc                         ; 582E  c5           clusters still wanted
 	push hl                         ; 582F  e5
-L5830:
+.next_cluster:
 	push de                         ; 5830  d5           limit
 	ex de, hl                       ; 5831  eb
 	or a                            ; 5832  b7
 	sbc hl, de                      ; 5833  ed52
-	jr z, L5841                     ; 5835  280a         reached the limit?
+	jr z, .limit_reached            ; 5835  280a         reached the limit?
 	ex de, hl                       ; 5837  eb
 	inc hl                          ; 5838  23
 	push hl                         ; 5839  e5
 	call FDFATEND                   ; 583A  cd5c58       free: FDFATEND links it (may not return)
 	pop hl                          ; 583D  e1
 	pop de                          ; 583E  d1
-	jr L5830                        ; 583F  18ef
+	jr .next_cluster                ; 583F  18ef
 
 ; Limit reached: second pass from cluster 1 up to the old end - 1, or give up.
-L5841:
+.limit_reached:
 	pop hl                          ; 5841  e1           drop the limit
 	pop hl                          ; 5842  e1           HL = chain end
 	pop bc                          ; 5843  c1           BC = clusters wanted
 	ld a, (0xFC51)                  ; 5844  3a51fc
 	or a                            ; 5847  b7
-	jr nz, L58A3                    ; 5848  2059         second pass already done: fail
+	jr nz, FDFATFULL                ; 5848  2059         second pass already done: fail
 	inc a                           ; 584A  3c
 	ld (0xFC51), a                  ; 584B  3251fc
 	pop de                          ; 584E  d1           DE = old end of the chain
 	push de                         ; 584F  d5
 	ld a, d                         ; 5850  7a
 	or e                            ; 5851  b3
-	jr z, L58A3                     ; 5852  284f         new chain: the first pass saw all: fail
+	jr z, FDFATFULL                 ; 5852  284f         new chain: the first pass saw all: fail
 	dec de                          ; 5854  1b           limit := old end - 1
 	push bc                         ; 5855  c5
 	push hl                         ; 5856  e5
 	ld hl, 0x0000                   ; 5857  210000       candidates from cluster 1 again
-	jr L5830                        ; 585A  18d4
+	jr .next_cluster                ; 585A  18d4
 
 
 
@@ -5464,7 +5566,7 @@ FDFATEND:
 	dec bc                          ; 5873  0b
 	ld a, c                         ; 5874  79
 	or b                            ; 5875  b0
-	jr nz, L582E                    ; 5876  20b6         more wanted: search on from the new end
+	jr nz, FDFATLINKNEXT            ; 5876  20b6         more wanted: search on from the new end
 
 ; All clusters linked: end mark, FAT changed, fix up the file.
 	ld de, (0xFC44)                 ; 5878  ed5b44fc
@@ -5483,28 +5585,32 @@ FDFATEND:
 	pop bc                          ; 588F  c1
 	ld a, c                         ; 5890  79           old end 0 (file was empty)?
 	or b                            ; 5891  b0
-	jr nz, L589E                    ; 5892  200a         no: done
+	jr nz, .restore_fat0            ; 5892  200a         no: done
 	ld ix, (0xFC3E)                 ; 5894  dd2a3efc
 	ld (ix + 0x23), l               ; 5898  dd7523       FCB first cluster := first new one
 	ld (ix + 0x24), h               ; 589B  dd7424
 
 ; Restore FAT[0] and return: HL = first new cluster.
-L589E:
+.restore_fat0:
 	ex de, hl                       ; 589E  eb
 	pop bc                          ; 589F  c1           C = saved FAT[0]
 	ld (hl), c                      ; 58A0  71           FAT[0] restored
 	ex de, hl                       ; 58A1  eb
 	ret                             ; 58A2  c9
 
-; Disk full: cut the chain again at its old end, CY.
-L58A3:
+
+
+;------------------------------------------------------------------------------
+; 58A3H - Disk full: cut the chain again at its old end, CY
+;------------------------------------------------------------------------------
+FDFATFULL:
 	ld de, (0xFC44)                 ; 58A3  ed5b44fc
 	inc de                          ; 58A7  13
 	pop hl                          ; 58A8  e1           HL = old end of the chain
 	ld c, 0xF0                      ; 58A9  0ef0
 	call FDFATFREEL                 ; 58AB  cd624d       old end := F0H, appended clusters freed
 	scf                             ; 58AE  37           CY = disk full
-	jr L589E                        ; 58AF  18ed
+	jr FDFATEND.restore_fat0        ; 58AF  18ed
 
 
 
@@ -5572,7 +5678,7 @@ FDLOGWRITE2:
 	call LOG2TS5                    ; 58D5  cd1859       D = track, E = sector
 	ld a, (0xF013)                  ; 58D8  3a13f0       verify after writing?
 	or a                            ; 58DB  b7
-	jr z, L590F                     ; 58DC  2831         no: write only
+	jr z, .write_only               ; 58DC  2831         no: write only
 	pop af                          ; 58DE  f1
 	push af                         ; 58DF  f5
 	push bc                         ; 58E0  c5
@@ -5582,7 +5688,7 @@ FDLOGWRITE2:
 	pop hl                          ; 58E6  e1
 	pop de                          ; 58E7  d1
 	pop bc                          ; 58E8  c1
-	jr c, L5915                     ; 58E9  382a         error: skip the verify
+	jr c, .write_error              ; 58E9  382a         error: skip the verify
 	pop af                          ; 58EB  f1
 	bit 5, (iy + 0x0F)              ; 58EC  fdcb0f6e     b5 set?
 	call nz, FDHFVERIFY             ; 58F0  c45d4a       yes: IOCS 89H HFVERIFY
@@ -5590,7 +5696,7 @@ FDLOGWRITE2:
 	call z, FDDVERIFY               ; 58F7  cc2348       no: IOCS 86H DVERIFY
 
 ; Common exit, as in FDLOGREAD2.
-L58FA:
+.exit:
 	bit 0, (iy + 0x0F)              ; 58FA  fdcb0f46     unwind requested?
 	res 0, (iy + 0x0F)              ; 58FE  fdcb0f86
 	ret nc                          ; 5902  d0           ok: NC
@@ -5600,13 +5706,13 @@ L58FA:
 	ld h, (iy + 0x15)               ; 590A  fd6615
 	ld sp, hl                       ; 590D  f9
 	ret                             ; 590E  c9
-L590F:
+.write_only:
 	pop af                          ; 590F  f1
 	call FDDWRITE                   ; 5910  cd1848       IOCS 85H DWRITE, no verify
-	jr L58FA                        ; 5913  18e5
-L5915:
+	jr .exit                        ; 5913  18e5
+.write_error:
 	pop de                          ; 5915  d1
-	jr L58FA                        ; 5916  18e2
+	jr .exit                        ; 5916  18e2
 
 
 
@@ -5623,14 +5729,14 @@ L5915:
 LOG2TS5:
 	push bc                         ; 5918  c5
 	ld b, 0x05                      ; 5919  0605
-L591B:
+.shift_track:
 	rl e                            ; 591B  cb13         DE << 5: D = DE >> 3
 	rl d                            ; 591D  cb12
-	djnz L591B                      ; 591F  10fa
+	djnz .shift_track               ; 591F  10fa
 	ld b, 0x05                      ; 5921  0605
-L5923:
+.shift_sector:
 	srl e                           ; 5923  cb3b         E = old E AND 7
-	djnz L5923                      ; 5925  10fc
+	djnz .shift_sector              ; 5925  10fc
 	pop bc                          ; 5927  c1
 	ret                             ; 5928  c9
 
@@ -5648,42 +5754,42 @@ L5923:
 ;------------------------------------------------------------------------------
 FDERRMAP:
 	cp 0x00                         ; 5929  fe00
-	jr nz, L5931                    ; 592B  2004         0?
+	jr nz, .check_no_answer         ; 592B  2004         0?
 	ld a, 0xA2                      ; 592D  3ea2         yes: error 162
-	jr L5963                        ; 592F  1832
-L5931:
+	jr .set_erl                     ; 592F  1832
+.check_no_answer:
 	cp 0xFF                         ; 5931  feff
-	jr nz, L5939                    ; 5933  2004         FFH (no answer)?
+	jr nz, .check_protected         ; 5933  2004         FFH (no answer)?
 	ld a, 0x9B                      ; 5935  3e9b         yes: error 155
-	jr L5963                        ; 5937  182a
-L5939:
+	jr .set_erl                     ; 5937  182a
+.check_protected:
 	bit 5, a                        ; 5939  cb6f         b5?
-	jr z, L5941                     ; 593B  2804
+	jr z, .check_no_disk            ; 593B  2804
 	ld a, 0x9F                      ; 593D  3e9f         error 159
-	jr L5963                        ; 593F  1822
-L5941:
+	jr .set_erl                     ; 593F  1822
+.check_no_disk:
 	bit 7, a                        ; 5941  cb7f         b7 (no disk)?
-	jr z, L5949                     ; 5943  2804
+	jr z, .check_battery            ; 5943  2804
 	ld a, 0xA0                      ; 5945  3ea0         error 160
-	jr L5963                        ; 5947  181a
-L5949:
+	jr .set_erl                     ; 5947  181a
+.check_battery:
 	bit 6, a                        ; 5949  cb77         b6 (battery low)?
-	jr z, L5951                     ; 594B  2804
+	jr z, .check_timeout            ; 594B  2804
 	ld a, 0xA8                      ; 594D  3ea8         error 168
-	jr L5963                        ; 594F  1812
-L5951:
+	jr .set_erl                     ; 594F  1812
+.check_timeout:
 	bit 0, a                        ; 5951  cb47         b0 (timeout)?
-	jr z, L5959                     ; 5953  2804
+	jr z, .check_b3                 ; 5953  2804
 	ld a, 0xA8                      ; 5955  3ea8         error 168
-	jr L5963                        ; 5957  180a
-L5959:
+	jr .set_erl                     ; 5957  180a
+.check_b3:
 	bit 3, a                        ; 5959  cb5f         b3?
-	jr z, L5961                     ; 595B  2804
+	jr z, .other_error              ; 595B  2804
 	ld a, 0xA1                      ; 595D  3ea1         error 161
-	jr L5963                        ; 595F  1802
-L5961:
+	jr .set_erl                     ; 595F  1802
+.other_error:
 	ld a, 0xA8                      ; 5961  3ea8         anything else: error 168
-L5963:
+.set_erl:
 	ld (ERL), a                     ; 5963  329bf8       ERL := code
 	ret                             ; 5966  c9
 
@@ -5727,134 +5833,134 @@ FDSELECT2:
 	inc h                           ; 5985  24
 	ld a, (DEVNAME)                 ; 5986  3a16fc
 	cp (hl)                         ; 5989  be           cache holds this drive: fine
-	jr z, L5998                     ; 598A  280c
+	jr z, .select_drive             ; 598A  280c
 	xor a                           ; 598C  af
 	cp (hl)                         ; 598D  be           cache empty?
-	jr z, L5998                     ; 598E  2808
+	jr z, .select_drive             ; 598E  2808
 	ld de, 0x000C                   ; 5990  110c00
 	add hl, de                      ; 5993  19
 	cp (hl)                         ; 5994  be           cache +0CH: changed?
-	jp nz, L5A2A                    ; 5995  c22a5a       changed sector of the other drive: L5A2A
+	jp nz, .flush_other             ; 5995  c22a5a       changed, for the other drive: .flush_other
 
-; One drive: is this drive's diskette in it? Two drives: L59C5.
-L5998:
+; One drive: is this drive's diskette in it? Two drives: .two_drives.
+.select_drive:
 	ld a, (iy + 0x0C)               ; 5998  fd7e0c       IY+0CH = number of drives
 	dec a                           ; 599B  3d
 	ld a, (DEVNAME)                 ; 599C  3a16fc
-	jr nz, L59C5                    ; 599F  2024         two drives
+	jr nz, .two_drives              ; 599F  2024         two drives
 	cp (iy + 0x0D)                  ; 59A1  fdbe0d       this drive's diskette inserted?
-	jp nz, L5AAA                    ; 59A4  c2aa5a       no: ask for it
+	jp nz, .ask_diskette            ; 59A4  c2aa5a       no: ask for it
 	bit 7, (iy + 0x0F)              ; 59A7  fdcb0f7e     checked before? (IY+0FH b7, then set)
 	set 7, (iy + 0x0F)              ; 59AB  fdcb0ffe
-	jr z, L59DF                     ; 59AF  282e         no: check the diskette
+	jr z, .check_diskette           ; 59AF  282e         no: check the diskette
 
 ; Checked before: check again only when the drive reports a change.
-L59B1:
+.check_status:
 	call FDGETDRVST                 ; 59B1  cdc249       drive status (IOCS 87H)
-	jp c, L5A93                     ; 59B4  da935a       no answer: error 155
+	jp c, .no_answer                ; 59B4  da935a       no answer: error 155
 	bit 2, a                        ; 59B7  cb57         b2 (disk changed?)
-	jr nz, L59DF                    ; 59B9  2024         yes: check the diskette
+	jr nz, .check_diskette          ; 59B9  2024         yes: check the diskette
 	ld a, (ix + 0x02)               ; 59BB  dd7e02       FAT loaded (work +2/+3)?
 	or (ix + 0x03)                  ; 59BE  ddb603
-	jr z, L5A0A                     ; 59C1  2847         no: read it
-	jr L59EE                        ; 59C3  1829         yes: done
+	jr z, .read_fat                 ; 59C1  2847         no: read it
+	jr .set_fat                     ; 59C3  1829         yes: done
 
 ; Two drives: IY+0DH b0 / b1 = drive X: / Y: checked before (test and set).
-L59C5:
+.two_drives:
 	cp 0x01                         ; 59C5  fe01         X:?
-	jr nz, L59D5                    ; 59C7  200c
+	jr nz, .drive_y                 ; 59C7  200c
 	bit 0, (iy + 0x0D)              ; 59C9  fdcb0d46     X: checked before?
 	set 0, (iy + 0x0D)              ; 59CD  fdcb0dc6
-	jr nz, L59B1                    ; 59D1  20de         yes: status check
-	jr L59DF                        ; 59D3  180a         no: check the diskette
-L59D5:
+	jr nz, .check_status            ; 59D1  20de         yes: status check
+	jr .check_diskette              ; 59D3  180a         no: check the diskette
+.drive_y:
 	bit 1, (iy + 0x0D)              ; 59D5  fdcb0d4e     Y: checked before?
 	set 1, (iy + 0x0D)              ; 59D9  fdcb0dce
-	jr nz, L59B1                    ; 59DD  20d2         yes: status check
+	jr nz, .check_status            ; 59DD  20d2         yes: status check
 
 ; Check the diskette: with files open the FAT in memory must match the disk;
 ; without, the FAT is simply read again.
-L59DF:
+.check_diskette:
 	ld a, (ix + 0x04)               ; 59DF  dd7e04       files open on this drive (work +4)?
 	or a                            ; 59E2  b7
-	jr z, L5A03                     ; 59E3  281e         none: read the FAT again
+	jr z, .drop_cache               ; 59E3  281e         none: read the FAT again
 	ld a, (DEVNAME)                 ; 59E5  3a16fc
 	call FDFORMATFS                 ; 59E8  cd195b       same diskette (FAT checksum)?
-	jp c, L5A98                     ; 59EB  da985a       no: forget the FAT, CY
+	jp c, .forget_fat               ; 59EB  da985a       no: forget the FAT, CY
 
 ; FAT in memory valid: work +2/+3 := its buffer, IY-101H (X:) / IY-202H (Y:).
-L59EE:
+.set_fat:
 	push iy                         ; 59EE  fde5
 	pop hl                          ; 59F0  e1
 	dec hl                          ; 59F1  2b
 	ld a, (DEVNAME)                 ; 59F2  3a16fc
 	cp 0x01                         ; 59F5  fe01         X:?
-	jr z, L59FB                     ; 59F7  2802
+	jr z, .store_fat                ; 59F7  2802
 	dec hl                          ; 59F9  2b
 	dec h                           ; 59FA  25
-L59FB:
+.store_fat:
 	dec h                           ; 59FB  25           HL = IY-101H / IY-202H
 	ld (ix + 0x02), l               ; 59FC  dd7502       work +2/+3 -> FAT buffer
 	ld (ix + 0x03), h               ; 59FF  dd7403
 	ret                             ; 5A02  c9
 
 ; Read the FAT: drop the cache first.
-L5A03:
+.drop_cache:
 	ld hl, (0xF038)                 ; 5A03  2a38f0
 	inc h                           ; 5A06  24
 	inc h                           ; 5A07  24
 	ld (hl), 0x00                   ; 5A08  3600         cache empty
-L5A0A:
+.read_fat:
 	call FDINITFS                   ; 5A0A  cdcb5a       read the FAT, check the media ID
-	jr c, L5A21                     ; 5A0D  3812         error: no FAT
+	jr c, .no_fat                   ; 5A0D  3812         error: no FAT
 	dec hl                          ; 5A0F  2b           HL -> FAT buffer (changed flag)
 	ld (ix + 0x02), l               ; 5A10  dd7502       work +2/+3 -> FAT buffer
 	ld (ix + 0x03), h               ; 5A13  dd7403
 	xor a                           ; 5A16  af
 	ld b, a                         ; 5A17  47
-L5A18:
+.sum_fat:
 	inc hl                          ; 5A18  23
 	add a, (hl)                     ; 5A19  86           sum the FAT entries
-	djnz L5A18                      ; 5A1A  10fc
+	djnz .sum_fat                   ; 5A1A  10fc
 	ld (ix + 0x05), a               ; 5A1C  dd7705       work +5 := FAT checksum
 	or a                            ; 5A1F  b7
 	ret                             ; 5A20  c9
-L5A21:
+.no_fat:
 	ld (ix + 0x02), 0x00            ; 5A21  dd360200     no FAT: work +2/+3 := 0, CY kept
 	ld (ix + 0x03), 0x00            ; 5A25  dd360300
 	ret                             ; 5A29  c9
 
 ; The cache holds a changed sector of the other drive: write it back to that drive's
 ; diskette first (asking for it with one drive), then select DEVNAME as above.
-L5A2A:
+.flush_other:
 	ld de, 0xFFF4                   ; 5A2A  11f4ff
 	add hl, de                      ; 5A2D  19           HL -> cache block
 	ld a, (hl)                      ; 5A2E  7e           A = its drive
 	ld b, (iy + 0x0C)               ; 5A2F  fd460c
 	dec b                           ; 5A32  05
-	jr nz, L5A73                    ; 5A33  203e         two drives
+	jr nz, .other_two_drives        ; 5A33  203e         two drives
 	cp (iy + 0x0D)                  ; 5A35  fdbe0d       its diskette inserted?
-	jr nz, L5AB8                    ; 5A38  207e         no: ask for it
+	jr nz, .ask_other               ; 5A38  207e         no: ask for it
 	bit 7, (iy + 0x0F)              ; 5A3A  fdcb0f7e     checked before? (IY+0FH b7, then set)
 	set 7, (iy + 0x0F)              ; 5A3E  fdcb0ffe
-	jr z, L5A4D                     ; 5A42  2809         no: check the diskette
-L5A44:
+	jr z, .other_diskette           ; 5A42  2809         no: check the diskette
+.other_status:
 	call FDGETDRVST                 ; 5A44  cdc249       drive status (IOCS 87H)
-	jr c, L5A8F                     ; 5A47  3846         no answer: error 155
+	jr c, .other_no_answer          ; 5A47  3846         no answer: error 155
 	bit 2, a                        ; 5A49  cb57
-	jr z, L5A58                     ; 5A4B  280b         unchanged: write the sector back
+	jr z, .write_back               ; 5A4B  280b         unchanged: write the sector back
 
 ; Check that it is still the same diskette (FAT checksum of that drive).
-L5A4D:
+.other_diskette:
 	ld a, (hl)                      ; 5A4D  7e
 	push af                         ; 5A4E  f5
 	call FDDRVWORK                  ; 5A4F  cdfb4f       IX -> its work block
 	pop af                          ; 5A52  f1
 	call FDFORMATFS                 ; 5A53  cd195b       same diskette?
-	jr c, L5A98                     ; 5A56  3840         no: forget the FAT, CY
+	jr c, .forget_fat               ; 5A56  3840         no: forget the FAT, CY
 
 ; Write the cached sector back, then go on with DEVNAME.
-L5A58:
+.write_back:
 	ld hl, (0xF038)                 ; 5A58  2a38f0
 	inc h                           ; 5A5B  24
 	inc h                           ; 5A5C  24
@@ -5865,31 +5971,31 @@ L5A58:
 	ld ix, (0xFC40)                 ; 5A66  dd2a40fc     IX -> work block of DEVNAME
 	dec a                           ; 5A6A  3d
 	ld a, (DEVNAME)                 ; 5A6B  3a16fc
-	jp nz, L59C5                    ; 5A6E  c2c559       two drives: select DEVNAME
-	jr L5AAA                        ; 5A71  1837         one drive: ask for DEVNAME's diskette
+	jp nz, .two_drives              ; 5A6E  c2c559       two drives: select DEVNAME
+	jr .ask_diskette                ; 5A71  1837         one drive: ask for DEVNAME's diskette
 
 ; Two drives: the same checked-before bits for the cache's drive.
-L5A73:
+.other_two_drives:
 	cp 0x01                         ; 5A73  fe01         X:?
-	jr nz, L5A83                    ; 5A75  200c
+	jr nz, .other_drive_y           ; 5A75  200c
 	bit 0, (iy + 0x0D)              ; 5A77  fdcb0d46     X: checked before?
 	set 0, (iy + 0x0D)              ; 5A7B  fdcb0dc6
-	jr nz, L5A44                    ; 5A7F  20c3         yes: status check
-	jr L5A4D                        ; 5A81  18ca         no: check the diskette
-L5A83:
+	jr nz, .other_status            ; 5A7F  20c3         yes: status check
+	jr .other_diskette              ; 5A81  18ca         no: check the diskette
+.other_drive_y:
 	bit 1, (iy + 0x0D)              ; 5A83  fdcb0d4e     Y: checked before?
 	set 1, (iy + 0x0D)              ; 5A87  fdcb0dce
-	jr nz, L5A44                    ; 5A8B  20b7         yes: status check
-	jr L5A4D                        ; 5A8D  18be
+	jr nz, .other_status            ; 5A8B  20b7         yes: status check
+	jr .other_diskette              ; 5A8D  18be
 
 ; Error exits: 155 no answer from the drive; then forget the cache and the FAT, CY.
-L5A8F:
+.other_no_answer:
 	ld a, (hl)                      ; 5A8F  7e
 	call FDDRVWORK                  ; 5A90  cdfb4f       IX -> its work block
-L5A93:
+.no_answer:
 	ld a, 0x9B                      ; 5A93  3e9b         error 155
 	ld (ERL), a                     ; 5A95  329bf8
-L5A98:
+.forget_fat:
 	ld hl, (0xF038)                 ; 5A98  2a38f0       HL -> cache block
 	inc h                           ; 5A9B  24
 	inc h                           ; 5A9C  24
@@ -5902,22 +6008,22 @@ L5A98:
 	ret                             ; 5AA9  c9
 
 ; One drive: ask for DEVNAME's diskette; BREAK abandons the FILE function.
-L5AAA:
+.ask_diskette:
 	call FDASKDISK                  ; 5AAA  cd975b       "Set diskette for" DEVNAME
-	jr z, L5AC3                     ; 5AAD  2814         BREAK: unwind
+	jr z, .break                    ; 5AAD  2814         BREAK: unwind
 	ld a, (DEVNAME)                 ; 5AAF  3a16fc
 	ld (iy + 0x0D), a               ; 5AB2  fd770d       diskette inserted := DEVNAME
-	jp L59DF                        ; 5AB5  c3df59       check it
-L5AB8:
+	jp .check_diskette              ; 5AB5  c3df59       check it
+.ask_other:
 	call FDASKDISK                  ; 5AB8  cd975b       "Set diskette for" the cache's drive
-	jr z, L5AC3                     ; 5ABB  2806         BREAK: unwind
+	jr z, .break                    ; 5ABB  2806         BREAK: unwind
 	ld a, (hl)                      ; 5ABD  7e
 	ld (iy + 0x0D), a               ; 5ABE  fd770d       diskette inserted := that drive
-	jr L5A4D                        ; 5AC1  188a
+	jr .other_diskette              ; 5AC1  188a
 
 ; BREAK at a prompt: unwind to the saved SP (IY+14H) with A = 0EH, Z, NC. ERL is
 ; not set here (FDCHKMEDIA's BREAK exit returns A = 0 instead).
-L5AC3:
+.break:
 	ld l, (iy + 0x14)               ; 5AC3  fd6e14       SP := saved by the FILE / IOCS entry
 	ld h, (iy + 0x15)               ; 5AC6  fd6615
 	ld sp, hl                       ; 5AC9  f9
@@ -5939,9 +6045,9 @@ L5AC3:
 FDINITFS:
 	ld a, (DEVNAME)                 ; 5ACB  3a16fc
 	dec a                           ; 5ACE  3d           X:?
-	jr nz, L5B0A                    ; 5ACF  2039         no: Y: buffer
+	jr nz, .drive_y                 ; 5ACF  2039         no: Y: buffer
 	ld hl, 0xFEFF                   ; 5AD1  21fffe       X: buffer at IY-101H
-L5AD4:
+.set_buffer:
 	push iy                         ; 5AD4  fde5
 	pop bc                          ; 5AD6  c1
 	add hl, bc                      ; 5AD7  09
@@ -5950,20 +6056,20 @@ L5AD4:
 	ld a, 0x02                      ; 5ADB  3e02
 	ld (0xFC57), a                  ; 5ADD  3257fc
 	ld e, 0x01                      ; 5AE0  1e01
-L5AE2:
+.read_fat:
 	ld a, (DEVNAME)                 ; 5AE2  3a16fc
 	ld d, 0x00                      ; 5AE5  1600
 	push hl                         ; 5AE7  e5
 	call FDHFREAD                   ; 5AE8  cde549       IOCS 88H HFREAD into the buffer
-	jr nc, L5AF9                    ; 5AEB  300c         read: check it
+	jr nc, .check_media_id          ; 5AEB  300c         read: check it
 	ld hl, 0xFC57                   ; 5AED  2157fc
 	dec (hl)                        ; 5AF0  35           tries left?
 	pop hl                          ; 5AF1  e1
-	jr nz, L5AE2                    ; 5AF2  20ee
+	jr nz, .read_fat                ; 5AF2  20ee
 	call FDERRMAP                   ; 5AF4  cd2959       none: status -> ERL
 	scf                             ; 5AF7  37
 	ret                             ; 5AF8  c9
-L5AF9:
+.check_media_id:
 	pop hl                          ; 5AF9  e1
 	ld e, (ix + 0x00)               ; 5AFA  dd5e00       DE -> media block
 	ld d, (ix + 0x01)               ; 5AFD  dd5601
@@ -5974,9 +6080,9 @@ L5AF9:
 	ld (ERL), a                     ; 5B05  329bf8
 	scf                             ; 5B08  37
 	ret                             ; 5B09  c9
-L5B0A:
+.drive_y:
 	ld hl, 0xFDFE                   ; 5B0A  21fefd       Y: buffer at IY-202H
-	jr L5AD4                        ; 5B0D  18c5
+	jr .set_buffer                  ; 5B0D  18c5
 
 
 
@@ -6019,38 +6125,38 @@ FDFORMATFS:
 	pop af                          ; 5B2B  f1
 
 ; Try each FAT copy until one reads.
-L5B2C:
+.try_copy:
 	push af                         ; 5B2C  f5
 	push bc                         ; 5B2D  c5
 	push de                         ; 5B2E  d5
 	call FDFMTALL                   ; 5B2F  cd625b       read sector E, A = byte sum
 	pop de                          ; 5B32  d1
 	pop bc                          ; 5B33  c1
-	jr nc, L5B54                    ; 5B34  301e         read: compare
+	jr nc, .compare                 ; 5B34  301e         read: compare
 	ld a, e                         ; 5B36  7b           next copy: E + distance
 	add a, b                        ; 5B37  80
 	ld e, a                         ; 5B38  5f
-	jr nc, L5B3C                    ; 5B39  3001
+	jr nc, .next_copy               ; 5B39  3001
 	inc d                           ; 5B3B  14
-L5B3C:
+.next_copy:
 	pop af                          ; 5B3C  f1
 	ld hl, 0xFC57                   ; 5B3D  2157fc
 	dec (hl)                        ; 5B40  35           copies left?
-	jr nz, L5B2C                    ; 5B41  20e9
+	jr nz, .try_copy                ; 5B41  20e9
 	push af                         ; 5B43  f5           none read: the first copy once more
 	call FDGEOM                     ; 5B44  cd8251
 	pop af                          ; 5B47  f1
 	call FDFMTALL                   ; 5B48  cd625b
-	jr nc, L5B55                    ; 5B4B  3008         read: compare
+	jr nc, .compare_sum             ; 5B4B  3008         read: compare
 	call FDERRMAP                   ; 5B4D  cd2959       status -> ERL
 	pop ix                          ; 5B50  dde1         IX -> work block
 	scf                             ; 5B52  37
 	ret                             ; 5B53  c9
 
 ; Compare the sum with the FAT checksum in the work block.
-L5B54:
+.compare:
 	pop bc                          ; 5B54  c1
-L5B55:
+.compare_sum:
 	pop ix                          ; 5B55  dde1         IX -> work block
 	cp (ix + 0x05)                  ; 5B57  ddbe05       same as work +5?
 	ret z                           ; 5B5A  c8           yes: same diskette (NC)
@@ -6062,7 +6168,8 @@ L5B55:
 
 
 ;------------------------------------------------------------------------------
-; 5B62H - Read sector E of track 0 of drive A (a FAT copy): A = sum of its first 256 bytes
+; 5B62H - Read sector E of track 0 of drive A, A = sum of its first 256 bytes
+; The sector is a FAT copy.
 ; The old title 'format all tracks' was wrong ***. Motor on, then up to IY+11H tries
 ; of FDSTATUS (command 01H restore: head to track 0) and FDREADID (command 40H on
 ; sector E, sums the first 256 bytes into D). A status with b0 (timeout), b6
@@ -6079,29 +6186,29 @@ FDFMTALL:
 	pop af                          ; 5B66  f1
 	call FDSELDRV                   ; 5B67  cd5e43       controller base for drive A
 	call FDMOTORON                  ; 5B6A  cd0e44       motor on, wait until ready
-	jr c, L5B91                     ; 5B6D  3822         failed: CY
+	jr c, .motor_off                ; 5B6D  3822         failed: CY
 	ld c, (iy + 0x11)               ; 5B6F  fd4e11       C = tries
-L5B72:
+.try_read:
 	push bc                         ; 5B72  c5
 	call FDSTATUS                   ; 5B73  cd9044       command 01H restore, status
-	jr c, L5B81                     ; 5B76  3809         error: retry
+	jr c, .restore_failed           ; 5B76  3809         error: retry
 	call FDREADID                   ; 5B78  cdd54a       read sector E, D = sum of first 256 bytes
 	pop bc                          ; 5B7B  c1
-	jr c, L5B82                     ; 5B7C  3804         error: retry
+	jr c, .retry                    ; 5B7C  3804         error: retry
 	ld a, d                         ; 5B7E  7a           A = byte sum, NC
-	jr L5B91                        ; 5B7F  1810
-L5B81:
+	jr .motor_off                   ; 5B7F  1810
+.restore_failed:
 	pop bc                          ; 5B81  c1
-L5B82:
+.retry:
 	dec c                           ; 5B82  0d           tries left?
-	jr z, L5B91                     ; 5B83  280c
+	jr z, .motor_off                ; 5B83  280c
 	bit 0, a                        ; 5B85  cb47         timeout (b0)?
-	jr nz, L5B91                    ; 5B87  2008
+	jr nz, .motor_off               ; 5B87  2008
 	bit 6, a                        ; 5B89  cb77         battery low (b6)?
-	jr nz, L5B91                    ; 5B8B  2004
+	jr nz, .motor_off               ; 5B8B  2004
 	bit 7, a                        ; 5B8D  cb7f         no disk (b7)? else retry
-	jr z, L5B72                     ; 5B8F  28e1
-L5B91:
+	jr z, .try_read                 ; 5B8F  28e1
+.motor_off:
 	push af                         ; 5B91  f5
 	call FDMOTORCMD                 ; 5B92  cd3e44       motor off (base+2 := 01H)
 	pop af                          ; 5B95  f1
@@ -6110,7 +6217,8 @@ L5B91:
 
 
 ;------------------------------------------------------------------------------
-; 5B97H - Ask for the diskette of drive A: "Set diskette for  X: " on line 0, wait for a key
+; 5B97H - Ask for the diskette of drive A on line 0 and wait for a key
+; Shows "Set diskette for  X: ".
 ; Line 0 is saved to FB10H and restored afterwards, with the cursor and, when LCDWK1
 ; b0 was set, DBLMATR. Used by FDCHKMEDIA, FDSELECT2 and INIT.
 ;
@@ -6137,19 +6245,19 @@ FDASKDISK:
 	call ERS1LN                     ; 5BB1  cd4501       clear line 0
 	ld de, 0x5BEE                   ; 5BB4  11ee5b       DE -> MSGSETDSK - 1
 	ld b, 0x12                      ; 5BB7  0612         "Set diskette for  " (18 characters)
-L5BB9:
+.print_prompt:
 	inc de                          ; 5BB9  13
 	ld a, (de)                      ; 5BBA  1a
 	call PRTANK                     ; 5BBB  cd0001
-	djnz L5BB9                      ; 5BBE  10f9
+	djnz .print_prompt              ; 5BBE  10f9
 	pop af                          ; 5BC0  f1           A = drive letter
 	call PRTANK                     ; 5BC1  cd0001
 	ld b, 0x02                      ; 5BC4  0602         ": "
-L5BC6:
+.print_colon:
 	inc de                          ; 5BC6  13
 	ld a, (de)                      ; 5BC7  1a
 	call PRTANK                     ; 5BC8  cd0001
-	djnz L5BC6                      ; 5BCB  10f9
+	djnz .print_colon               ; 5BCB  10f9
 	xor a                           ; 5BCD  af
 	call KBUFSET                    ; 5BCE  cd6c01
 	call KEYGET                     ; 5BD1  cd6601       wait for a key
@@ -6159,9 +6267,9 @@ L5BC6:
 	call LOADLCD                    ; 5BD9  cd6001
 	pop af                          ; 5BDC  f1
 	bit 0, a                        ; 5BDD  cb47         LCDWK1 b0 was set?
-	jr z, L5BE4                     ; 5BDF  2803
+	jr z, .restore_cursor           ; 5BDF  2803
 	call DBLMATR                    ; 5BE1  cd0c01       yes: DBLMATR again
-L5BE4:
+.restore_cursor:
 	ex de, hl                       ; 5BE4  eb
 	call CRSRSET                    ; 5BE5  cd1501       cursor back
 	ld a, b                         ; 5BE8  78
@@ -6200,43 +6308,43 @@ MSGSETDSK:
 K_INIT5:
 	ld a, (hl)                      ; 5C04  7e
 	cp 0x22                         ; 5C05  fe22         opening quote?
-	jr nz, L5C67                    ; 5C07  205e         no: error 102
+	jr nz, .no_drive_name           ; 5C07  205e         no: error 102
 	inc hl                          ; 5C09  23
 	ld a, (hl)                      ; 5C0A  7e
 	ld b, 0x01                      ; 5C0B  0601
 	cp 0x58                         ; 5C0D  fe58         "X"?
-	jr z, L5C16                     ; 5C0F  2805
+	jr z, .check_colon              ; 5C0F  2805
 	cp 0x59                         ; 5C11  fe59         "Y"?
-	jr nz, L5C67                    ; 5C13  2052         neither: error 102
+	jr nz, .no_drive_name           ; 5C13  2052         neither: error 102
 	inc b                           ; 5C15  04
-L5C16:
+.check_colon:
 	inc hl                          ; 5C16  23
 	ld a, (hl)                      ; 5C17  7e
 	cp 0x3A                         ; 5C18  fe3a         ":"?
-	jr nz, L5C67                    ; 5C1A  204b         no: error 102
+	jr nz, .no_drive_name           ; 5C1A  204b         no: error 102
 	inc hl                          ; 5C1C  23
 	ld a, (hl)                      ; 5C1D  7e
 	cp 0x22                         ; 5C1E  fe22         closing quote (optional)?
-	jr nz, L5C23                    ; 5C20  2001
+	jr nz, .check_end               ; 5C20  2001
 	inc hl                          ; 5C22  23
-L5C23:
+.check_end:
 	call EOCHK3                     ; 5C23  cd6502       end of the statement?
 	ret c                           ; 5C26  d8           no: error
 	push hl                         ; 5C27  e5
 	ld de, (0xF038)                 ; 5C28  ed5b38f0     module 5 work area
 	ld hl, (0xF036)                 ; 5C2C  2a36f0       up to the next area
 	sbc hl, de                      ; 5C2F  ed52
-	jr z, L5C6B                     ; 5C31  2838         no work area
+	jr z, .no_work_area             ; 5C31  2838         no work area
 	ld hl, 0x041D                   ; 5C33  211d04       work +41DH = IY+0CH: drives
 	add hl, de                      ; 5C36  19
 	xor a                           ; 5C37  af
 	cp (hl)                         ; 5C38  be
-	jr z, L5C6B                     ; 5C39  2830         none
+	jr z, .no_work_area             ; 5C39  2830         none
 	ld a, b                         ; 5C3B  78
 	push af                         ; 5C3C  f5
 	call FDASKDISK                  ; 5C3D  cd975b       "Set diskette for X:"
 	cp 0x0D                         ; 5C40  fe0d         ENTER?
-	jr nz, L5C78                    ; 5C42  2034         no: cancel
+	jr nz, .cancel                  ; 5C42  2034         no: cancel
 	ld de, (0xF038)                 ; 5C44  ed5b38f0
 	ld hl, 0x041E                   ; 5C48  211e04       work +41EH = IY+0DH
 	add hl, de                      ; 5C4B  19
@@ -6245,12 +6353,12 @@ L5C23:
 	ld c, 0x83                      ; 5C4E  0e83         IOCS 83H FORMAT, A = drive
 	call FDIOCS                     ; 5C50  cd1b43
 	pop hl                          ; 5C53  e1
-	jr c, L5C5A                     ; 5C54  3804         error
+	jr c, .format_error             ; 5C54  3804         error
 	ld (PROCPTR), hl                ; 5C56  2200fe       continue after the statement
 	ret                             ; 5C59  c9
 
 ; Format failed: map the status into ERL; 161 is reported as 162.
-L5C5A:
+.format_error:
 	call FDERRMAP                   ; 5C5A  cd2959       A = error code, ERL set
 	cp 0xA1                         ; 5C5D  fea1         161?
 	scf                             ; 5C5F  37
@@ -6260,13 +6368,13 @@ L5C5A:
 	ret                             ; 5C66  c9
 
 ; Error 102: no "X:" / "Y:" argument.
-L5C67:
+.no_drive_name:
 	ld a, 0x66                      ; 5C67  3e66         error 102
 	scf                             ; 5C69  37
 	ret                             ; 5C6A  c9
 
 ; No work area or no drive: 166 when drive X: answers, else 155.
-L5C6B:
+.no_work_area:
 	pop hl                          ; 5C6B  e1
 	call FDCNCTDRV                  ; 5C6C  cd8c43       B b0 = drive X: answers
 	bit 0, b                        ; 5C6F  cb40
@@ -6277,7 +6385,7 @@ L5C6B:
 	ret                             ; 5C77  c9
 
 ; Not ENTER at the prompt: cancel without an error.
-L5C78:
+.cancel:
 	pop af                          ; 5C78  f1
 	pop hl                          ; 5C79  e1
 	xor a                           ; 5C7A  af           A = 0, NC
@@ -6328,65 +6436,65 @@ MSGMEMERR:
 DSKCOPY:
 	ld a, (S0DESC)                  ; 5CE0  3a29f0       entry from 5FF0H; S0DESC = 80H?
 	cp 0x80                         ; 5CE3  fe80
-	jp nz, L5D6A                    ; 5CE5  c26a5d       no: "Error <Memory>"
+	jp nz, .memory_error            ; 5CE5  c26a5d       no: "Error <Memory>"
 	ld a, (S0MTB)                   ; 5CE8  3a2af0       S0MTB = 2?
 	cp 0x02                         ; 5CEB  fe02
-	jr nz, L5D6A                    ; 5CED  207b
+	jr nz, .memory_error            ; 5CED  207b
 	ld bc, (0xF038)                 ; 5CEF  ed4b38f0     module 5 work area
 	ld hl, (0xF036)                 ; 5CF3  2a36f0
 	sbc hl, bc                      ; 5CF6  ed42
-	jr z, L5D6A                     ; 5CF8  2870         none: "Error <Memory>"
+	jr z, .memory_error             ; 5CF8  2870         none: "Error <Memory>"
 	ld iy, 0x0411                   ; 5CFA  fd211104     IY -> work area +411H
 	add iy, bc                      ; 5CFE  fd09
 	ld a, (iy + 0x0D)               ; 5D00  fd7e0d       keep the diskette-inserted mark
 	push af                         ; 5D03  f5
 
 ; Read the source diskette into RAM.
-L5D04:
+.read_source:
 	ld hl, 0x5C7C                   ; 5D04  217c5c       "Set source disk", wait for a key
 	call COPYLINE                   ; 5D07  cd9f5d
 	ld hl, 0x5CB2                   ; 5D0A  21b25c
 	cp 0x0D                         ; 5D0D  fe0d         ENTER?
-	jr nz, L5D61                    ; 5D0F  2050         no: "Aborted"
+	jr nz, .finish                  ; 5D0F  2050         no: "Aborted"
 	ld a, 0x01                      ; 5D11  3e01
 	ld (iy + 0x0D), a               ; 5D13  fd770d       diskette inserted := X:
 	ld c, 0x84                      ; 5D16  0e84         IOCS 84H DREAD, drive A = 1
 	call FDMAPBANK                  ; 5D18  cd725d
 	ld hl, 0x5CBA                   ; 5D1B  21ba5c
-	jr c, L5D61                     ; 5D1E  3841         error: "Read error"
+	jr c, .finish                   ; 5D1E  3841         error: "Read error"
 
 ; Write and verify the copy on Y:.
-L5D20:
+.write_target:
 	ld hl, 0x5C8C                   ; 5D20  218c5c       "Set target disk"
 	call COPYLINE                   ; 5D23  cd9f5d
 	ld hl, 0x5CB2                   ; 5D26  21b25c
 	cp 0x0D                         ; 5D29  fe0d
-	jr nz, L5D61                    ; 5D2B  2034         not ENTER: "Aborted"
+	jr nz, .finish                  ; 5D2B  2034         not ENTER: "Aborted"
 	ld a, 0x02                      ; 5D2D  3e02
 	ld (iy + 0x0D), a               ; 5D2F  fd770d       diskette inserted := Y:
 	ld c, 0x85                      ; 5D32  0e85         IOCS 85H DWRITE, drive 2
 	call FDMAPBANK                  ; 5D34  cd725d
 	ld hl, 0x5CC5                   ; 5D37  21c55c
-	jr c, L5D61                     ; 5D3A  3825         error: "Write error"
+	jr c, .finish                   ; 5D3A  3825         error: "Write error"
 	ld a, 0x02                      ; 5D3C  3e02
 	ld c, 0x86                      ; 5D3E  0e86         IOCS 86H DVERIFY, drive 2
 	call FDMAPBANK                  ; 5D40  cd725d
 	ld hl, 0x5CC5                   ; 5D43  21c55c
-	jr c, L5D61                     ; 5D46  3819         error: "Write error"
+	jr c, .finish                   ; 5D46  3819         error: "Write error"
 	ld hl, 0x5C9C                   ; 5D48  219c5c       "Copy to another ?"
 	call COPYLINE                   ; 5D4B  cd9f5d
 	cp 0x59                         ; 5D4E  fe59         Y / y / ENTER: one more copy
-	jr z, L5D20                     ; 5D50  28ce
+	jr z, .write_target             ; 5D50  28ce
 	cp 0x79                         ; 5D52  fe79
-	jr z, L5D20                     ; 5D54  28ca
+	jr z, .write_target             ; 5D54  28ca
 	cp 0x0D                         ; 5D56  fe0d
-	jr z, L5D20                     ; 5D58  28c6
+	jr z, .write_target             ; 5D58  28c6
 	cp 0x31                         ; 5D5A  fe31         "1": new source disk
-	jr z, L5D04                     ; 5D5C  28a6
+	jr z, .read_source              ; 5D5C  28a6
 	ld hl, 0x5CAE                   ; 5D5E  21ae5c       other: "End"
 
 ; Print the message at HL, restore IY+0DH, return NC.
-L5D61:
+.finish:
 	call COPYLINE                   ; 5D61  cd9f5d       print, wait for a key
 	pop bc                          ; 5D64  c1
 	ld (iy + 0x0D), b               ; 5D65  fd700d       diskette mark restored
@@ -6394,7 +6502,7 @@ L5D61:
 	ret                             ; 5D69  c9
 
 ; Unsuitable memory or no work area.
-L5D6A:
+.memory_error:
 	ld hl, 0x5CD1                   ; 5D6A  21d15c       "Error <Memory>"
 	call COPYLINE                   ; 5D6D  cd9f5d
 	or a                            ; 5D70  b7
@@ -6415,7 +6523,7 @@ L5D6A:
 FDMAPBANK:
 	ld l, a                         ; 5D72  6f           L = drive
 	ld h, 0x00                      ; 5D73  2600         H = bank << 4, bank 0 first
-L5D75:
+.next_bank:
 	push bc                         ; 5D75  c5
 	push hl                         ; 5D76  e5
 	in a, (P_BANK)                  ; 5D77  db31         keep port 31H
@@ -6441,7 +6549,7 @@ L5D75:
 	add a, h                        ; 5D98  84
 	ld h, a                         ; 5D99  67
 	cp 0x40                         ; 5D9A  fe40         all four done?
-	jr nz, L5D75                    ; 5D9C  20d7
+	jr nz, .next_bank               ; 5D9C  20d7
 	ret                             ; 5D9E  c9
 
 
@@ -6456,15 +6564,15 @@ L5D75:
 ;------------------------------------------------------------------------------
 COPYLINE:
 	ld de, YY                       ; 5D9F  1110fa
-L5DA2:
+.copy_char:
 	ld a, (hl)                      ; 5DA2  7e
 	ld (de), a                      ; 5DA3  12
 	cp 0x0D                         ; 5DA4  fe0d         CR copied: done
-	jr z, L5DAC                     ; 5DA6  2804
+	jr z, .print                    ; 5DA6  2804
 	inc de                          ; 5DA8  13
 	inc hl                          ; 5DA9  23
-	jr L5DA2                        ; 5DAA  18f6
-L5DAC:
+	jr .copy_char                   ; 5DAA  18f6
+.print:
 	ld de, YY                       ; 5DAC  1110fa
 	jp PRTWAITK                     ; 5DAF  c30f03       print YY, wait for a key
 FILL5A:
@@ -6636,18 +6744,18 @@ CASTOKTAB:
 ;------------------------------------------------------------------------------
 CASRESETFN:
 	and a                           ; 6090  a7
-	jr nz, L60A4                    ; 6091  2011         A <> 0: not the cold reset
+	jr nz, .other_function          ; 6091  2011         A <> 0: not the cold reset
 	ld hl, CASTIMING                ; 6093  21cd60       timing defaults -> F197H..F1B1H
 	ld de, 0xF197                   ; 6096  1197f1
 	ld bc, 0x001B                   ; 6099  011b00
 	ldir                            ; 609C  edb0
 	xor a                           ; 609E  af
 	ld (0xF86B), a                  ; 609F  326bf8       F86BH := 0: RMT ON (b7), BEEP ON (b0)
-	jr L60A7                        ; 60A2  1803
-L60A4:
+	jr .remote_off                  ; 60A2  1803
+.other_function:
 	cp 0x04                         ; 60A4  fe04         function 4 or higher?
 	ret nc                          ; 60A6  d0           yes: nothing to do
-L60A7:
+.remote_off:
 	call CMSTOP                     ; 60A7  cd2766       output low, remote off
 	ret                             ; 60AA  c9
 
@@ -6668,7 +6776,7 @@ L60A7:
 CASIOCSFN:
 	ld a, c                         ; 60AB  79
 	cp 0x02                         ; 60AC  fe02
-	jr c, L60C8                     ; 60AE  3818         00H/01H: return A = 0
+	jr c, .no_function              ; 60AE  3818         00H/01H: return A = 0
 	cp 0x04                         ; 60B0  fe04
 	jp c, CASMOTOR                  ; 60B2  da2e64       02H/03H: remote off / on
 	jp z, CMWRHDR                   ; 60B5  ca7664       04H: write header
@@ -6678,7 +6786,7 @@ CASIOCSFN:
 	cp 0x08                         ; 60C0  fe08
 	jp c, CMLOADDATA                ; 60C2  da4165       07H: read data blocks
 	jp z, CMVFYDATA                 ; 60C5  ca3865       08H: verify data blocks
-L60C8:
+.no_function:
 	xor a                           ; 60C8  af           unknown function: A = 0, NC
 	ret                             ; 60C9  c9
 
@@ -6715,7 +6823,7 @@ CMTONE1:
 	push af                         ; 60E8  f5
 	push hl                         ; 60E9  e5
 	ld hl, (0xF199)                 ; 60EA  2a99f1       L = high time, H = low time of a "1"
-	jr L60F4                        ; 60ED  1805
+	jr CMTONE0.output_cycle         ; 60ED  1805
 
 
 
@@ -6728,22 +6836,22 @@ CMTONE0:
 	push af                         ; 60EF  f5
 	push hl                         ; 60F0  e5
 	ld hl, (0xF197)                 ; 60F1  2a97f1       L = high time, H = low time of a "0"
-L60F4:
+.output_cycle:
 	in a, (P_OPC)                   ; 60F4  db18         cassette out (18H b7) high
 	or 0x80                         ; 60F6  f680
 	out (P_OPC), a                  ; 60F8  d318
 	in a, (P_OPC)                   ; 60FA  db18         dummy read: timing pad?
 	ld a, l                         ; 60FC  7d           high time from L
-L60FD:
+.high_time:
 	dec a                           ; 60FD  3d
-	jr nz, L60FD                    ; 60FE  20fd
+	jr nz, .high_time               ; 60FE  20fd
 	in a, (P_OPC)                   ; 6100  db18         cassette out low
 	and 0x7F                        ; 6102  e67f
 	out (P_OPC), a                  ; 6104  d318
 	ld a, h                         ; 6106  7c           low time from H
-L6107:
+.low_time:
 	dec a                           ; 6107  3d
-	jr nz, L6107                    ; 6108  20fd
+	jr nz, .low_time                ; 6108  20fd
 	nop                             ; 610A  00           timing pad
 	pop hl                          ; 610B  e1
 	pop af                          ; 610C  f1
@@ -6759,7 +6867,7 @@ L6107:
 ;------------------------------------------------------------------------------
 CMBITIN1:
 	ld b, 0xFF                      ; 610E  06ff         B wraps to 0 at the first count: return
-	jr L6114                        ; 6110  1802
+	jr CMBITIN.measure              ; 6110  1802
 
 
 
@@ -6776,40 +6884,40 @@ CMBITIN1:
 ;------------------------------------------------------------------------------
 CMBITIN:
 	ld b, 0x00                      ; 6112  0600
-L6114:
+.measure:
 	ld h, 0x00                      ; 6114  2600         H = timeout counter (256 polls)
 	ld c, 0x04                      ; 6116  0e04         C = input bit mask (port 1FH b2)
 	ld a, (0xF1A9)                  ; 6118  3aa9f1       F1A9H b7: which phase to measure
 	rla                             ; 611B  17
-	jr c, L6149                     ; 611C  382b         b7 set: measure the low phase
+	jr c, .low_wait_high            ; 611C  382b         b7 set: measure the low phase
 
 ; Measure the high phase: wait for the input to go low first.
-L611E:
+.high_wait_low:
 	in a, (P_LHIF)                  ; 611E  db1b
 	bit 1, a                        ; 6120  cb4f         BREAK pressed?
-	jr nz, L6172                    ; 6122  204e         yes: A = 0, CY
+	jr nz, .break                   ; 6122  204e         yes: A = 0, CY
 	in a, (P_OPB)                   ; 6124  db1f
 	and c                           ; 6126  a1
-	jr nz, L611E                    ; 6127  20f5         still high: wait
-L6129:
+	jr nz, .high_wait_low           ; 6127  20f5         still high: wait
+.high_wait_rise:
 	in a, (P_OPB)                   ; 6129  db1f         low: wait for the rising edge
 	and c                           ; 612B  a1
-	jr nz, L6136                    ; 612C  2008
+	jr nz, .high_edge               ; 612C  2008
 	dec h                           ; 612E  25
-	jp nz, L6129                    ; 612F  c22961       no edge within 256 polls?
-L6132:
+	jp nz, .high_wait_rise          ; 612F  c22961       no edge within 256 polls?
+.no_signal:
 	ld a, 0x03                      ; 6132  3e03         yes: A = 3 (no signal), CY
 	scf                             ; 6134  37
 	ret                             ; 6135  c9
-L6136:
+.high_edge:
 	inc b                           ; 6136  04           from CMBITIN1: return at the edge
 	ret z                           ; 6137  c8
-L6138:
+.count_high:
 	inc b                           ; 6138  04           count B while the input stays high
-	jr z, L6132                     ; 6139  28f7         phase too long: no signal
+	jr z, .no_signal                ; 6139  28f7         phase too long: no signal
 	in a, (P_OPB)                   ; 613B  db1f
 	and c                           ; 613D  a1
-	jp nz, L6138                    ; 613E  c23861
+	jp nz, .count_high              ; 613E  c23861
 	ld a, (0xF1A8)                  ; 6141  3aa8f1       F1A8H = threshold between "0" and "1"
 	cp b                            ; 6144  b8
 	ld a, 0x00                      ; 6145  3e00         A = 1 if B > threshold ("1"), NC
@@ -6817,35 +6925,35 @@ L6138:
 	ret                             ; 6148  c9
 
 ; Measure the low phase: the same with the input levels swapped.
-L6149:
+.low_wait_high:
 	in a, (P_LHIF)                  ; 6149  db1b
 	bit 1, a                        ; 614B  cb4f         BREAK pressed?
-	jr nz, L6172                    ; 614D  2023
+	jr nz, .break                   ; 614D  2023
 	in a, (P_OPB)                   ; 614F  db1f
 	and c                           ; 6151  a1
-	jr z, L6149                     ; 6152  28f5         still low: wait
-L6154:
+	jr z, .low_wait_high            ; 6152  28f5         still low: wait
+.low_wait_fall:
 	in a, (P_OPB)                   ; 6154  db1f
 	and c                           ; 6156  a1
-	jr z, L615F                     ; 6157  2806
+	jr z, .low_edge                 ; 6157  2806
 	dec h                           ; 6159  25
-	jp nz, L6154                    ; 615A  c25461       no edge within 256 polls?
-	jr L6132                        ; 615D  18d3         yes: no signal
-L615F:
+	jp nz, .low_wait_fall           ; 615A  c25461       no edge within 256 polls?
+	jr .no_signal                   ; 615D  18d3         yes: no signal
+.low_edge:
 	inc b                           ; 615F  04           from CMBITIN1: return at the edge
 	ret z                           ; 6160  c8
-L6161:
+.count_low:
 	inc b                           ; 6161  04           count B while the input stays low
-	jr z, L6132                     ; 6162  28ce
+	jr z, .no_signal                ; 6162  28ce
 	in a, (P_OPB)                   ; 6164  db1f
 	and c                           ; 6166  a1
-	jp z, L6161                     ; 6167  ca6161
+	jp z, .count_low                ; 6167  ca6161
 	ld a, (0xF1A8)                  ; 616A  3aa8f1       compare with the threshold F1A8H
 	cp b                            ; 616D  b8
 	ld a, 0x00                      ; 616E  3e00         A = 1 if B > threshold ("1"), NC
 	rla                             ; 6170  17
 	ret                             ; 6171  c9
-L6172:
+.break:
 	xor a                           ; 6172  af           BREAK: A = 0, CY
 	scf                             ; 6173  37
 	ret                             ; 6174  c9
@@ -6861,7 +6969,7 @@ L6172:
 CMRDBYTE1:
 	exx                             ; 6175  d9
 	ld de, 0x0801                   ; 6176  110108       D = 8 bits, E b0 = marker: no checksum
-	jr L6182                        ; 6179  1807
+	jr CMRDBYTE.next_bit            ; 6179  1807
 
 
 
@@ -6878,25 +6986,25 @@ CMRDBYTE:
 	exx                             ; 617B  d9
 	ld hl, (0xF19B)                 ; 617C  2a9bf1       HL' = running checksum
 	ld de, 0x0800                   ; 617F  110008       D = 8 bits, E = 00H (no marker)
-L6182:
+.next_bit:
 	push hl                         ; 6182  e5
 	call CMBITIN                    ; 6183  cd1261       next bit -> A b0
 	pop hl                          ; 6186  e1
-	jr c, L619D                     ; 6187  3814         BREAK / no signal: return CY
+	jr c, .ret                      ; 6187  3814         BREAK / no signal: return CY
 	rra                             ; 6189  1f           bit -> CY
-	jr nc, L618D                    ; 618A  3001
+	jr nc, .shift_in                ; 618A  3001
 	inc hl                          ; 618C  23           "1": count it into the checksum
-L618D:
+.shift_in:
 	rl e                            ; 618D  cb13         shift the bit in from the right
 	dec d                           ; 618F  15
-	jr nz, L6182                    ; 6190  20f0
-	jr c, L6197                     ; 6192  3803         marker came out: no checksum update
+	jr nz, .next_bit                ; 6190  20f0
+	jr c, .skip_start_cycle         ; 6192  3803         marker came out: no checksum update
 	ld (0xF19B), hl                 ; 6194  229bf1       store the checksum
-L6197:
+.skip_start_cycle:
 	call CMBITIN1                   ; 6197  cd0e61       skip the start cycle of the next byte
-	jr c, L619D                     ; 619A  3801
+	jr c, .ret                      ; 619A  3801
 	ld a, e                         ; 619C  7b           A = byte, NC
-L619D:
+.ret:
 	exx                             ; 619D  d9
 	ret                             ; 619E  c9
 
@@ -6910,7 +7018,7 @@ L619D:
 CMWRBYTE1:
 	exx                             ; 619F  d9
 	ld bc, 0x0801                   ; 61A0  010108       B = 8 bits, C b0 = 1: no checksum
-	jr L61AC                        ; 61A3  1807
+	jr CMWRBYTE.start_cycle         ; 61A3  1807
 
 
 
@@ -6923,21 +7031,21 @@ CMWRBYTE:
 	exx                             ; 61A5  d9
 	ld hl, (0xF19B)                 ; 61A6  2a9bf1       HL' = running checksum
 	ld bc, 0x0800                   ; 61A9  010008       B = 8 bits, C = 0: update the checksum
-L61AC:
+.start_cycle:
 	call CMTONE1                    ; 61AC  cde860       start cycle ("1")
 	call CMNOP                      ; 61AF  cdc661       timing pad
-L61B2:
+.next_bit:
 	rlca                            ; 61B2  07           next bit (MSB first) -> CY
-	jr nc, L61B6                    ; 61B3  3001
+	jr nc, .output_bit              ; 61B3  3001
 	inc hl                          ; 61B5  23           "1": count it
-L61B6:
+.output_bit:
 	call c, CMTONE1                 ; 61B6  dce860       CMTONE1 keeps AF: the NC test still holds
 	call nc, CMTONE0                ; 61B9  d4ef60
-	djnz L61B2                      ; 61BC  10f4
+	djnz .next_bit                  ; 61BC  10f4
 	bit 0, c                        ; 61BE  cb41         checksum byte (C b0)?
-	jr nz, L61C5                    ; 61C0  2003
+	jr nz, .ret                     ; 61C0  2003
 	ld (0xF19B), hl                 ; 61C2  229bf1       no: store the checksum
-L61C5:
+.ret:
 	exx                             ; 61C5  d9
 
 
@@ -6957,7 +7065,7 @@ CMNOP:
 ;------------------------------------------------------------------------------
 CMSYNCC:
 	scf                             ; 61C7  37
-	jr L61CB                        ; 61C8  1801
+	jr CMSYNC.search                ; 61C8  1801
 
 
 
@@ -6973,46 +7081,46 @@ CMSYNCC:
 ;------------------------------------------------------------------------------
 CMSYNC:
 	xor a                           ; 61CA  af
-L61CB:
+.search:
 	push af                         ; 61CB  f5           keep the header / data flag
 	exx                             ; 61CC  d9
-L61CD:
+.restart:
 	ld de, (0xF1AA)                 ; 61CD  ed5baaf1     DE' = "0" cycles needed (F1AAH)
-L61D1:
+.count_leader:
 	call CMBITIN                    ; 61D1  cd1261
-	jr c, L6212                     ; 61D4  383c         BREAK or no signal
+	jr c, .bit_error                ; 61D4  383c         BREAK or no signal
 	rra                             ; 61D6  1f
-	jr c, L61CD                     ; 61D7  38f4         a "1": start the count again
+	jr c, .restart                  ; 61D7  38f4         a "1": start the count again
 	dec de                          ; 61D9  1b
 	ld a, d                         ; 61DA  7a
 	or e                            ; 61DB  b3
-	jr nz, L61D1                    ; 61DC  20f3         count the leader "0" cycles
+	jr nz, .count_leader            ; 61DC  20f3         count the leader "0" cycles
 	pop af                          ; 61DE  f1
 	push af                         ; 61DF  f5
 	ld de, (0xF1A1)                 ; 61E0  ed5ba1f1     header: E = "1"s, D = "0"s of the mark
-	jr nc, L61EA                    ; 61E4  3004         data leader?
+	jr nc, .wait_mark               ; 61E4  3004         data leader?
 	ld de, (0xF1A5)                 ; 61E6  ed5ba5f1     yes: the counts from F1A5H
-L61EA:
+.wait_mark:
 	call CMBITIN                    ; 61EA  cd1261
-	jr c, L6212                     ; 61ED  3823
+	jr c, .bit_error                ; 61ED  3823
 	rra                             ; 61EF  1f
-	jr nc, L61EA                    ; 61F0  30f8         wait for the first "1" of the mark
+	jr nc, .wait_mark               ; 61F0  30f8         wait for the first "1" of the mark
 	dec e                           ; 61F2  1d
-	jr z, L6200                     ; 61F3  280b
-L61F5:
+	jr z, .count_zeros              ; 61F3  280b
+.count_ones:
 	call CMBITIN                    ; 61F5  cd1261       E "1" cycles in a row
-	jr c, L6212                     ; 61F8  3818
+	jr c, .bit_error                ; 61F8  3818
 	rra                             ; 61FA  1f
-	jr nc, L61CD                    ; 61FB  30d0         a "0": start over
+	jr nc, .restart                 ; 61FB  30d0         a "0": start over
 	dec e                           ; 61FD  1d
-	jr nz, L61F5                    ; 61FE  20f5
-L6200:
+	jr nz, .count_ones              ; 61FE  20f5
+.count_zeros:
 	call CMBITIN                    ; 6200  cd1261       then D "0" cycles
-	jr c, L6212                     ; 6203  380d
+	jr c, .bit_error                ; 6203  380d
 	rra                             ; 6205  1f
-	jr c, L61CD                     ; 6206  38c5         a "1": start over
+	jr c, .restart                  ; 6206  38c5         a "1": start over
 	dec d                           ; 6208  15
-	jr nz, L6200                    ; 6209  20f5
+	jr nz, .count_zeros             ; 6209  20f5
 	call CMBITIN1                   ; 620B  cd0e61       skip the edge of the closing "1"
 	pop af                          ; 620E  f1
 	xor a                           ; 620F  af           found: A = 0, NC
@@ -7020,9 +7128,9 @@ L6200:
 	ret                             ; 6211  c9
 
 ; Error from CMBITIN: a timeout (A = 3) keeps searching, BREAK (A = 0) ends.
-L6212:
+.bit_error:
 	and a                           ; 6212  a7
-	jr nz, L61CD                    ; 6213  20b8         timeout: search again
+	jr nz, .restart                 ; 6213  20b8         timeout: search again
 	pop af                          ; 6215  f1
 	xor a                           ; 6216  af           BREAK: A = 0, CY
 	scf                             ; 6217  37
@@ -7040,7 +7148,7 @@ CMLEADERS:
 	exx                             ; 621A  d9
 	ld hl, (0xF1A3)                 ; 621B  2aa3f1       HL' = "0" cycles of the leader
 	ld de, (0xF1A5)                 ; 621E  ed5ba5f1     E = "1"s, D = "0"s of the sync mark
-	jr L622C                        ; 6222  1808
+	jr CMLEADER.write_leader        ; 6222  1808
 
 
 
@@ -7057,36 +7165,36 @@ CMLEADER:
 	exx                             ; 6224  d9
 	ld hl, (0xF19F)                 ; 6225  2a9ff1       HL' = "0" cycles of the leader
 	ld de, (0xF1A1)                 ; 6228  ed5ba1f1     E = "1"s, D = "0"s of the sync mark
-L622C:
+.write_leader:
 	ld c, 0x02                      ; 622C  0e02         C = BREAK mask (port 1BH b1)
-L622E:
+.leader_cycle:
 	call CMTONE0                    ; 622E  cdef60
 	in a, (P_LHIF)                  ; 6231  db1b         BREAK pressed?
 	and c                           ; 6233  a1
-	jr nz, L6257                    ; 6234  2021
+	jr nz, .break                   ; 6234  2021
 	dec hl                          ; 6236  2b
 	ld a, h                         ; 6237  7c
 	or l                            ; 6238  b5
-	jr nz, L622E                    ; 6239  20f3         count the leader cycles
-L623B:
+	jr nz, .leader_cycle            ; 6239  20f3         count the leader cycles
+.sync_ones:
 	call CMTONE1                    ; 623B  cde860       the "1" part of the sync mark
 	in a, (P_LHIF)                  ; 623E  db1b
 	and c                           ; 6240  a1
-	jr nz, L6257                    ; 6241  2014
+	jr nz, .break                   ; 6241  2014
 	dec e                           ; 6243  1d
-	jr nz, L623B                    ; 6244  20f5
-L6246:
+	jr nz, .sync_ones               ; 6244  20f5
+.sync_zeros:
 	call CMTONE0                    ; 6246  cdef60       the "0" part of the sync mark
 	in a, (P_LHIF)                  ; 6249  db1b
 	and c                           ; 624B  a1
-	jr nz, L6257                    ; 624C  2009
+	jr nz, .break                   ; 624C  2009
 	dec d                           ; 624E  15
-	jr nz, L6246                    ; 624F  20f5
+	jr nz, .sync_zeros              ; 624F  20f5
 	call CMTONE1                    ; 6251  cde860       closing "1" cycle
 	xor a                           ; 6254  af           done: A = 0, NC
 	exx                             ; 6255  d9
 	ret                             ; 6256  c9
-L6257:
+.break:
 	xor a                           ; 6257  af           BREAK: A = 0, CY
 	scf                             ; 6258  37
 	exx                             ; 6259  d9
@@ -7100,7 +7208,7 @@ L6257:
 ;------------------------------------------------------------------------------
 CMGAP1:
 	ld a, (0xF19E)                  ; 625B  3a9ef1       length from F19EH (default 14H)
-	jr L6268                        ; 625E  1808
+	jr CMGAP.write_gap              ; 625E  1808
 
 
 
@@ -7110,7 +7218,7 @@ CMGAP1:
 ;------------------------------------------------------------------------------
 CMGAP2:
 	ld a, (0xF1A7)                  ; 6260  3aa7f1       length from F1A7H (default 28H)
-	jr L6268                        ; 6263  1803
+	jr CMGAP.write_gap              ; 6263  1803
 
 
 
@@ -7124,29 +7232,29 @@ CMGAP2:
 ;------------------------------------------------------------------------------
 CMGAP:
 	ld a, (0xF19D)                  ; 6265  3a9df1       length from F19DH (default 50H)
-L6268:
+.write_gap:
 	push bc                         ; 6268  c5
 	ld b, a                         ; 6269  47           B = gap length in units
 	in a, (P_OPC)                   ; 626A  db18         cassette out low
 	and 0x7F                        ; 626C  e67f
 	out (P_OPC), a                  ; 626E  d318
-L6270:
+.next_unit:
 	ld c, 0x4D                      ; 6270  0e4d         C = 4DH x 256 loops per unit
-L6272:
+.check_break:
 	xor a                           ; 6272  af
-L6273:
+.delay:
 	dec a                           ; 6273  3d
-	jr nz, L6273                    ; 6274  20fd
+	jr nz, .delay                   ; 6274  20fd
 	in a, (P_LHIF)                  ; 6276  db1b         BREAK pressed?
 	and 0x02                        ; 6278  e602
-	jr nz, L6284                    ; 627A  2008
+	jr nz, .break                   ; 627A  2008
 	dec c                           ; 627C  0d
-	jr nz, L6272                    ; 627D  20f3
-	djnz L6270                      ; 627F  10ef
+	jr nz, .check_break             ; 627D  20f3
+	djnz .next_unit                 ; 627F  10ef
 	pop bc                          ; 6281  c1
 	xor a                           ; 6282  af           done: A = 0, NC
 	ret                             ; 6283  c9
-L6284:
+.break:
 	pop bc                          ; 6284  c1
 	xor a                           ; 6285  af           BREAK: A = 0, CY
 	scf                             ; 6286  37
@@ -7164,7 +7272,7 @@ L6284:
 CMWRBLOCK:
 	in a, (P_LHIF)                  ; 6288  db1b         BREAK pressed?
 	and 0x02                        ; 628A  e602
-	jr nz, L629A                    ; 628C  200c         yes: stop
+	jr nz, .break                   ; 628C  200c         yes: stop
 	ld a, (hl)                      ; 628E  7e
 	call CMWRBYTE                   ; 628F  cda561
 	inc hl                          ; 6292  23
@@ -7174,7 +7282,7 @@ CMWRBLOCK:
 	jr nz, CMWRBLOCK                ; 6296  20f0
 	xor a                           ; 6298  af           done: A = 0, NC
 	ret                             ; 6299  c9
-L629A:
+.break:
 	xor a                           ; 629A  af           BREAK: A = 0, CY
 	scf                             ; 629B  37
 	ret                             ; 629C  c9
@@ -7189,7 +7297,7 @@ L629A:
 CMVFYBLOCK:
 	ex af, af'                      ; 629D  08
 	scf                             ; 629E  37           AF' CY = verify
-	jr L62A3                        ; 629F  1802
+	jr CMLDBLOCK.set_mode           ; 629F  1802
 
 
 
@@ -7201,7 +7309,7 @@ CMVFYBLOCK:
 CMLDBLOCK:
 	ex af, af'                      ; 62A1  08
 	xor a                           ; 62A2  af           AF' NC = store
-L62A3:
+.set_mode:
 	ex af, af'                      ; 62A3  08
 
 
@@ -7219,10 +7327,10 @@ CMRDBLOCK:
 	call CMRDBYTE                   ; 62A4  cd7b61
 	ret c                           ; 62A7  d8           BREAK / no signal
 	ex af, af'                      ; 62A8  08           AF' = mode, AF = byte
-	jr c, L62B5                     ; 62A9  380a         verify?
+	jr c, .verify                   ; 62A9  380a         verify?
 	ex af, af'                      ; 62AB  08           no: store the byte
 	ld (hl), a                      ; 62AC  77
-L62AD:
+.next_byte:
 	inc hl                          ; 62AD  23
 	dec bc                          ; 62AE  0b
 	ld a, b                         ; 62AF  78
@@ -7230,10 +7338,10 @@ L62AD:
 	jr nz, CMRDBLOCK                ; 62B1  20f1
 	xor a                           ; 62B3  af
 	ret                             ; 62B4  c9
-L62B5:
+.verify:
 	ex af, af'                      ; 62B5  08
 	cp (hl)                         ; 62B6  be           same as memory?
-	jr z, L62AD                     ; 62B7  28f4
+	jr z, .next_byte                ; 62B7  28f4
 	ld a, 0x02                      ; 62B9  3e02         no: A = 2 (verify mismatch), CY
 	scf                             ; 62BB  37
 	ret                             ; 62BC  c9
@@ -7259,155 +7367,155 @@ CM1500BIT:
 	ld b, 0xFF                      ; 62C6  06ff         B = FFH: before the first divider tick
 	in a, (P_OPB)                   ; 62C8  db1f
 	and c                           ; 62CA  a1
-	jr z, L62F7                     ; 62CB  282a         input low: measure from the high side
+	jr z, .wait_high                ; 62CB  282a         input low: measure from the high side
 
 ; Search the start bit: measure low phases while the input is high now.
-L62CD:
+.wait_low:
 	out (P_DIVRST), a               ; 62CD  d314         restart the divider
 	in a, (P_OPB)                   ; 62CF  db1f
 	and c                           ; 62D1  a1
-	jr z, L62E5                     ; 62D2  2811         went low: count the low phase
+	jr z, .count_low                ; 62D2  2811         went low: count the low phase
 	in a, (P_LHIF)                  ; 62D4  db1b         BREAK pressed?
 	and 0x02                        ; 62D6  e602
-	jr z, L62CD                     ; 62D8  28f3
-L62DA:
+	jr z, .wait_low                 ; 62D8  28f3
+.break_low:
 	xor a                           ; 62DA  af           BREAK: A = 0, CY
 	scf                             ; 62DB  37
 	ret                             ; 62DC  c9
-L62DD:
+.measure_low:
 	out (P_DIVRST), a               ; 62DD  d314
 	in a, (P_LHIF)                  ; 62DF  db1b
 	and 0x02                        ; 62E1  e602
-	jr nz, L62DA                    ; 62E3  20f5
-L62E5:
+	jr nz, .break_low               ; 62E3  20f5
+.count_low:
 	inc d                           ; 62E5  14           count D while low
-	jr z, L62F7                     ; 62E6  280f         very long: start over from the high side
+	jr z, .wait_high                ; 62E6  280f         very long: start over from the high side
 	in a, (P_OPB)                   ; 62E8  db1f
 	and c                           ; 62EA  a1
-	jr z, L62E5                     ; 62EB  28f8
+	jr z, .count_low                ; 62EB  28f8
 	ld a, 0x17                      ; 62ED  3e17         low phase longer than 17H?
 	cp d                            ; 62EF  ba
 	ld d, 0x01                      ; 62F0  1601         D := 1 (this half-cycle counted)
-	jr nc, L6307                    ; 62F2  3013         no: short, go on with the high phase
-	jp L6321                        ; 62F4  c32163       yes: start bit, count the bits
+	jr nc, .measure_high            ; 62F2  3013         no: short, go on with the high phase
+	jp .bits_high                   ; 62F4  c32163       yes: start bit, count the bits
 
 ; The same with the levels swapped: measure high phases.
-L62F7:
+.wait_high:
 	out (P_DIVRST), a               ; 62F7  d314         restart the divider
 	in a, (P_OPB)                   ; 62F9  db1f
 	and c                           ; 62FB  a1
-	jr nz, L630F                    ; 62FC  2011         went high: count the high phase
+	jr nz, .count_high              ; 62FC  2011         went high: count the high phase
 	in a, (P_LHIF)                  ; 62FE  db1b
 	and 0x02                        ; 6300  e602
-	jr z, L62F7                     ; 6302  28f3
-L6304:
+	jr z, .wait_high                ; 6302  28f3
+.break_high:
 	xor a                           ; 6304  af           BREAK: A = 0, CY
 	scf                             ; 6305  37
 	ret                             ; 6306  c9
-L6307:
+.measure_high:
 	out (P_DIVRST), a               ; 6307  d314
 	in a, (P_LHIF)                  ; 6309  db1b
 	and 0x02                        ; 630B  e602
-	jr nz, L6304                    ; 630D  20f5
-L630F:
+	jr nz, .break_high              ; 630D  20f5
+.count_high:
 	inc d                           ; 630F  14           count D while high
-	jr z, L62CD                     ; 6310  28bb
+	jr z, .wait_low                 ; 6310  28bb
 	in a, (P_OPB)                   ; 6312  db1f
 	and c                           ; 6314  a1
-	jr nz, L630F                    ; 6315  20f8
+	jr nz, .count_high              ; 6315  20f8
 	ld a, 0x17                      ; 6317  3e17         high phase longer than 17H?
 	cp d                            ; 6319  ba
 	ld d, 0x01                      ; 631A  1601         D := 1
-	jr nc, L62DD                    ; 631C  30bf         no: go on with the low phase
-	jp L6356                        ; 631E  c35663       yes: start bit, count the bits
+	jr nc, .measure_low             ; 631C  30bf         no: go on with the low phase
+	jp .bits_low                    ; 631E  c35663       yes: start bit, count the bits
 
 ; Count half-cycles (D) until each divider tick (port 1AH b7); B counts the
 ; tick phases. The first tick ends the start bit, each later one a data bit.
-L6321:
+.bits_high:
 	in a, (P_OPB)                   ; 6321  db1f
 	and c                           ; 6323  a1
-	jr z, L6345                     ; 6324  281f         input went low: one more half-cycle
-L6326:
+	jr z, .went_low                 ; 6324  281f         input went low: one more half-cycle
+.tick_high:
 	in a, (P_LHMSK)                 ; 6326  db1a         port 1AH b7 -> CY: divider tick (?)
 	rla                             ; 6328  17
 	bit 0, b                        ; 6329  cb40         odd B: wait for the output to rise
-	jr nz, L6348                    ; 632B  201b
-	jr c, L6321                     ; 632D  38f2         no tick yet: keep counting
+	jr nz, .tick_end_high           ; 632B  201b
+	jr c, .bits_high                ; 632D  38f2         no tick yet: keep counting
 	xor a                           ; 632F  af           first tick (B = 0)?
 	or b                            ; 6330  b0
 	ld a, 0x0C                      ; 6331  3e0c         threshold 0CH half-cycles per bit
-	jr z, L634D                     ; 6333  2818         yes: check the start bit
+	jr z, .check_start_high         ; 6333  2818         yes: check the start bit
 	inc b                           ; 6335  04
 	cp d                            ; 6336  ba           more than 12 half-cycles: CY = "1"
 	rr e                            ; 6337  cb1b         bit in from the left
-	jr c, L638B                     ; 6339  3850         marker out: 4 bits done
+	jr c, .nibble_done              ; 6339  3850         marker out: 4 bits done
 	in a, (P_OPB)                   ; 633B  db1f
 	ld d, 0x00                      ; 633D  1600         D := 0 for the next bit
 	and c                           ; 633F  a1
-	jr nz, L6326                    ; 6340  20e4
+	jr nz, .tick_high               ; 6340  20e4
 	inc d                           ; 6342  14
-	jr L6356                        ; 6343  1811
-L6345:
+	jr .bits_low                    ; 6343  1811
+.went_low:
 	inc d                           ; 6345  14
-	jr L635B                        ; 6346  1813
-L6348:
-	jr nc, L6321                    ; 6348  30d7         output still low: keep waiting
+	jr .tick_low                    ; 6346  1813
+.tick_end_high:
+	jr nc, .bits_high               ; 6348  30d7         output still low: keep waiting
 	inc b                           ; 634A  04           output high again: next tick phase
-	jr L6321                        ; 634B  18d4
-L634D:
+	jr .bits_high                   ; 634B  18d4
+.check_start_high:
 	cp d                            ; 634D  ba           too many half-cycles in the start bit?
 	jp c, CM1500BIT                 ; 634E  dabd62       yes: not a start bit, start over
 	inc b                           ; 6351  04           B := 1, D := 0: first data bit
 	ld d, 0x00                      ; 6352  1600
-	jr L6321                        ; 6354  18cb
+	jr .bits_high                   ; 6354  18cb
 
 ; The same counting loop entered with the input low.
-L6356:
+.bits_low:
 	in a, (P_OPB)                   ; 6356  db1f
 	and c                           ; 6358  a1
-	jr nz, L637A                    ; 6359  201f         input went high: one more half-cycle
-L635B:
+	jr nz, .went_high               ; 6359  201f         input went high: one more half-cycle
+.tick_low:
 	in a, (P_LHMSK)                 ; 635B  db1a         port 1AH b7 -> CY (?)
 	rla                             ; 635D  17
 	bit 0, b                        ; 635E  cb40
-	jr nz, L637D                    ; 6360  201b
-	jr c, L6356                     ; 6362  38f2
+	jr nz, .tick_end_low            ; 6360  201b
+	jr c, .bits_low                 ; 6362  38f2
 	xor a                           ; 6364  af           first tick (B = 0)?
 	or b                            ; 6365  b0
 	ld a, 0x0C                      ; 6366  3e0c
-	jr z, L6382                     ; 6368  2818
+	jr z, .check_start_low          ; 6368  2818
 	inc b                           ; 636A  04
 	cp d                            ; 636B  ba           more than 12 half-cycles: CY = "1"
 	rr e                            ; 636C  cb1b
-	jr c, L638B                     ; 636E  381b         marker out: 4 bits done
+	jr c, .nibble_done              ; 636E  381b         marker out: 4 bits done
 	in a, (P_OPB)                   ; 6370  db1f
 	ld d, 0x00                      ; 6372  1600
 	and c                           ; 6374  a1
-	jr z, L635B                     ; 6375  28e4
+	jr z, .tick_low                 ; 6375  28e4
 	inc d                           ; 6377  14
-	jr L6321                        ; 6378  18a7
-L637A:
+	jr .bits_high                   ; 6378  18a7
+.went_high:
 	inc d                           ; 637A  14
-	jr L6326                        ; 637B  18a9
-L637D:
-	jr nc, L6356                    ; 637D  30d7
+	jr .tick_high                   ; 637B  18a9
+.tick_end_low:
+	jr nc, .bits_low                ; 637D  30d7
 	inc b                           ; 637F  04
-	jr L6356                        ; 6380  18d4
-L6382:
+	jr .bits_low                    ; 6380  18d4
+.check_start_low:
 	cp d                            ; 6382  ba           too many half-cycles in the start bit?
 	jp c, CM1500BIT                 ; 6383  dabd62       yes: start over
 	inc b                           ; 6386  04
 	ld d, 0x00                      ; 6387  1600
-	jr L6356                        ; 6389  18cb
+	jr .bits_low                    ; 6389  18cb
 
 ; Nibble complete: short delay over the stop bits (?), return the nibble.
-L638B:
+.nibble_done:
 	xor a                           ; 638B  af
 	ld b, 0x02                      ; 638C  0602         2 x 256 loops
-L638E:
+.delay:
 	dec a                           ; 638E  3d
-	jr nz, L638E                    ; 638F  20fd
-	djnz L638E                      ; 6391  10fb
+	jr nz, .delay                   ; 638F  20fd
+	djnz .delay                     ; 6391  10fb
 	ld a, e                         ; 6393  7b           A b7-4 = nibble, NC
 	ret                             ; 6394  c9
 
@@ -7421,7 +7529,7 @@ L638E:
 CM1500BYTE1:
 	exx                             ; 6395  d9
 	ld h, 0x01                      ; 6396  2601         H b0 = 1: no checksum
-	jr L639D                        ; 6398  1803
+	jr CM1500BYTE.read_nibbles      ; 6398  1803
 
 
 
@@ -7437,28 +7545,28 @@ CM1500BYTE1:
 CM1500BYTE:
 	exx                             ; 639A  d9
 	ld h, 0x00                      ; 639B  2600         H = 0: add to the checksum
-L639D:
+.read_nibbles:
 	call CM1500BIT                  ; 639D  cdbd62       first nibble (low)
-	jr c, L63BC                     ; 63A0  381a
+	jr c, .ret                      ; 63A0  381a
 	rrca                            ; 63A2  0f           to b3-0
 	rrca                            ; 63A3  0f
 	rrca                            ; 63A4  0f
 	rrca                            ; 63A5  0f
 	ld l, a                         ; 63A6  6f
 	call CM1500BIT                  ; 63A7  cdbd62       second nibble (high), in b7-4
-	jr c, L63BC                     ; 63AA  3810
+	jr c, .ret                      ; 63AA  3810
 	or l                            ; 63AC  b5
 	ld e, a                         ; 63AD  5f           E = byte
 	bit 0, h                        ; 63AE  cb44         checksum byte?
-	jr nz, L63BA                    ; 63B0  2008
+	jr nz, .ret_byte                ; 63B0  2008
 	ld d, h                         ; 63B2  54           DE = byte
 	ld hl, (0xF19B)                 ; 63B3  2a9bf1       F19BH := F19BH + byte
 	add hl, de                      ; 63B6  19
 	ld (0xF19B), hl                 ; 63B7  229bf1
-L63BA:
+.ret_byte:
 	xor a                           ; 63BA  af           A = byte, NC
 	ld a, e                         ; 63BB  7b
-L63BC:
+.ret:
 	exx                             ; 63BC  d9
 	ret                             ; 63BD  c9
 
@@ -7476,23 +7584,23 @@ L63BC:
 ;------------------------------------------------------------------------------
 CM1500SYNC:
 	ld hl, 0x0810                   ; 63BE  211008       H = 8 bytes, L = first value 10H
-L63C1:
+.wait_nibble:
 	call CM1500BIT                  ; 63C1  cdbd62
-	jr c, L63DC                     ; 63C4  3816
+	jr c, .ret                      ; 63C4  3816
 	cp 0xA0                         ; 63C6  fea0         nibble 0AH?
-	jr nz, L63C1                    ; 63C8  20f7
-L63CA:
+	jr nz, .wait_nibble             ; 63C8  20f7
+.next_byte:
 	call CM1500BYTE1                ; 63CA  cd9563
-	jr c, L63DC                     ; 63CD  380d
+	jr c, .ret                      ; 63CD  380d
 	cp l                            ; 63CF  bd           the expected byte 10H, 11H, ...?
 	jr nz, CM1500SYNC               ; 63D0  20ec         no: start over
 	inc l                           ; 63D2  2c
 	dec h                           ; 63D3  25
-	jr nz, L63CA                    ; 63D4  20f4
+	jr nz, .next_byte               ; 63D4  20f4
 	ld l, 0x9C                      ; 63D6  2e9c         F19BH := 009CH (sum of 10H..17H)
 	ld (0xF19B), hl                 ; 63D8  229bf1
 	xor a                           ; 63DB  af           found: A = 0, NC
-L63DC:
+.ret:
 	ret                             ; 63DC  c9
 
 
@@ -7505,7 +7613,7 @@ L63DC:
 CM1500VFYBLK:
 	ex af, af'                      ; 63DD  08
 	scf                             ; 63DE  37           AF' CY = verify
-	jr L63E3                        ; 63DF  1802
+	jr CM1500LDBLK.set_mode         ; 63DF  1802
 
 
 
@@ -7517,7 +7625,7 @@ CM1500VFYBLK:
 CM1500LDBLK:
 	ex af, af'                      ; 63E1  08
 	xor a                           ; 63E2  af           AF' NC = store
-L63E3:
+.set_mode:
 	ex af, af'                      ; 63E3  08
 
 
@@ -7535,28 +7643,28 @@ CM1500BLK:
 	call CM1500BYTE                 ; 63E4  cd9a63
 	ret c                           ; 63E7  d8           BREAK
 	ex af, af'                      ; 63E8  08           AF' = mode, AF = byte
-	jr c, L6401                     ; 63E9  3816         verify?
+	jr c, .verify                   ; 63E9  3816         verify?
 	ex af, af'                      ; 63EB  08           no: store the byte
 	ld (hl), a                      ; 63EC  77
-L63ED:
+.next_byte:
 	inc hl                          ; 63ED  23
 	dec d                           ; 63EE  15           80 bytes since the last checksum?
-	jr nz, L63FA                    ; 63EF  2009
+	jr nz, .count_byte              ; 63EF  2009
 	call CM1500CSUM                 ; 63F1  cd1364       yes: read and compare the checksum
 	ret c                           ; 63F4  d8
 	ld d, 0x50                      ; 63F5  1650         next checksum after 80 bytes
 	call CMCSUMCLR                  ; 63F7  cdfb65       and the sum starts at 0 again
-L63FA:
+.count_byte:
 	dec bc                          ; 63FA  0b
 	ld a, b                         ; 63FB  78
 	or c                            ; 63FC  b1
 	jr nz, CM1500BLK                ; 63FD  20e5
 	xor a                           ; 63FF  af
 	ret                             ; 6400  c9
-L6401:
+.verify:
 	ex af, af'                      ; 6401  08
 	cp (hl)                         ; 6402  be           same as memory?
-	jr z, L63ED                     ; 6403  28e8
+	jr z, .next_byte                ; 6403  28e8
 	ld a, 0x02                      ; 6405  3e02         no: A = 2 (verify mismatch), CY
 	scf                             ; 6407  37
 	ret                             ; 6408  c9
@@ -7574,7 +7682,7 @@ CM1500CHK:
 	call ISRESERVE                  ; 6409  cdb278       RESERVE mode?
 	jr z, CM1500CSUM                ; 640C  2805         no: the checksum follows at once
 	call CM1500BYTE                 ; 640E  cd9a63       yes: one more byte first (?)
-	jr c, L6427                     ; 6411  3814         *** BREAK: L6427 pops an HL never pushed
+	jr c, CM1500CSUM.pop_ret        ; 6411  3814         *** BREAK: .pop_ret pops an HL never pushed
 
 
 
@@ -7589,17 +7697,17 @@ CM1500CSUM:
 	push hl                         ; 6413  e5
 	ld hl, (0xF19B)                 ; 6414  2a9bf1       HL = computed sum
 	call CM1500BYTE1                ; 6417  cd9563
-	jr c, L6427                     ; 641A  380b
+	jr c, .pop_ret                  ; 641A  380b
 	cp h                            ; 641C  bc           high byte matches?
-	jr nz, L6429                    ; 641D  200a
+	jr nz, .checksum_error          ; 641D  200a
 	call CM1500BYTE1                ; 641F  cd9563
-	jr c, L6427                     ; 6422  3803
+	jr c, .pop_ret                  ; 6422  3803
 	cp l                            ; 6424  bd           low byte matches?
-	jr nz, L6429                    ; 6425  2002
-L6427:
+	jr nz, .checksum_error          ; 6425  2002
+.pop_ret:
 	pop hl                          ; 6427  e1           match: NC; BREAK: CY, A = 0
 	ret                             ; 6428  c9
-L6429:
+.checksum_error:
 	ld a, 0x01                      ; 6429  3e01         checksum error: A = 1, CY
 	pop hl                          ; 642B  e1
 	scf                             ; 642C  37
@@ -7619,14 +7727,14 @@ L6429:
 ;------------------------------------------------------------------------------
 CASMOTOR:
 	bit 1, a                        ; 642E  cb4f         b1 clear: nothing
-	jr z, L6457                     ; 6430  2825
+	jr z, DELAYA.ret                ; 6430  2825
 	rra                             ; 6432  1f           CY = b0: on / off
 	push af                         ; 6433  f5
 	in a, (0x82)                    ; 6434  db82
-	jr nc, L6458                    ; 6436  3020         off: pulse b5
+	jr nc, DELAYA.remote_off        ; 6436  3020         off: pulse b5
 	and 0xCF                        ; 6438  e6cf         on: port 82H b5-4 := 01
 	or 0x10                         ; 643A  f610
-L643C:
+.pulse:
 	out (0x82), a                   ; 643C  d382         start the pulse
 	push af                         ; 643E  f5
 	ld a, 0x11                      ; 643F  3e11         pulse length 11H
@@ -7659,17 +7767,17 @@ DELAYF0:
 DELAYA:
 	push bc                         ; 644F  c5
 	ld b, a                         ; 6450  47
-L6451:
+.loop:
 	dec c                           ; 6451  0d
-	jr nz, L6451                    ; 6452  20fd
-	djnz L6451                      ; 6454  10fb
+	jr nz, .loop                    ; 6452  20fd
+	djnz .loop                      ; 6454  10fb
 	pop bc                          ; 6456  c1
-L6457:
+.ret:
 	ret                             ; 6457  c9
-L6458:
+.remote_off:
 	and 0xCF                        ; 6458  e6cf         port 82H b5-4 := 10: remote off pulse
 	or 0x20                         ; 645A  f620
-	jr L643C                        ; 645C  18de
+	jr CASMOTOR.pulse               ; 645C  18de
 
 
 
@@ -7688,16 +7796,16 @@ CMSEPARATOR:
 	ld c, 0x02                      ; 645F  0e02         C = BREAK mask
 	ld a, (0xF1AF)                  ; 6461  3aaff1       B = cycle count (0 = 256)
 	ld b, a                         ; 6464  47
-L6465:
+.next_cycle:
 	call CMTONE0                    ; 6465  cdef60
 	in a, (P_LHIF)                  ; 6468  db1b         BREAK pressed?
 	and c                           ; 646A  a1
-	jr nz, L6472                    ; 646B  2005
-	djnz L6465                      ; 646D  10f6
+	jr nz, .break                   ; 646B  2005
+	djnz .next_cycle                ; 646D  10f6
 	pop bc                          ; 646F  c1
 	xor a                           ; 6470  af           done: A = 0, NC
 	ret                             ; 6471  c9
-L6472:
+.break:
 	pop bc                          ; 6472  c1
 	xor a                           ; 6473  af           BREAK: A = 0, CY
 	scf                             ; 6474  37
@@ -7719,22 +7827,22 @@ CMWRHDR:
 	call CMSTART                    ; 6476  cdf565       interrupts off, remote on, sum := 0
 	call CMGAP                      ; 6479  cd6562       gap before the header (line low)
 	call nc, CMLEADER               ; 647C  d42462       leader and sync mark
-	jr c, L64A1                     ; 647F  3820
-L6481:
+	jr c, .finish                   ; 647F  3820
+.write_copy:
 	ld hl, CASHDR                   ; 6481  2160fb       the 48-byte header
 	ld bc, 0x0030                   ; 6484  013000
 	call CMWRBLOCK                  ; 6487  cd8862
 	call nc, CMWRCSUM               ; 648A  d46e66       then its checksum
-	jr c, L64A1                     ; 648D  3812
+	jr c, .finish                   ; 648D  3812
 	call CMRETRY                    ; 648F  cd0c66       second copy wanted (F1AEH b0)?
-	jr c, L649E                     ; 6492  380a         no (or done): finish
+	jr c, .gap_after                ; 6492  380a         no (or done): finish
 	call CMCSUMCLR                  ; 6494  cdfb65       sum := 0 for the copy
 	call CMSEPARATOR                ; 6497  cd5e64       separator of "0" cycles
-	jr c, L64A1                     ; 649A  3805
-	jr L6481                        ; 649C  18e3
-L649E:
+	jr c, .finish                   ; 649A  3805
+	jr .write_copy                  ; 649C  18e3
+.gap_after:
 	call CMGAP1                     ; 649E  cd5b62       gap after the header
-L64A1:
+.finish:
 	call CMINTON                    ; 64A1  cd5d66       remote off, interrupt mask back
 	ret                             ; 64A4  c9
 
@@ -7758,41 +7866,41 @@ CMRDHDR:
 	or 0x80                         ; 64AA  f680
 	out (0x82), a                   ; 64AC  d382
 	call IS1500MODE                 ; 64AE  cd6866       PC-1500 mode?
-	jr nz, L64E1                    ; 64B1  202e         yes: PC-1500 header
+	jr nz, .pc1500_header           ; 64B1  202e         yes: PC-1500 header
 	call CMSYNC                     ; 64B3  cdca61       header leader and sync mark
-	jr c, L64DD                     ; 64B6  3825
-L64B8:
+	jr c, .finish                   ; 64B6  3825
+.wait_start_cycle:
 	call CMBITIN                    ; 64B8  cd1261       wait for a "1": the first start cycle
-	jr c, L64DD                     ; 64BB  3820
+	jr c, .finish                   ; 64BB  3820
 	rra                             ; 64BD  1f
-	jr nc, L64B8                    ; 64BE  30f8
+	jr nc, .wait_start_cycle        ; 64BE  30f8
 	ld hl, INBUF                    ; 64C0  211df2       48 bytes -> INBUF
 	ld bc, 0x0030                   ; 64C3  013000
 	call CMLDBLOCK                  ; 64C6  cda162       read (store)
 	call nc, CMRDCSUM               ; 64C9  d47f66       then the checksum
-	jr nc, L64DD                    ; 64CC  300f         all right: finish with NC
+	jr nc, .finish                  ; 64CC  300f         all right: finish with NC
 	cp 0x01                         ; 64CE  fe01         checksum error?
-	jr nz, L64DC                    ; 64D0  200a         no: other error, CY
+	jr nz, .error                   ; 64D0  200a         no: other error, CY
 	call CMCSUMCLR                  ; 64D2  cdfb65       sum := 0 for the second copy
 	call CMRETRY                    ; 64D5  cd0c66       second copy there (F1AEH b0)?
-	jr nc, L64B8                    ; 64D8  30de         yes: read it
+	jr nc, .wait_start_cycle        ; 64D8  30de         yes: read it
 	ld a, 0x01                      ; 64DA  3e01         no: error 1 (checksum)
-L64DC:
+.error:
 	scf                             ; 64DC  37
-L64DD:
+.finish:
 	call CMINTON                    ; 64DD  cd5d66       remote off, interrupt mask back
 	ret                             ; 64E0  c9
 
 ; PC-1500 format: a 32-byte header with one checksum.
-L64E1:
+.pc1500_header:
 	call CM1500SYNC                 ; 64E1  cdbe63       wait for the header start
-	jr c, L64DD                     ; 64E4  38f7
+	jr c, .finish                   ; 64E4  38f7
 	ld hl, INBUF                    ; 64E6  211df2       32 bytes -> INBUF
 	ld bc, 0x0020                   ; 64E9  012000
 	ld d, 0x50                      ; 64EC  1650         D = 80 bytes per checksum
 	call CM1500LDBLK                ; 64EE  cde163       read (store)
 	call nc, CM1500CSUM             ; 64F1  d41364       then the checksum
-	jr c, L64DD                     ; 64F4  38e7         error: remote off, CY
+	jr c, .finish                   ; 64F4  38e7         error: remote off, CY
 	ld a, (0xF1AD)                  ; 64F6  3aadf1       mask back, remote stays on; NC, A = mask
 	out (P_ZMSK), a                 ; 64F9  d335
 	ret                             ; 64FB  c9
@@ -7812,33 +7920,33 @@ L64E1:
 CMSAVEDATA:
 	call CMSTART                    ; 64FC  cdf565       interrupts off, remote on, sum := 0
 	call CMLEADERS                  ; 64FF  cd1a62       data leader and sync mark
-	jr c, L651D                     ; 6502  3819
-L6504:
+	jr c, .finish                   ; 6502  3819
+.write_copy:
 	ld hl, 0xFB98                   ; 6504  2198fb       FB96H := first list entry
 	ld (0xFB96), hl                 ; 6507  2296fb
-L650A:
+.next_block:
 	ld hl, (0xFB96)                 ; 650A  2a96fb
 	ld e, (hl)                      ; 650D  5e           bank byte of the entry
 	bit 7, e                        ; 650E  cb7b         b7: end of the list?
-	jr nz, L6521                    ; 6510  200f
+	jr nz, .end_of_list             ; 6510  200f
 	call CMBANK                     ; 6512  cd0466       map the bank into page 2
 	call CMNEXTBLK                  ; 6515  cd1966       HL = address, BC = length
 	call CMWRBLOCK                  ; 6518  cd8862       write the block
-	jr nc, L650A                    ; 651B  30ed
-L651D:
+	jr nc, .next_block              ; 651B  30ed
+.finish:
 	call CMINTON                    ; 651D  cd5d66       remote off, interrupt mask back
 	ret                             ; 6520  c9
-L6521:
+.end_of_list:
 	call CMWRCSUM                   ; 6521  cd6e66       end of list: write the checksum
 	call CMRETRY                    ; 6524  cd0c66       second copy wanted (F1AEH b0)?
-	jr c, L6533                     ; 6527  380a
+	jr c, .gap_after                ; 6527  380a
 	call CMCSUMCLR                  ; 6529  cdfb65       sum := 0 for the copy
 	call CMSEPARATOR                ; 652C  cd5e64       separator of "0" cycles
-	jr c, L651D                     ; 652F  38ec
-	jr L6504                        ; 6531  18d1         write the blocks again
-L6533:
+	jr c, .finish                   ; 652F  38ec
+	jr .write_copy                  ; 6531  18d1         write the blocks again
+.gap_after:
 	call CMGAP2                     ; 6533  cd6062       gap after the data
-	jr L651D                        ; 6536  18e5
+	jr .finish                      ; 6536  18e5
 
 
 
@@ -7852,7 +7960,7 @@ CMVFYDATA:
 	res 5, (hl)                     ; 653B  cbae
 	ex af, af'                      ; 653D  08           AF' CY = verify
 	scf                             ; 653E  37
-	jr L6548                        ; 653F  1807
+	jr CMLOADDATA2.set_mode         ; 653F  1807
 
 
 
@@ -7882,7 +7990,7 @@ CMLOADDATA:
 CMLOADDATA2:
 	ex af, af'                      ; 6546  08
 	xor a                           ; 6547  af           AF' NC = store
-L6548:
+.set_mode:
 	ex af, af'                      ; 6548  08
 	call CMINTOFF                   ; 6549  cd5466       save the interrupt mask, all off
 	call CMCSUMCLR                  ; 654C  cdfb65
@@ -7893,32 +8001,32 @@ L6548:
 	ld hl, 0xFB98                   ; 6557  2198fb       FB96H := first list entry
 	ld (0xFB96), hl                 ; 655A  2296fb
 	call IS1500MODE                 ; 655D  cd6866       PC-1500 mode?
-	jr nz, L6580                    ; 6560  201e         yes: the data follow the header
+	jr nz, .next_block              ; 6560  201e         yes: the data follow the header
 	call CMMOTORON                  ; 6562  cd3766       output high, remote on
 	call CMSYNCC                    ; 6565  cdc761       data leader and sync mark
-	jr c, L65A3                     ; 6568  3839
-L656A:
+	jr c, .finish                   ; 6568  3839
+.read_copy:
 	ld hl, (0xFB96)                 ; 656A  2a96fb       first entry: bank byte
 	ld e, (hl)                      ; 656D  5e
 	call CMBANK                     ; 656E  cd0466       map the bank into page 2
 	call CMNEXTBLK                  ; 6571  cd1966       HL = address, BC = length
 
 ; Wait for the first start cycle; exx because CMBITIN uses B, C and H.
-L6574:
+.wait_start_cycle:
 	exx                             ; 6574  d9
 	call CMBITIN                    ; 6575  cd1261
 	exx                             ; 6578  d9
-	jr c, L65A3                     ; 6579  3828
+	jr c, .finish                   ; 6579  3828
 	rra                             ; 657B  1f
-	jr c, L659B                     ; 657C  381d         a "1": read the blocks
-	jr L6574                        ; 657E  18f4
+	jr c, .read_block               ; 657C  381d         a "1": read the blocks
+	jr .wait_start_cycle            ; 657E  18f4
 
 ; Next entry of the list (both formats).
-L6580:
+.next_block:
 	ld hl, (0xFB96)                 ; 6580  2a96fb
 	ld e, (hl)                      ; 6583  5e
 	bit 7, e                        ; 6584  cb7b         b7: end of the list?
-	jr nz, L65B1                    ; 6586  2029
+	jr nz, .end_of_list             ; 6586  2029
 	in a, (P_BANK)                  ; 6588  db31         map the bank into page 2
 	and 0x8F                        ; 658A  e68f
 	or e                            ; 658C  b3
@@ -7928,54 +8036,54 @@ L6580:
 	ld d, a                         ; 6593  57
 	ld a, (BMODE)                   ; 6594  3abcf1
 	bit 6, a                        ; 6597  cb77         PC-1500 mode?
-	jr nz, L65A7                    ; 6599  200c
-L659B:
+	jr nz, .pc1500_block            ; 6599  200c
+.read_block:
 	call CMRDBLOCK                  ; 659B  cda462       read or verify the block
 	ld (0xFB8A), hl                 ; 659E  228afb       FB8AH := end of the data so far
-	jr nc, L6580                    ; 65A1  30dd
-L65A3:
+	jr nc, .next_block              ; 65A1  30dd
+.finish:
 	call CMINTON                    ; 65A3  cd5d66       remote off, interrupt mask back
 	ret                             ; 65A6  c9
-L65A7:
+.pc1500_block:
 	call CM1500BLK                  ; 65A7  cde463       PC-1500 block
 	ld (0xFB8A), hl                 ; 65AA  228afb
-	jr nc, L6580                    ; 65AD  30d1
-	jr L65A3                        ; 65AF  18f2
+	jr nc, .next_block              ; 65AD  30d1
+	jr .finish                      ; 65AF  18f2
 
 ; End of the list: check the checksum.
-L65B1:
+.end_of_list:
 	call IS1500MODE                 ; 65B1  cd6866
-	jr nz, L65D2                    ; 65B4  201c         PC-1500 mode?
+	jr nz, .pc1500_checksum         ; 65B4  201c         PC-1500 mode?
 	call CMRDCSUM                   ; 65B6  cd7f66       native: one checksum for all blocks
-	jr nc, L65DC                    ; 65B9  3021         all right
+	jr nc, .all_read                ; 65B9  3021         all right
 	cp 0x01                         ; 65BB  fe01         checksum error?
 	scf                             ; 65BD  37
-	jr nz, L65A3                    ; 65BE  20e3         no: other error, CY
+	jr nz, .finish                  ; 65BE  20e3         no: other error, CY
 	call CMCSUMCLR                  ; 65C0  cdfb65       sum := 0 and back to the first block
 	ld hl, 0xFB98                   ; 65C3  2198fb
 	ld (0xFB96), hl                 ; 65C6  2296fb
 	call CMRETRY                    ; 65C9  cd0c66       second copy there (F1AEH b0)?
-	jr nc, L656A                    ; 65CC  309c         yes: read it
+	jr nc, .read_copy               ; 65CC  309c         yes: read it
 	ld a, 0x01                      ; 65CE  3e01         no: error 1 (checksum)
-	jr L65A3                        ; 65D0  18d1
-L65D2:
+	jr .finish                      ; 65D0  18d1
+.pc1500_checksum:
 	ld a, d                         ; 65D2  7a
 	cp 0x50                         ; 65D3  fe50         checksum just read (D = 80)?
-	jr z, L65DC                     ; 65D5  2805
+	jr z, .all_read                 ; 65D5  2805
 	call CM1500CHK                  ; 65D7  cd0964       no: the final checksum
-	jr c, L65A3                     ; 65DA  38c7
+	jr c, .finish                   ; 65DA  38c7
 
 ; Done: stop the remote, except in PC-1500 mode with F1B1H b5 set.
-L65DC:
+.all_read:
 	call IS1500MODE                 ; 65DC  cd6866
-	jr z, L65E8                     ; 65DF  2807
+	jr z, .stop_remote              ; 65DF  2807
 	ld a, (0xF1B1)                  ; 65E1  3ab1f1
 	bit 5, a                        ; 65E4  cb6f         PC-1500, b5: more data follow?
-	jr nz, L65EE                    ; 65E6  2006
-L65E8:
+	jr nz, .restore_mask            ; 65E6  2006
+.stop_remote:
 	ld hl, (0xFB8A)                 ; 65E8  2a8afb       HL = end of the data
 	call CMSTOP                     ; 65EB  cd2766       output low, remote off
-L65EE:
+.restore_mask:
 	ld a, (0xF1AD)                  ; 65EE  3aadf1       restore the interrupt mask
 	out (P_ZMSK), a                 ; 65F1  d335
 	xor a                           ; 65F3  af           A = 0, NC
@@ -8086,7 +8194,7 @@ CMSTOP:
 	and 0x7F                        ; 662F  e67f
 	out (0x82), a                   ; 6631  d382
 	ld a, 0x02                      ; 6633  3e02         A = 2: remote off
-	jr L663F                        ; 6635  1808
+	jr CMMODE.set_remote            ; 6635  1808
 
 
 
@@ -8113,17 +8221,17 @@ CMMOTORON:
 ;------------------------------------------------------------------------------
 CMMODE:
 	ld a, 0x03                      ; 663D  3e03         A = 3: remote on
-L663F:
+.set_remote:
 	push af                         ; 663F  f5
 	ld a, (0xF1AE)                  ; 6640  3aaef1       F1AEH := F1AEH and 01H
 	and 0x01                        ; 6643  e601
 	ld (0xF1AE), a                  ; 6645  32aef1
 	ld a, (0xF86B)                  ; 6648  3a6bf8       F86BH b7 = 1 (RMT OFF, relay held on)?
 	rla                             ; 664B  17
-	jr c, L6652                     ; 664C  3804
+	jr c, .ret                      ; 664C  3804
 	pop af                          ; 664E  f1
 	jp CASMOTOR                     ; 664F  c32e64       no: switch the remote
-L6652:
+.ret:
 	pop af                          ; 6652  f1           yes: leave it
 	ret                             ; 6653  c9
 
@@ -8209,19 +8317,19 @@ CMRDCSUM:
 	push de                         ; 6680  d5
 	ld hl, (0xF19B)                 ; 6681  2a9bf1       HL = computed sum
 	call CMRDBYTE1                  ; 6684  cd7561
-	jr c, L6699                     ; 6687  3810
+	jr c, .ret                      ; 6687  3810
 	ld d, a                         ; 6689  57           D = high byte read
 	call CMRDBYTE1                  ; 668A  cd7561
-	jr c, L6699                     ; 668D  380a
+	jr c, .ret                      ; 668D  380a
 	cp l                            ; 668F  bd           low byte matches?
-	jr nz, L6696                    ; 6690  2004
+	jr nz, .checksum_error          ; 6690  2004
 	ld a, d                         ; 6692  7a
 	sub h                           ; 6693  94           high byte matches? A = 0, NC
-	jr z, L6699                     ; 6694  2803
-L6696:
+	jr z, .ret                      ; 6694  2803
+.checksum_error:
 	ld a, 0x01                      ; 6696  3e01         checksum error: A = 1, CY
 	scf                             ; 6698  37
-L6699:
+.ret:
 	pop de                          ; 6699  d1
 	pop hl                          ; 669A  e1
 	ret                             ; 669B  c9
@@ -8259,83 +8367,94 @@ K_CSAVE:
 	call CASWPCHK                   ; 669C  cd9278       write-protect switch on?
 	ret nz                          ; 669F  c0           yes: error 24
 	call IS1500MODE                 ; 66A0  cd6866       PC-1500 mode?
-	jr z, L66A9                     ; 66A3  2804
+	jr z, .not_pc1500               ; 66A3  2804
 	ld a, 0x6E                      ; 66A5  3e6e         yes: error 110
 	scf                             ; 66A7  37
 	ret                             ; 66A8  c9
-L66A9:
+.not_pc1500:
 	ld a, 0x04                      ; 66A9  3e04         F879H := 04H (CSAVE)
 	ld (0xF879), a                  ; 66AB  3279f8
 	ld a, (hl)                      ; 66AE  7e
 	cp 0x4D                         ; 66AF  fe4d         CSAVE M?
-	jp z, L6855                     ; 66B1  ca5568
+	jp z, CSAVEMEM                  ; 66B1  ca5568
 	call ISMINUS1                   ; 66B4  cdf677       "-" without "1": error 1
-	jr c, L66CD                     ; 66B7  3814
+	jr c, .syntax_error             ; 66B7  3814
 	call CASHDRTYPE3                ; 66B9  cd6673       header type 2, name, time
 	ret c                           ; 66BC  d8
 	call ISRESERVE                  ; 66BD  cdb278       RESERVE mode?
 	ld a, (hl)                      ; 66C0  7e
-	jr nz, L66E2                    ; 66C1  201f         yes: no options, save the RESERVE area
+	jr nz, .check_end               ; 66C1  201f         yes: no options, save the RESERVE area
 	cp 0x2C                         ; 66C3  fe2c         ","?
-	jr nz, L66DD                    ; 66C5  2016
+	jr nz, .check_range             ; 66C5  2016
 	inc hl                          ; 66C7  23
 	ld a, (hl)                      ; 66C8  7e
 	cp 0x41                         ; 66C9  fe41         only ",A" is allowed
-	jr z, L66D1                     ; 66CB  2804
-L66CD:
+	jr z, .ascii                    ; 66CB  2804
+.syntax_error:
 	ld a, 0x01                      ; 66CD  3e01         error 1 (syntax)
 	scf                             ; 66CF  37
 	ret                             ; 66D0  c9
-L66D1:
+.ascii:
 	ld a, 0x84                      ; 66D1  3e84         ASCII: F879H := 84H
 	ld (0xF879), a                  ; 66D3  3279f8
 	ld a, 0x04                      ; 66D6  3e04         header type 4 (ASCII)
 	ld (CASHDR), a                  ; 66D8  3260fb
 	inc hl                          ; 66DB  23
 	ld a, (hl)                      ; 66DC  7e
-L66DD:
+.check_range:
 	cp 0x3B                         ; 66DD  fe3b         ";": a line range follows
-	jp z, L6730                     ; 66DF  ca3067
-L66E2:
+	jp z, CASTAPEERR.line_range     ; 66DF  ca3067
+.check_end:
 	call EOCHK3                     ; 66E2  cd6502       end of the statement?
-	jr c, L66CD                     ; 66E5  38e6
+	jr c, .syntax_error             ; 66E5  38e6
 
 ; Save: build the block list of the program and write header and data.
-L66E7:
+.save_program:
 	in a, (P_BANK)                  ; 66E7  db31         save the page-2 bank
 	ld e, a                         ; 66E9  5f
 	push de                         ; 66EA  d5
 	push hl                         ; 66EB  e5
 	call CASAREA                    ; 66EC  cd1574       TITLE slot area (CY: error 24)
-	jr c, L671C                     ; 66EF  382b
+	jr c, CASEXIT                   ; 66EF  382b
 	call CASPRGBLKS                 ; 66F1  cd3d70       block list, total length -> E:HL
 	xor a                           ; 66F4  af
 	or e                            ; 66F5  b3
-	jr nz, L66FE                    ; 66F6  2006         nothing to save?
+	jr nz, CASSAVEFILE              ; 66F6  2006         nothing to save?
 	or l                            ; 66F8  b5
-	jr nz, L66FE                    ; 66F9  2003
+	jr nz, CASSAVEFILE              ; 66F9  2003
 	or h                            ; 66FB  b4
-	jr z, L671C                     ; 66FC  281e         yes: return without writing
-L66FE:
+	jr z, CASEXIT                   ; 66FC  281e         yes: return without writing
+
+
+
+;------------------------------------------------------------------------------
+; 66FEH - Writes the header and the data of CSAVE, then ends the statement
+;------------------------------------------------------------------------------
+CASSAVEFILE:
 	ld a, (0xF879)                  ; 66FE  3a79f8
 	rla                             ; 6701  17           ASCII?
-	jr c, L670B                     ; 6702  3807
+	jr c, .write_header             ; 6702  3807
 	ld (0xFB72), hl                 ; 6704  2272fb       no: FB72H := length
 	ld a, e                         ; 6707  7b
 	ld (0xFB7D), a                  ; 6708  327dfb       FB7DH := length b16
-L670B:
+.write_header:
 	call CMWRHDR                    ; 670B  cd7664       write the header
-	jr c, L6728                     ; 670E  3818
+	jr c, CASTAPEERR                ; 670E  3818
 	ld a, (0xF879)                  ; 6710  3a79f8
 	rla                             ; 6713  17
-	jp c, L67C5                     ; 6714  dac567       ASCII: write the lines as text
-L6717:
+	jp c, CASTAPEERR.save_ascii     ; 6714  dac567       ASCII: write the lines as text
+.write_data:
 	call CMSAVEDATA                 ; 6717  cdfc64       write the data blocks (IOCS 06H)
-L671A:
-	jr c, L6728                     ; 671A  380c
+.check_error:
+	jr c, CASTAPEERR                ; 671A  380c
 
-; Exit: PROCPTR := the text pointer, page-2 bank restored, flags as set.
-L671C:
+
+
+;------------------------------------------------------------------------------
+; 671CH - Common exit of the cassette commands
+; PROCPTR := the text pointer, page-2 bank restored, flags as set.
+;------------------------------------------------------------------------------
+CASEXIT:
 	pop hl                          ; 671C  e1
 	ld (PROCPTR), hl                ; 671D  2200fe       PROCPTR -> after the statement
 	pop de                          ; 6720  d1
@@ -8345,28 +8464,33 @@ L671C:
 	pop af                          ; 6726  f1
 	ret                             ; 6727  c9
 
-; Tape error: BREAK (A = 0) returns NC (no error message?), the rest error 44.
-L6728:
+
+
+;------------------------------------------------------------------------------
+; 6728H - Tape error exit of the cassette commands (error 44)
+; BREAK (A = 0) returns NC (no error message?), the rest error 44.
+;------------------------------------------------------------------------------
+CASTAPEERR:
 	and a                           ; 6728  a7
-	jr z, L671C                     ; 6729  28f1         BREAK: no error
+	jr z, CASEXIT                   ; 6729  28f1         BREAK: no error
 	ld a, 0x2C                      ; 672B  3e2c         error 44
 	scf                             ; 672D  37
-	jr L671C                        ; 672E  18ec
+	jr CASEXIT                      ; 672E  18ec
 
 ; ";line[,line]" or ";,line": parse the line range.
-L6730:
+.line_range:
 	inc hl                          ; 6730  23
 	ld a, (hl)                      ; 6731  7e
 	cp 0x2C                         ; 6732  fe2c         ";," : end line only
-	jr nz, L6739                    ; 6734  2003
+	jr nz, .start_line              ; 6734  2003
 	inc hl                          ; 6736  23
-	jr L676E                        ; 6737  1835
-L6739:
+	jr .end_line                    ; 6737  1835
+.start_line:
 	call EXPRESS                    ; 6739  cd7402       start line or label
 	call nc, CASLINEARG             ; 673C  d4c977       find it: A = 0 found
 	ret c                           ; 673F  d8
 	and a                           ; 6740  a7
-	jr nz, L6763                    ; 6741  2020         not found: error 11
+	jr nz, .line_not_found          ; 6741  2020         not found: error 11
 	push hl                         ; 6743  e5
 	call SRCHADRSWAP                ; 6744  cdd478       address of the line
 	ld (0xFB90), hl                 ; 6747  2290fb       FB90H := start address
@@ -8377,31 +8501,31 @@ L6739:
 	pop hl                          ; 6755  e1
 	ld a, (hl)                      ; 6756  7e
 	cp 0x2C                         ; 6757  fe2c         "," follows?
-	jr z, L6767                     ; 6759  280c
+	jr z, .after_comma              ; 6759  280c
 	call EOCHK3                     ; 675B  cd6502       no: end of the statement?
-	jr nc, L6779                    ; 675E  3019         yes: save only this line
+	jr nc, .end_address             ; 675E  3019         yes: save only this line
 	ld a, 0x01                      ; 6760  3e01         error 1 (CY from EOCHK3)
 	ret                             ; 6762  c9
-L6763:
+.line_not_found:
 	ld a, 0x0B                      ; 6763  3e0b         line not found: error 11
 	scf                             ; 6765  37
 	ret                             ; 6766  c9
-L6767:
+.after_comma:
 	inc hl                          ; 6767  23
 	call EOCHK3                     ; 6768  cd6502       ";n,": save to the program end
-	jp nc, L66E7                    ; 676B  d2e766
-L676E:
+	jp nc, K_CSAVE.save_program     ; 676B  d2e766
+.end_line:
 	call EXPRESS                    ; 676E  cd7402       end line or label
 	call nc, CASLINEARG             ; 6771  d4c977
 	ret c                           ; 6774  d8
 	and a                           ; 6775  a7
-	jp nz, L66E2                    ; 6776  c2e266       not found: save to the program end
+	jp nz, K_CSAVE.check_end        ; 6776  c2e266       not found: save to the program end
 
 ; Compute the end address (after the end line) and check it against the start.
-L6779:
+.end_address:
 	push hl                         ; 6779  e5
 	call SRCHADRSWAP                ; 677A  cdd478
-L677D:
+.set_end:
 	in a, (P_BANK)                  ; 677D  db31         save the page-2 bank
 	push af                         ; 677F  f5
 	ld a, (LBFOUND)                 ; 6780  3ac3f1
@@ -8423,109 +8547,109 @@ L677D:
 	ld b, a                         ; 67A0  47
 	ld a, (0xFB95)                  ; 67A1  3a95fb
 	sub b                           ; 67A4  90           end bank before the start bank?
-	jr c, L67B6                     ; 67A5  380f
-	jr nz, L67C1                    ; 67A7  2018         after: range all right
+	jr c, .only_start_line          ; 67A5  380f
+	jr nz, .range_ok                ; 67A7  2018         after: range all right
 	ld hl, (0xFB93)                 ; 67A9  2a93fb
 	ld bc, (0xFB90)                 ; 67AC  ed4b90fb
 	sbc hl, bc                      ; 67B0  ed42         same bank: end after the start?
-	jr c, L67B6                     ; 67B2  3802
-	jr nz, L67C1                    ; 67B4  200b
+	jr c, .only_start_line          ; 67B2  3802
+	jr nz, .range_ok                ; 67B4  200b
 
 ; End before the start: the range becomes the start line alone.
-L67B6:
+.only_start_line:
 	ld hl, (0xFB90)                 ; 67B6  2a90fb       take the start line as the end line
 	ld a, (0xFB92)                  ; 67B9  3a92fb
 	ld (LBFOUND), a                 ; 67BC  32c3f1
-	jr L677D                        ; 67BF  18bc
-L67C1:
+	jr .set_end                     ; 67BF  18bc
+.range_ok:
 	pop hl                          ; 67C1  e1
-	jp L66E2                        ; 67C2  c3e266
+	jp K_CSAVE.check_end            ; 67C2  c3e266
 
 ; CSAVE ,A: list the lines into 256-byte blocks at F400H, each written as
 ; a data block (CMSAVEDATA); a line split at a block end is carried over.
-L67C5:
+.save_ascii:
 	call CASBLKF400                 ; 67C5  cdbc78       block list: 100H bytes at F400H
 	xor a                           ; 67C8  af
 	ld (0xF1B1), a                  ; 67C9  32b1f1       F1B1H := 0: clears all its flags
-L67CC:
+.next_line:
 	push de                         ; 67CC  d5
 	push bc                         ; 67CD  c5
 	call CSAVEANEXT                 ; 67CE  cd8679       next line -> HL, CY: end
-	jr nc, L67DB                    ; 67D1  3008         more lines
+	jr nc, .line_found              ; 67D1  3008         more lines
 	pop bc                          ; 67D3  c1
 	pop de                          ; 67D4  d1
 	ld a, 0x1A                      ; 67D5  3e1a         end: put 1AH (EOF) in the block
 	ld (de), a                      ; 67D7  12
-	jp L6717                        ; 67D8  c31767       and write the last block
-L67DB:
+	jp CASSAVEFILE.write_data       ; 67D8  c31767       and write the last block
+.line_found:
 	and a                           ; 67DB  a7
-	jr z, L67EE                     ; 67DC  2810         A = 0: an ordinary line
+	jr z, .list_line                ; 67DC  2810         A = 0: an ordinary line
 	ld hl, TXT99999                 ; 67DE  214f68       A <> 0 (FFH mark in the range): "99999" (?)
 	ld de, INBUF                    ; 67E1  111df2
 	ld bc, 0x0006                   ; 67E4  010600
 	ldir                            ; 67E7  edb0
 	ld hl, INBUF                    ; 67E9  211df2
-	jr L67FE                        ; 67EC  1810
-L67EE:
+	jr .copy_line                   ; 67EC  1810
+.list_line:
 	call LINLIST                    ; 67EE  cd5f02       line as text -> INBUF
 	ld hl, INBUF                    ; 67F1  211df2
 	push hl                         ; 67F4  e5
 	ld a, 0x3A                      ; 67F5  3e3a         find the ":" after the line number
-L67F7:
+.find_colon:
 	inc hl                          ; 67F7  23
 	cp (hl)                         ; 67F8  be
-	jr nz, L67F7                    ; 67F9  20fc
+	jr nz, .find_colon              ; 67F9  20fc
 	ld (hl), 0x20                   ; 67FB  3620         ":" -> space
 	pop hl                          ; 67FD  e1
-L67FE:
+.copy_line:
 	pop bc                          ; 67FE  c1
 	pop de                          ; 67FF  d1
 
 ; Copy the text line up to CR into the block; BC = room left in the block.
-L6800:
+.copy_rest:
 	ld a, 0x0D                      ; 6800  3e0d
-L6802:
+.copy_char:
 	cp (hl)                         ; 6802  be           CR?
 	ldi                             ; 6803  eda0
-	jr z, L6839                     ; 6805  2832         CR copied: line done
-	jp pe, L6802                    ; 6807  ea0268       block not full yet
+	jr z, .line_done                ; 6805  2832         CR copied: line done
+	jp pe, .copy_char               ; 6807  ea0268       block not full yet
 	ld a, (0xF1B1)                  ; 680A  3ab1f1       full in mid-line: F1B1H b0 := 1
 	set 0, a                        ; 680D  cbc7
 	ld (0xF1B1), a                  ; 680F  32b1f1
-L6812:
+.write_block:
 	push hl                         ; 6812  e5
 	call CMSAVEDATA                 ; 6813  cdfc64       write the full block
 	pop hl                          ; 6816  e1
-	jp c, L671A                     ; 6817  da1a67
+	jp c, CASSAVEFILE.check_error   ; 6817  da1a67
 	ld de, 0xF400                   ; 681A  1100f4       DE -> F400H, BC = 100H again
 	ld bc, 0x0100                   ; 681D  010001
 	ld a, (0xF1B1)                  ; 6820  3ab1f1
 	bit 0, a                        ; 6823  cb47         a line was cut off?
-	jr z, L67CC                     ; 6825  28a5         no: next line
+	jr z, .next_line                ; 6825  28a5         no: next line
 	push af                         ; 6827  f5
 	and 0xFA                        ; 6828  e6fa         clear b0 and b2
 	ld (0xF1B1), a                  ; 682A  32b1f1
 	pop af                          ; 682D  f1
 	bit 2, a                        ; 682E  cb57         LF still owed (b2)?
-	jr z, L6800                     ; 6830  28ce         no: copy the rest of the line
+	jr z, .copy_rest                ; 6830  28ce         no: copy the rest of the line
 	ld a, 0x0A                      ; 6832  3e0a         yes: LF first
 	ld (de), a                      ; 6834  12
 	inc de                          ; 6835  13
 	dec bc                          ; 6836  0b
-	jr L67CC                        ; 6837  1893
-L6839:
-	jp po, L6845                    ; 6839  e24568       CR filled the block?
+	jr .next_line                   ; 6837  1893
+.line_done:
+	jp po, .owe_lf                  ; 6839  e24568       CR filled the block?
 	ld a, 0x0A                      ; 683C  3e0a         no: CR LF
 	ld (de), a                      ; 683E  12
 	inc de                          ; 683F  13
 	dec c                           ; 6840  0d           room left?
-	jr nz, L67CC                    ; 6841  2089
-	jr L6812                        ; 6843  18cd         no: write the block
-L6845:
+	jr nz, .next_line               ; 6841  2089
+	jr .write_block                 ; 6843  18cd         no: write the block
+.owe_lf:
 	ld a, (0xF1B1)                  ; 6845  3ab1f1       b0 + b2: LF owed in the next block
 	or 0x05                         ; 6848  f605
 	ld (0xF1B1), a                  ; 684A  32b1f1
-	jr L6812                        ; 684D  18c3
+	jr .write_block                 ; 684D  18c3
 
 
 
@@ -8535,24 +8659,29 @@ L6845:
 TXT99999:
 	.db "99999", 0x0D               ; 684F
 
-; CSAVE M ["name";]#bank,start,end[,exec]: write a memory area as a
-; machine-code file (header type 1). The exec address FFFFH means none.
-L6855:
+
+
+;------------------------------------------------------------------------------
+; 6855H - CSAVE M ["name";]#bank,start,end[,exec]
+; Writes a memory area as a machine-code file (header type 1). The exec address FFFFH
+; means none.
+;------------------------------------------------------------------------------
+CSAVEMEM:
 	call SKIPMINUS1A                ; 6855  cdf477       skip "M", "-" without "1": error 1
-	jr c, L688E                     ; 6858  3834
+	jr c, .syntax_error             ; 6858  3834
 	ld a, 0x10                      ; 685A  3e10         header type 1 (machine code), name
 	call CASHDRFILL                 ; 685C  cd6e73
 	ret c                           ; 685F  d8
 	and a                           ; 6860  a7
-	jr nz, L6869                    ; 6861  2006         no name: "#" must follow
+	jr nz, .bank_arg                ; 6861  2006         no name: "#" must follow
 	ld a, (hl)                      ; 6863  7e
 	cp 0x3B                         ; 6864  fe3b         name: ";" must follow
-	jr nz, L688E                    ; 6866  2026
+	jr nz, .syntax_error            ; 6866  2026
 	inc hl                          ; 6868  23
-L6869:
+.bank_arg:
 	ld a, (hl)                      ; 6869  7e
 	cp 0x23                         ; 686A  fe23         "#"?
-	jr nz, L688E                    ; 686C  2020
+	jr nz, .syntax_error            ; 686C  2020
 	call CASGETBANK                 ; 686E  cd3778       bank 0..7 -> A b6-4 (error 40)
 	ret c                           ; 6871  d8
 	ld e, a                         ; 6872  5f
@@ -8560,19 +8689,19 @@ L6869:
 	ld (0xFB7E), de                 ; 6874  ed537efb     FB7EH, FB7FH := bank
 	ld a, (hl)                      ; 6878  7e
 	cp 0x2C                         ; 6879  fe2c
-	jr nz, L688E                    ; 687B  2011
+	jr nz, .syntax_error            ; 687B  2011
 	call CASGETNUM                  ; 687D  cd2178       start address
 	ret c                           ; 6880  d8
 	ld (0xFB90), de                 ; 6881  ed5390fb     FB90H, FB74H := start
 	ld (0xFB74), de                 ; 6885  ed5374fb
 	ld a, (hl)                      ; 6889  7e
 	cp 0x2C                         ; 688A  fe2c
-	jr z, L6892                     ; 688C  2804
-L688E:
+	jr z, .end_address              ; 688C  2804
+.syntax_error:
 	ld a, 0x01                      ; 688E  3e01         error 1 (syntax)
 	scf                             ; 6890  37
 	ret                             ; 6891  c9
-L6892:
+.end_address:
 	call CASGETNUM                  ; 6892  cd2178       end address
 	ret c                           ; 6895  d8
 	ld (0xFB93), de                 ; 6896  ed5393fb     FB93H := end
@@ -8585,19 +8714,19 @@ L6892:
 	ret c                           ; 68A4  d8
 	ld a, (hl)                      ; 68A5  7e
 	cp 0x2C                         ; 68A6  fe2c         exec address given?
-	jr z, L68B3                     ; 68A8  2809
+	jr z, .exec_address             ; 68A8  2809
 	ld a, 0xFF                      ; 68AA  3eff         no: FFFFH, FB7FH := FFH
 	ld d, a                         ; 68AC  57
 	ld e, a                         ; 68AD  5f
 	ld (0xFB7F), a                  ; 68AE  327ffb
-	jr L68B7                        ; 68B1  1804
-L68B3:
+	jr .set_exec                    ; 68B1  1804
+.exec_address:
 	call CASGETNUM                  ; 68B3  cd2178
 	ret c                           ; 68B6  d8
-L68B7:
+.set_exec:
 	ld (0xFB76), de                 ; 68B7  ed5376fb     FB76H := exec address
 	call EOCHK3                     ; 68BB  cd6502       end of the statement?
-	jr c, L688E                     ; 68BE  38ce
+	jr c, .syntax_error             ; 68BE  38ce
 
 ; Block list: one block start..end; a full 64 KB area needs a second
 ; block for the last byte (FFFFH).
@@ -8614,29 +8743,29 @@ L68B7:
 	sbc hl, de                      ; 68D4  ed52
 	ld de, 0x0001                   ; 68D6  110100
 	add hl, de                      ; 68D9  19
-	jr nc, L68DE                    ; 68DA  3002         below 64 KB?
+	jr nc, .block_1                 ; 68DA  3002         below 64 KB?
 	dec hl                          ; 68DC  2b           64 KB: FFFFH bytes and A = 1
 	inc a                           ; 68DD  3c
-L68DE:
+.block_1:
 	ld (0xFB9B), hl                 ; 68DE  229bfb       FB9BH := length of block 1
 	and a                           ; 68E1  a7
 	ld e, a                         ; 68E2  5f           E = length b16
-	jr nz, L68F3                    ; 68E3  200e
+	jr nz, .block_2                 ; 68E3  200e
 	call CASNOBLK2                  ; 68E5  cdce78       one block only
-L68E8:
+.save:
 	exx                             ; 68E8  d9
 	call CASMCHK                    ; 68E9  cd5d74       does the area fit? (CY: error)
 	exx                             ; 68EC  d9
-	jp c, L671C                     ; 68ED  da1c67
-	jp L66FE                        ; 68F0  c3fe66       write header and data
-L68F3:
+	jp c, CASEXIT                   ; 68ED  da1c67
+	jp CASSAVEFILE                  ; 68F0  c3fe66       write header and data
+.block_2:
 	ld (0xFB9E), hl                 ; 68F3  229efb       block 2 at FFFFH
 	xor a                           ; 68F6  af
 	inc hl                          ; 68F7  23
 	inc hl                          ; 68F8  23
 	call CASBLK2SET                 ; 68F9  cddd78       bank 0, 1 byte
 	dec hl                          ; 68FC  2b           HL = 0: total 10000H
-	jr L68E8                        ; 68FD  18e9
+	jr .save                        ; 68FD  18e9
 
 
 
@@ -8653,24 +8782,24 @@ K_CHAIN:
 	ret nz                          ; 6902  c0           yes: error 24
 	call ISRESERVE                  ; 6903  cdb278       symbol byte 1
 	bit 6, a                        ; 6906  cb77         RUN mode (b6)?
-	jr z, L6939                     ; 6908  282f         no: error 1
+	jr z, .syntax_error             ; 6908  282f         no: error 1
 	call SKIPMINUS1                 ; 690A  cdf577       "-" without "1": error 1
-	jr c, L6939                     ; 690D  382a
+	jr c, .syntax_error             ; 690D  382a
 	call CASHDRTYPE1                ; 690F  cd4973       header type, name
 	ret c                           ; 6912  d8
 	and a                           ; 6913  a7           A <> 0: no name given
 	ld a, (hl)                      ; 6914  7e
-	jr nz, L693D                    ; 6915  2026
+	jr nz, .no_name                 ; 6915  2026
 	cp 0x0D                         ; 6917  fe0d         end of the line: no start line
-	jr z, L6943                     ; 6919  2828
+	jr z, .no_start_line            ; 6919  2828
 	cp 0x2C                         ; 691B  fe2c         ",": start line follows
-	jr nz, L6943                    ; 691D  2024
+	jr nz, .no_start_line           ; 691D  2024
 	inc hl                          ; 691F  23
-L6920:
+.start_line:
 	call EXPRESS                    ; 6920  cd7402       line number or label
 	ret c                           ; 6923  d8
 	cp 0xD0                         ; 6924  fed0         label (string)?
-	jr z, L6948                     ; 6926  2820         yes: keep it in XX
+	jr z, CHAINLOAD                 ; 6926  2820         yes: keep it in XX
 	call CHKLINENO                  ; 6928  cdf078       line 1..FEFFH? (error 19)
 	ret c                           ; 692B  d8
 	push hl                         ; 692C  e5
@@ -8681,21 +8810,25 @@ L6920:
 	inc hl                          ; 6934  23
 	ld (hl), d                      ; 6935  72
 	pop hl                          ; 6936  e1
-	jr L6948                        ; 6937  180f
-L6939:
+	jr CHAINLOAD                    ; 6937  180f
+.syntax_error:
 	ld a, 0x01                      ; 6939  3e01         error 1 (syntax)
 	scf                             ; 693B  37
 	ret                             ; 693C  c9
-L693D:
+.no_name:
 	cp 0x0D                         ; 693D  fe0d
-	jr z, L6943                     ; 693F  2802
-	jr L6920                        ; 6941  18dd
-L6943:
+	jr z, .no_start_line            ; 693F  2802
+	jr .start_line                  ; 6941  18dd
+.no_start_line:
 	ld a, 0xFF                      ; 6943  3eff         XX+4 := FFH: no start line
 	ld (0xFA04), a                  ; 6945  3204fa
 
-; Keep the start target and load as CLOAD with F879H := 20H (CHAIN).
-L6948:
+
+
+;------------------------------------------------------------------------------
+; 6948H - Keeps the start target and loads as CLOAD with F879H := 20H (CHAIN)
+;------------------------------------------------------------------------------
+CHAINLOAD:
 	push hl                         ; 6948  e5
 	ld hl, XX                       ; 6949  2100fa       XX (8 bytes) -> FB80H
 	ld de, 0xFB80                   ; 694C  1180fb
@@ -8706,12 +8839,12 @@ L6948:
 	ld (0xF879), a                  ; 6957  3279f8
 	ld a, (hl)                      ; 695A  7e
 	cp 0x0D                         ; 695B  fe0d         end of the line?
-	jr nz, L69B6                    ; 695D  2057         no: error 1 (in K_CLOAD)
+	jr nz, CLOADSYNTAX              ; 695D  2057         no: error 1 (in K_CLOAD)
 	push hl                         ; 695F  e5
 	ld hl, 0x0000                   ; 6960  210000
 	ld (CURLINE), hl                ; 6963  229cf8       CURLINE := 0: as in direct mode (?)
 	pop hl                          ; 6966  e1
-	jr L69C7                        ; 6967  185e         load (K_CLOAD)
+	jr CLOADFILE                    ; 6967  185e         load (K_CLOAD)
 
 
 
@@ -8723,7 +8856,7 @@ L6948:
 K_MERGE:
 	call ISRESERVE                  ; 6969  cdb278       RESERVE mode?
 	ld a, 0x40                      ; 696C  3e40         F879H := 40H (MERGE)
-	jr z, L6975                     ; 696E  2805         no: as CLOAD
+	jr z, CLOADFLAGS                ; 696E  2805         no: as CLOAD
 	ld a, 0x1A                      ; 6970  3e1a         yes: error 26
 	scf                             ; 6972  37
 	ret                             ; 6973  c9
@@ -8746,8 +8879,12 @@ K_MERGE:
 K_CLOAD:
 	xor a                           ; 6974  af           F879H := 0 (plain CLOAD)
 
-; MERGE enters here with A = 40H.
-L6975:
+
+
+;------------------------------------------------------------------------------
+; 6975H - CLOAD with the command flags in A (MERGE enters here with A = 40H)
+;------------------------------------------------------------------------------
+CLOADFLAGS:
 	ld de, 0xF879                   ; 6975  1179f8       F879H := command flags
 	ld (de), a                      ; 6978  12
 	call CASWPCHK                   ; 6979  cd9278       write-protect switch on?
@@ -8755,57 +8892,66 @@ L6975:
 	ld a, (de)                      ; 697D  1a
 	bit 6, a                        ; 697E  cb77         MERGE (b6)?
 	ld a, (hl)                      ; 6980  7e
-	jr nz, L6992                    ; 6981  200f         yes: no M / ? forms
+	jr nz, .file_name               ; 6981  200f         yes: no M / ? forms
 	cp 0x4D                         ; 6983  fe4d         CLOAD M?
-	jp z, L6BEA                     ; 6985  caea6b
+	jp z, CASVERIFYERR.cload_m      ; 6985  caea6b
 	cp 0x3F                         ; 6988  fe3f         CLOAD? (verify)?
-	jr nz, L6992                    ; 698A  2006
+	jr nz, .file_name               ; 698A  2006
 	ld a, (de)                      ; 698C  1a
 	set 3, a                        ; 698D  cbdf         F879H b3 := 1 (verify)
 	ld (de), a                      ; 698F  12
 	inc hl                          ; 6990  23           past the '?'
 	ld a, (hl)                      ; 6991  7e
-L6992:
+.file_name:
 	call ISMINUS1                   ; 6992  cdf677       "-1"? HL -> one before the next item
-	jr c, L69B6                     ; 6995  381f         '-' without '1': error 1
+	jr c, CLOADSYNTAX               ; 6995  381f         '-' without '1': error 1
 	call CASHDRTYPE1                ; 6997  cd4973       header type 21H (22H RESERVE), name
 	ret c                           ; 699A  d8
 	call ISRESERVE                  ; 699B  cdb278       status symbol byte 1
 	bit 6, a                        ; 699E  cb77         RUN mode (b6)?
-	jr z, L69C2                     ; 69A0  2820         no: the statement must end here
+	jr z, CLOADSYNTAX.check_end     ; 69A0  2820         no: the statement must end here
 	call CASVERIFY                  ; 69A2  cd3379       CLOAD? or MERGE: no ",R"
-	jr nz, L69C2                    ; 69A5  201b
+	jr nz, CLOADSYNTAX.check_end    ; 69A5  201b
 	bit 6, a                        ; 69A7  cb77
-	jr nz, L69C2                    ; 69A9  2017
+	jr nz, CLOADSYNTAX.check_end    ; 69A9  2017
 	ld a, (hl)                      ; 69AB  7e           ","?
 	cp 0x2C                         ; 69AC  fe2c
-	jr nz, L69C2                    ; 69AE  2012
+	jr nz, CLOADSYNTAX.check_end    ; 69AE  2012
 	inc hl                          ; 69B0  23
 	ld a, (hl)                      ; 69B1  7e
 	cp 0x52                         ; 69B2  fe52         ",R"?
-	jr z, L69BA                     ; 69B4  2804
+	jr z, CLOADSYNTAX.run_option    ; 69B4  2804
 
-; Error 1 (syntax).
-L69B6:
+
+
+;------------------------------------------------------------------------------
+; 69B6H - Error 1 (syntax)
+;------------------------------------------------------------------------------
+CLOADSYNTAX:
 	ld a, 0x01                      ; 69B6  3e01         error 1
 	scf                             ; 69B8  37
 	ret                             ; 69B9  c9
 
 ; ",R": FA04H := 0 (RUN after loading), then CHAIN's tail (6948H) saves XX
 ; and sets F879H := 20H.
-L69BA:
+.run_option:
 	xor a                           ; 69BA  af           FA04H := 0: RUN from the start
 	ld (0xFA04), a                  ; 69BB  3204fa
 	inc hl                          ; 69BE  23
-	jp L6948                        ; 69BF  c34869
-L69C2:
+	jp CHAINLOAD                    ; 69BF  c34869
+.check_end:
 	ld a, (hl)                      ; 69C2  7e           end of the statement?
 	cp 0x0D                         ; 69C3  fe0d
-	jr nz, L69B6                    ; 69C5  20ef         no: error 1
+	jr nz, CLOADSYNTAX              ; 69C5  20ef         no: error 1
 
+
+
+;------------------------------------------------------------------------------
+; 69C7H - Loads the program file (CLOAD, MERGE, CHAIN)
 ; Load: also entered from CHAIN. Keep the page-2 bank (E) and the text pointer
 ; for the exit at 671CH, find the area and the free room, then the file.
-L69C7:
+;------------------------------------------------------------------------------
+CLOADFILE:
 	in a, (P_BANK)                  ; 69C7  db31         save the page-2 bank
 	ld e, a                         ; 69C9  5f
 	push de                         ; 69CA  d5
@@ -8814,82 +8960,82 @@ L69C7:
 	bit 6, (hl)                     ; 69CF  cb76         MERGE?
 	call nz, CASPRGRANGE            ; 69D1  c44c79       yes: empty program -> plain CLOAD
 	call CASAREA                    ; 69D4  cd1574       TITLE slot area, bank mapped
-	jp c, L671C                     ; 69D7  da1c67       protected: error 24
+	jp c, CASEXIT                   ; 69D7  da1c67       protected: error 24
 	call CASVERIFY                  ; 69DA  cd3379       CLOAD?
-	jr nz, L69E7                    ; 69DD  2008         yes: list of the program in memory
+	jr nz, .verify_area             ; 69DD  2008         yes: list of the program in memory
 	call CASFREEBLKS                ; 69DF  cd6371       no: list of the free area -> E:HL
-	jp c, L671C                     ; 69E2  da1c67       no area: error 22
-	jr L69EA                        ; 69E5  1803
-L69E7:
+	jp c, CASEXIT                   ; 69E2  da1c67       no area: error 22
+	jr .find_file                   ; 69E5  1803
+.verify_area:
 	call CASPRGBLKS                 ; 69E7  cd3d70       program length -> E:HL (to compare)
-L69EA:
+.find_file:
 	ld (0xFB72), hl                 ; 69EA  2272fb       FB72H := room / length
 	ld a, e                         ; 69ED  7b
 	ld (0xFB7D), a                  ; 69EE  327dfb       FB7DH := its b16
 	call CASFINDHDR                 ; 69F1  cd9774       find the file's header (-> INBUF)
-	jp c, L6B4C                     ; 69F4  da4c6b       tape error / BREAK
+	jp c, CASLOADERR                ; 69F4  da4c6b       tape error / BREAK
 	ld hl, (0xFB72)                 ; 69F7  2a72fb       C:HL = room (or the program length)
 	ld a, (0xFB7D)                  ; 69FA  3a7dfb
 	ld c, a                         ; 69FD  4f
 	call IS1500MODE                 ; 69FE  cd6866       PC-1500 mode?
-	jr nz, L6A1C                    ; 6A01  2019
+	jr nz, .pc1500_length           ; 6A01  2019
 	ld a, (INBUF)                   ; 6A03  3a1df2       header type
 	bit 2, a                        ; 6A06  cb57         ASCII file (b2)?
-	jp nz, L6D33                    ; 6A08  c2336d       yes: tokenize it line by line
+	jp nz, CASVERIFYERR.ascii_file  ; 6A08  c2336d       yes: tokenize it line by line
 	ld de, (0xF22F)                 ; 6A0B  ed5b2ff2     B:DE = file length (header +12H, +1DH)
 	ld a, (0xF23A)                  ; 6A0F  3a3af2
 	ld b, a                         ; 6A12  47
 	call ISRESERVE                  ; 6A13  cdb278       RESERVE mode?
 	scf                             ; 6A16  37           no: CY, the room must exceed the length
-	jr z, L6A2B                     ; 6A17  2812
+	jr z, .check_length             ; 6A17  2812
 	xor a                           ; 6A19  af           RESERVE: NC, exact length
-	jr L6A2B                        ; 6A1A  180f
-L6A1C:
+	jr .check_length                ; 6A1A  180f
+.pc1500_length:
 	ld de, (0xF239)                 ; 6A1C  ed5b39f2     PC-1500 header +1CH: length - 1, big-endian
 	ld a, e                         ; 6A20  7b
 	ld e, d                         ; 6A21  5a
 	ld d, a                         ; 6A22  57
 	call ISRESERVE                  ; 6A23  cdb278       RESERVE mode?
-	jr nz, L6A29                    ; 6A26  2001
+	jr nz, .length_high             ; 6A26  2001
 	inc de                          ; 6A28  13           no: + 1 = the byte count (FFH included)
-L6A29:
+.length_high:
 	xor a                           ; 6A29  af           B := 0, NC
 	ld b, a                         ; 6A2A  47
-L6A2B:
+.check_length:
 	call CASVERIFY                  ; 6A2B  cd3379       CLOAD?
-	jp nz, L6B71                    ; 6A2E  c2716b       yes: compare lengths, then verify
+	jp nz, CASVERIFYERR.verify_program ; 6A2E  c2716b       yes: compare lengths, then verify
 	push af                         ; 6A31  f5
 	call ISRESERVE                  ; 6A32  cdb278       RESERVE mode?
-	jr nz, L6A4C                    ; 6A35  2015         yes: lengths must be equal
+	jr nz, .same_length             ; 6A35  2015         yes: lengths must be equal
 	pop af                          ; 6A37  f1
 	sbc hl, de                      ; 6A38  ed52         room - length (- 1)
 	ld a, c                         ; 6A3A  79
 	sbc a, b                        ; 6A3B  98
-	jr nc, L6A55                    ; 6A3C  3017         fits: trim the block list
+	jr nc, .cut_list                ; 6A3C  3017         fits: trim the block list
 
 ; Error 22: the file does not fit. In PC-1500 mode the motor still runs after
 ; the header (CMRDHDR leaves it on there).
-L6A3E:
+.no_room:
 	call IS1500MODE                 ; 6A3E  cd6866
-	jr z, L6A46                     ; 6A41  2803
+	jr z, .error_22                 ; 6A41  2803
 	call CMINTON                    ; 6A43  cd5d66       PC-1500: motor off, mask restored
-L6A46:
+.error_22:
 	ld a, 0x16                      ; 6A46  3e16         error 22
 	scf                             ; 6A48  37
-	jp L671C                        ; 6A49  c31c67
-L6A4C:
+	jp CASEXIT                      ; 6A49  c31c67
+.same_length:
 	pop af                          ; 6A4C  f1
 	sbc hl, de                      ; 6A4D  ed52         RESERVE: same length?
-	jr nz, L6A3E                    ; 6A4F  20ed         no: error 22
+	jr nz, .no_room                 ; 6A4F  20ed         no: error 22
 	ld a, c                         ; 6A51  79
 	sbc a, b                        ; 6A52  98
-	jr nz, L6A3E                    ; 6A53  20e9
+	jr nz, .no_room                 ; 6A53  20e9
 
 ; Cut the block list to the file length B:DE: the block where the length
 ; runs out gets the rest, the next entry becomes the end mark.
-L6A55:
+.cut_list:
 	ld hl, 0xFB9B                   ; 6A55  219bfb       HL -> length of the first block
-L6A58:
+.cut_block:
 	ld c, (hl)                      ; 6A58  4e
 	inc hl                          ; 6A59  23
 	ld a, (hl)                      ; 6A5A  7e
@@ -8900,7 +9046,7 @@ L6A58:
 	xor a                           ; 6A5F  af           block length >= rest?
 	sbc hl, de                      ; 6A60  ed52
 	sbc a, b                        ; 6A62  98
-	jr nc, L6A77                    ; 6A63  3012         yes: last block
+	jr nc, .last_block              ; 6A63  3012         yes: last block
 	ex de, hl                       ; 6A65  eb
 	pop de                          ; 6A66  d1
 	xor a                           ; 6A67  af
@@ -8915,8 +9061,8 @@ L6A58:
 	inc hl                          ; 6A72  23
 	inc hl                          ; 6A73  23
 	inc hl                          ; 6A74  23
-	jr L6A58                        ; 6A75  18e1
-L6A77:
+	jr .cut_block                   ; 6A75  18e1
+.last_block:
 	pop hl                          ; 6A77  e1
 	pop hl                          ; 6A78  e1
 	ld (hl), d                      ; 6A79  72           block length := rest
@@ -8926,13 +9072,13 @@ L6A77:
 	inc hl                          ; 6A7D  23
 	ld (hl), 0x80                   ; 6A7E  3680         next bank byte := 80H (end)
 	call CMLOADDATA                 ; 6A80  cd4165       read the blocks (IOCS 07H)
-	jp c, L6B22                     ; 6A83  da226b       tape error: clean up
+	jp c, .load_failed              ; 6A83  da226b       tape error: clean up
 	call ISRESERVE                  ; 6A86  cdb278       RESERVE mode?
-	jp nz, L671C                    ; 6A89  c21c67       yes: done
+	jp nz, CASEXIT                  ; 6A89  c21c67       yes: done
 
 ; End of a load (also from the ASCII load, HL -> after the data): write the
 ; FFH end mark, set the bank and start pointers, PRGADR / BASPARES.
-L6A8C:
+.end_load:
 	call CMINTOFF                   ; 6A8C  cd5466
 	in a, (P_BANK)                  ; 6A8F  db31         bank bits of the last block
 	and 0x70                        ; 6A91  e670
@@ -8942,14 +9088,14 @@ L6A8C:
 	pop de                          ; 6A98  d1           DE -> after the data
 	dec de                          ; 6A99  1b           last byte
 	call IS1500MODE                 ; 6A9A  cd6866       PC-1500: the FFH came with the data
-	jr nz, L6AB9                    ; 6A9D  201a
+	jr nz, .resplit                 ; 6A9D  201a
 	inc de                          ; 6A9F  13           after the data again
 	ld a, 0x05                      ; 6AA0  3e05         last bank (index 5)?
 	cp c                            ; 6AA2  b9
-	jr z, L6AB6                     ; 6AA3  2811
+	jr z, .end_mark                 ; 6AA3  2811
 	ld a, d                         ; 6AA5  7a           end at C000H?
 	cp 0xC0                         ; 6AA6  fec0
-	jr c, L6AB6                     ; 6AA8  380c
+	jr c, .end_mark                 ; 6AA8  380c
 	inc c                           ; 6AAA  0c           yes: next bank, at 8000H
 	inc hl                          ; 6AAB  23           HL -> next ADTBL entry (CASMTB left HL)
 	ld a, (hl)                      ; 6AAC  7e
@@ -8957,14 +9103,14 @@ L6A8C:
 	ld e, a                         ; 6AAF  5f
 	call CMBANK                     ; 6AB0  cd0466
 	ld de, 0x8000                   ; 6AB3  110080
-L6AB6:
+.end_mark:
 	ld a, 0xFF                      ; 6AB6  3eff         FFH end mark after the program
 	ld (de), a                      ; 6AB8  12
-L6AB9:
+.resplit:
 	call CASLOADBLKS                ; 6AB9  cd1c75       re-split the lines at the bank ends
 	ld a, (0xF1AD)                  ; 6ABC  3aadf1       restore the interrupt mask
 	out (P_ZMSK), a                 ; 6ABF  d335
-	jr c, L6B16                     ; 6AC1  3853         failed: clean up, error 22
+	jr c, .resplit_failed           ; 6AC1  3853         failed: clean up, error 22
 	ld a, (0xFB98)                  ; 6AC3  3a98fb       bank of the first block
 	ld b, a                         ; 6AC6  47
 	call CASMTB                     ; 6AC7  cd6878       its ADTBL index -> C
@@ -8975,30 +9121,30 @@ L6AB9:
 	ld hl, 0xFB8D                   ; 6AD0  218dfb       FB8DH b2: start moved to the next bank?
 	bit 2, (hl)                     ; 6AD3  cb56
 	exx                             ; 6AD5  d9
-	jr z, L6AD9                     ; 6AD6  2801
+	jr z, .set_bank                 ; 6AD6  2801
 	inc a                           ; 6AD8  3c           yes: start bank + 1
-L6AD9:
+.set_bank:
 	ld (LBMERGE), a                 ; 6AD9  32c4f1       LBMERGE := start bank
 	bit 6, b                        ; 6ADC  cb70         MERGE?
-	jr nz, L6AE3                    ; 6ADE  2003
+	jr nz, .start_address           ; 6ADE  2003
 	ld (LBCUR), a                   ; 6AE0  32c1f1       no: LBCUR := start bank
-L6AE3:
+.start_address:
 	ld hl, (0xFB99)                 ; 6AE3  2a99fb       start address
 	exx                             ; 6AE6  d9
 	bit 2, (hl)                     ; 6AE7  cb56
 	exx                             ; 6AE9  d9
-	jr z, L6AEF                     ; 6AEA  2803
+	jr z, .set_start                ; 6AEA  2803
 	ld hl, 0x8001                   ; 6AEC  210180       moved: start at 8001H
-L6AEF:
+.set_start:
 	ld a, h                         ; 6AEF  7c           program-address form
 	xor 0x80                        ; 6AF0  ee80
 	ld h, l                         ; 6AF2  65
 	ld l, a                         ; 6AF3  6f
 	ld (EDITHEAD), hl               ; 6AF4  2269f8       EDITHEAD := start
 	bit 6, b                        ; 6AF7  cb70         MERGE?
-	jr nz, L6AFE                    ; 6AF9  2003
+	jr nz, .set_pointers            ; 6AF9  2003
 	ld (CURTOP), hl                 ; 6AFB  229ef8       no: CURTOP := start
-L6AFE:
+.set_pointers:
 	call PRGADR                     ; 6AFE  cdf402       BASIC start / end addresses
 	call BASPARES                   ; 6B01  cd1203
 	pop hl                          ; 6B04  e1           PROCPTR := the text pointer
@@ -9009,11 +9155,11 @@ L6AFE:
 	ld a, (0xF879)                  ; 6B0D  3a79f8
 	bit 5, a                        ; 6B10  cb6f         CHAIN / ",R" (b5)?
 	ret z                           ; 6B12  c8           no: done, NC
-	jp L6B90                        ; 6B13  c3906b       yes: run it
+	jp CASVERIFYERR.run_loaded      ; 6B13  c3906b       yes: run it
 
 ; CASLOADBLKS failed: map the block of the data end (FB92H, as CASLOADBLKS
 ; left it), HL := that end (FB90H), code 4 (error 22).
-L6B16:
+.resplit_failed:
 	ld a, (0xFB92)                  ; 6B16  3a92fb
 	ld c, a                         ; 6B19  4f
 	call CASMAPBANK                 ; 6B1A  cd0478
@@ -9022,14 +9168,14 @@ L6B16:
 
 ; Load failed (A = code, HL -> end): in RESERVE mode clear the area, else
 ; leave an empty program (FFH at the start, end := start), then translate.
-L6B22:
+.load_failed:
 	push af                         ; 6B22  f5
 	call ISRESERVE                  ; 6B23  cdb278       RESERVE mode?
-	jr nz, L6B5F                    ; 6B26  2037         yes: clear the RESERVE area
+	jr nz, CASVERIFYERR.clear_reserve ; 6B26  2037         yes: clear the RESERVE area
 	call CASBANKCHK                 ; 6B28  cd2277       S0: check the end against VARPTR
 	ld a, (0xF879)                  ; 6B2B  3a79f8
 	bit 6, a                        ; 6B2E  cb77         MERGE?
-	jr nz, L6B48                    ; 6B30  2016         yes: keep the old program
+	jr nz, .spare_room              ; 6B30  2016         yes: keep the old program
 	ld a, (0xFB98)                  ; 6B32  3a98fb       map the bank of the first block
 	call CASMAPBANK2                ; 6B35  cd0d78
 	ld b, c                         ; 6B38  41           B := its bank bits (C from CASMAPBANK2)
@@ -9039,232 +9185,241 @@ L6B22:
 	ex de, hl                       ; 6B41  eb           DE = start
 	call CASSETEND                  ; 6B42  cdd374       end := start: the program is empty
 	call PRGADR                     ; 6B45  cdf402
-L6B48:
+.spare_room:
 	call BASPARES                   ; 6B48  cd1203
-L6B4B:
+.pop_code:
 	pop af                          ; 6B4B  f1
 
+
+
+;------------------------------------------------------------------------------
+; 6B4CH - Error exit: translates a tape / load code into the BASIC error
 ; Error exit: A = tape / load code (0 = BREAK, no error), translated through
 ; the table at 6B6BH: 1 -> 44, 2 -> 43, 3 -> 44, 4 -> 22, 5 -> 40, 6 -> 112.
-L6B4C:
+;------------------------------------------------------------------------------
+CASLOADERR:
 	and a                           ; 6B4C  a7           code 0 (BREAK)?
-	jr z, L6B58                     ; 6B4D  2809         yes: no error, NC
-L6B4F:
+	jr z, .exit                     ; 6B4D  2809         yes: no error, NC
+.translate:
 	ld hl, 0x6B6A                   ; 6B4F  216a6b       table base - 1 (index from 1)
 	ld e, a                         ; 6B52  5f
 	ld d, 0x00                      ; 6B53  1600
 	add hl, de                      ; 6B55  19
 	ld a, (hl)                      ; 6B56  7e           BASIC error number
 	scf                             ; 6B57  37
-L6B58:
-	jp L671C                        ; 6B58  c31c67
+.exit:
+	jp CASEXIT                      ; 6B58  c31c67
 
-; Code 2: error 43 (verify mismatch).
-L6B5B:
+
+
+;------------------------------------------------------------------------------
+; 6B5BH - Verify mismatch exit (code 2: error 43)
+;------------------------------------------------------------------------------
+CASVERIFYERR:
 	ld a, 0x02                      ; 6B5B  3e02         code 2: error 43
-	jr L6B4F                        ; 6B5D  18f0
+	jr CASLOADERR.translate         ; 6B5D  18f0
 
 ; RESERVE mode: clear the BDH bytes of the RESERVE area.
-L6B5F:
+.clear_reserve:
 	ld hl, (0xFB99)                 ; 6B5F  2a99fb       the area
 	xor a                           ; 6B62  af
 	ld b, 0xBD                      ; 6B63  06bd
-L6B65:
+.clear_byte:
 	ld (hl), a                      ; 6B65  77
 	inc hl                          ; 6B66  23
-	djnz L6B65                      ; 6B67  10fc
-	jr L6B4B                        ; 6B69  18e0
+	djnz .clear_byte                ; 6B67  10fc
+	jr CLOADFILE.pop_code           ; 6B69  18e0
 	.db 0x2C, 0x2B, 0x2C, 0x16, 0x28, 0x70 ; 6B6B
 
 ; CLOAD?: the lengths must be equal, then compare the data (IOCS 08H).
-L6B71:
+.verify_program:
 	xor a                           ; 6B71  af
 	sbc hl, de                      ; 6B72  ed52         program length = file length?
-	jr nz, L6B7A                    ; 6B74  2004
+	jr nz, .length_differs          ; 6B74  2004
 	ld a, c                         ; 6B76  79
 	sbc a, b                        ; 6B77  98
-	jr z, L6B88                     ; 6B78  280e
-L6B7A:
+	jr z, .compare                  ; 6B78  280e
+.length_differs:
 	call IS1500MODE                 ; 6B7A  cd6866
-	jr z, L6B82                     ; 6B7D  2803
+	jr z, .error_43                 ; 6B7D  2803
 	call CMINTON                    ; 6B7F  cd5d66       PC-1500: motor off, mask restored
-L6B82:
+.error_43:
 	ld a, 0x2B                      ; 6B82  3e2b         different length: error 43
 	scf                             ; 6B84  37
-L6B85:
-	jp L671C                        ; 6B85  c31c67
-L6B88:
+.exit:
+	jp CASEXIT                      ; 6B85  c31c67
+.compare:
 	call CMVFYDATA                  ; 6B88  cd3865       compare with memory (IOCS 08H)
-	jp c, L6B4C                     ; 6B8B  da4c6b       mismatch / tape error: translate
-	jr L6B85                        ; 6B8E  18f5
+	jp c, CASLOADERR                ; 6B8B  da4c6b       mismatch / tape error: translate
+	jr .exit                        ; 6B8E  18f5
 
 ; CHAIN or CLOAD ...,R: restore the saved argument to XX and start the
 ; program. FA04H (XX+4) = 0 RUN, FFH no line, D0H label, else a line number.
-L6B90:
+.run_loaded:
 	ld de, XX                       ; 6B90  1100fa       XX := the argument saved at FB80H
 	ld hl, 0xFB80                   ; 6B93  2180fb
 	ld bc, 0x0008                   ; 6B96  010800
 	ldir                            ; 6B99  edb0
 	ld a, (0xFA04)                  ; 6B9B  3a04fa
 	or a                            ; 6B9E  b7           0: RUN?
-	jr nz, L6BA6                    ; 6B9F  2005
+	jr nz, .not_run                 ; 6B9F  2005
 	call RUNSET                     ; 6BA1  cd9502       yes: set up RUN
-	jr L6BAC                        ; 6BA4  1806
-L6BA6:
+	jr .from_start                  ; 6BA4  1806
+.not_run:
 	inc a                           ; 6BA6  3c           FFH: no line?
-	jr nz, L6BBB                    ; 6BA7  2012
+	jr nz, .label_or_line           ; 6BA7  2012
 	call BASTACKRES                 ; 6BA9  cd8002       yes: from the start
-L6BAC:
+.from_start:
 	ld hl, (EDITHEAD)               ; 6BAC  2a69f8       program start
 	call HLSWAP80                   ; 6BAF  cdd778
 	ex de, hl                       ; 6BB2  eb           DE = start address
 	ld a, (LBMERGE)                 ; 6BB3  3ac4f1       A = its bank
-L6BB6:
+.run:
 	res 7, h                        ; 6BB6  cbbc         H b7 := 0: GOLINE keeps CURTOP / LBCUR
 	jp AUTORUN                      ; 6BB8  c38f02       run from bank A, DE
-L6BBB:
+.label_or_line:
 	cp 0xD0                         ; 6BBB  fed0         label (string)?
-	jr c, L6BCB                     ; 6BBD  380c
+	jr c, .line_number              ; 6BBD  380c
 	call STRARGHL                   ; 6BBF  cd0079       HL -> label text, BC = length
 	call LBSCH2                     ; 6BC2  cdd102       search it in the TITLE slot
-	jr nc, L6BDE                    ; 6BC5  3017         found
+	jr nc, .run_line                ; 6BC5  3017         found
 
 ; Error 11: line or label not found.
-L6BC7:
+.line_not_found:
 	ld a, 0x0B                      ; 6BC7  3e0b         error 11
 	scf                             ; 6BC9  37
 	ret                             ; 6BCA  c9
-L6BCB:
+.line_number:
 	ld de, (0xFA05)                 ; 6BCB  ed5b05fa     the line number
 	call LINSRH                     ; 6BCF  cd8c02       find the line
-	jr c, L6BC7                     ; 6BD2  38f3         none: error 11
+	jr c, .line_not_found           ; 6BD2  38f3         none: error 11
 	ld hl, (SRCHLINE)               ; 6BD4  2aa8f8       line found (big-endian)
 	ld a, h                         ; 6BD7  7c
 	ld h, l                         ; 6BD8  65
 	ld l, a                         ; 6BD9  6f
 	sbc hl, de                      ; 6BDA  ed52         exactly this line?
-	jr nz, L6BC7                    ; 6BDC  20e9         no: error 11
-L6BDE:
+	jr nz, .line_not_found          ; 6BDC  20e9         no: error 11
+.run_line:
 	call BASTACKRES                 ; 6BDE  cd8002
 	call SRCHADRSWAP                ; 6BE1  cdd478       its address
 	ex de, hl                       ; 6BE4  eb
 	ld a, (LBFOUND)                 ; 6BE5  3ac3f1       its bank
-	jr L6BB6                        ; 6BE8  18cc
+	jr .run                         ; 6BE8  18cc
 
 ; CLOAD M [-1]["name";][#bank,address]: load a machine-code file. Native
 ; mode without '#' takes bank and address from the header; PC-1500 mode takes
 ; [address] without '#' (bank 0). Afterwards the code is started when the
 ; header asks for it (6CCBH).
-L6BEA:
+.cload_m:
 	ld a, 0x10                      ; 6BEA  3e10         F879H := 10H (CLOAD M)
 	ld (de), a                      ; 6BEC  12
 	call SKIPMINUS1A                ; 6BED  cdf477       skip "-1" after the M
-	jr c, L6C2B                     ; 6BF0  3839         '-' without '1': error 1
+	jr c, .syntax_error             ; 6BF0  3839         '-' without '1': error 1
 	ld a, 0x10                      ; 6BF2  3e10         header type 10H, name
 	call CASHDRTYPE2                ; 6BF4  cd5173
 	ret c                           ; 6BF7  d8
 	and a                           ; 6BF8  a7           a name given (A = 0)?
-	jr nz, L6C01                    ; 6BF9  2006         no
+	jr nz, .bank_option             ; 6BF9  2006         no
 	ld a, (hl)                      ; 6BFB  7e
 	cp 0x3B                         ; 6BFC  fe3b         yes: ';' must follow
-	jr nz, L6C2B                    ; 6BFE  202b         no: error 1, also when "x" ends the line
+	jr nz, .syntax_error            ; 6BFE  202b         no: error 1, also when "x" ends the line
 	inc hl                          ; 6C00  23
-L6C01:
+.bank_option:
 	ld a, (hl)                      ; 6C01  7e
 	cp 0x23                         ; 6C02  fe23         '#bank'?
-	jr z, L6C12                     ; 6C04  280c
+	jr z, .bank_arg                 ; 6C04  280c
 	call IS1500MODE                 ; 6C06  cd6866       PC-1500 mode?
-	jr nz, L6C2F                    ; 6C09  2024
+	jr nz, .pc1500_no_bank          ; 6C09  2024
 	ld a, 0xFF                      ; 6C0B  3eff         no: FB92H := FFH (header's place)
 	ld (0xFB92), a                  ; 6C0D  3292fb
-	jr L6C26                        ; 6C10  1814
-L6C12:
+	jr .check_end                   ; 6C10  1814
+.bank_arg:
 	call CASGETBANK                 ; 6C12  cd3778       bank 0..7 -> A (b6-4)
 	ret c                           ; 6C15  d8
 	ld (0xFB92), a                  ; 6C16  3292fb       FB92H := bank bits
 	ld a, (hl)                      ; 6C19  7e
 	cp 0x2C                         ; 6C1A  fe2c         ",address"?
-	jr nz, L6C3B                    ; 6C1C  201d
-L6C1E:
+	jr nz, .no_address              ; 6C1C  201d
+.address:
 	call CASGETNUM                  ; 6C1E  cd2178       address -> DE
 	ret c                           ; 6C21  d8
-L6C22:
+.set_address:
 	ld (0xFB90), de                 ; 6C22  ed5390fb     FB90H := load address
-L6C26:
+.check_end:
 	call EOCHK3                     ; 6C26  cd6502       end of the statement?
-	jr nc, L6C45                    ; 6C29  301a
-L6C2B:
+	jr nc, .load_code               ; 6C29  301a
+.syntax_error:
 	ld a, 0x01                      ; 6C2B  3e01         error 1
 	scf                             ; 6C2D  37
 	ret                             ; 6C2E  c9
-L6C2F:
+.pc1500_no_bank:
 	xor a                           ; 6C2F  af           PC-1500: bank 0
 	ld (0xFB92), a                  ; 6C30  3292fb
 	call EOCHK3                     ; 6C33  cd6502       end of the statement?
-	jr nc, L6C40                    ; 6C36  3008         yes: address from the header
+	jr nc, .header_address          ; 6C36  3008         yes: address from the header
 	dec hl                          ; 6C38  2b           CASGETNUM starts at HL+1
-	jr L6C1E                        ; 6C39  18e3
-L6C3B:
+	jr .address                     ; 6C39  18e3
+.no_address:
 	call IS1500MODE                 ; 6C3B  cd6866       PC-1500 mode?
-	jr z, L6C2B                     ; 6C3E  28eb         no: error 1
-L6C40:
+	jr z, .syntax_error             ; 6C3E  28eb         no: error 1
+.header_address:
 	ld de, 0xFFFF                   ; 6C40  11ffff       FFFFH: address from the header
-	jr L6C22                        ; 6C43  18dd
+	jr .set_address                 ; 6C43  18dd
 
 ; Find the file, set the block list and read it. *** The page-2 bank kept
 ; for the exits is read from ROM address 0031H (D4H) instead of port 31H,
 ; so every exit (also the errors through 671CH) maps bank 5 into page 2.
-L6C45:
+.load_code:
 	ld a, (0x0031)                  ; 6C45  3a3100       *** reads ROM 0031H (D4H), not port 31H
 	ld e, a                         ; 6C48  5f           E b6-4 = 5: exits map bank 5 to page 2
 	push de                         ; 6C49  d5
 	push hl                         ; 6C4A  e5
 	call CASFINDHDR                 ; 6C4B  cd9774       find the file's header
-	jp c, L6B4C                     ; 6C4E  da4c6b       tape error / BREAK
+	jp c, CASLOADERR                ; 6C4E  da4c6b       tape error / BREAK
 	call IS1500MODE                 ; 6C51  cd6866       PC-1500 mode?
-	jr nz, L6C8E                    ; 6C54  2038
+	jr nz, .pc1500_header           ; 6C54  2038
 	ld a, (0xFB92)                  ; 6C56  3a92fb       bank given?
 	inc a                           ; 6C59  3c
-	jr z, L6C62                     ; 6C5A  2806
+	jr z, .header_place             ; 6C5A  2806
 	dec a                           ; 6C5C  3d
 	ld hl, (0xFB90)                 ; 6C5D  2a90fb       yes: its address
-	jr L6C68                        ; 6C60  1806
-L6C62:
+	jr .set_block                   ; 6C60  1806
+.header_place:
 	ld a, (0xF23B)                  ; 6C62  3a3bf2       no: bank and address of the header
 	ld hl, (0xF231)                 ; 6C65  2a31f2
-L6C68:
+.set_block:
 	call CASBLK1SET                 ; 6C68  cde978       first block: bank, address
 	ld bc, (0xF22F)                 ; 6C6B  ed4b2ff2     length (header +12H)
 	ld a, (0xF23A)                  ; 6C6F  3a3af2       length b16 (header +1DH)
 	and a                           ; 6C72  a7
-	jr z, L6CAB                     ; 6C73  2836         below 64 KB
+	jr z, .set_length               ; 6C73  2836         below 64 KB
 	ld a, h                         ; 6C75  7c           64 KB: only at address 0000H
 	or l                            ; 6C76  b5
-	jr nz, L6C88                    ; 6C77  200f
+	jr nz, .no_room                 ; 6C77  200f
 	dec bc                          ; 6C79  0b           10000H: FFFFH bytes at 0000H + 1 at FFFFH
 	ld (0xFB9B), bc                 ; 6C7A  ed439bfb
 	ld (0xFB9E), bc                 ; 6C7E  ed439efb     block 2 at FFFFH
 	inc hl                          ; 6C82  23           HL := 1: its length (bank 0, A = 0)
 	call CASBLK2SET                 ; 6C83  cddd78
-	jr L6CB6                        ; 6C86  182e
+	jr .read_code                   ; 6C86  182e
 
 ; Error 22: the file does not fit.
-L6C88:
+.no_room:
 	ld a, 0x16                      ; 6C88  3e16         error 22
 	scf                             ; 6C8A  37
-	jp L671C                        ; 6C8B  c31c67
+	jp CASEXIT                      ; 6C8B  c31c67
 
 ; PC-1500 header: address +1AH, length +1CH (length - 1, big-endian).
-L6C8E:
+.pc1500_header:
 	ld hl, (0xFB90)                 ; 6C8E  2a90fb       address given?
 	inc hl                          ; 6C91  23
 	ld a, h                         ; 6C92  7c
 	or l                            ; 6C93  b5
 	dec hl                          ; 6C94  2b
-	jr nz, L6C9D                    ; 6C95  2006
+	jr nz, .pc1500_block            ; 6C95  2006
 	ld hl, (0xF237)                 ; 6C97  2a37f2       no: the header's address
 	call HLSWAP80                   ; 6C9A  cdd778       PC-1500 address: swap bytes, flip b15
-L6C9D:
+.pc1500_block:
 	ld a, (0xFB92)                  ; 6C9D  3a92fb       bank 0 / the given one
 	call CASBLK1SET                 ; 6CA0  cde978
 	ld bc, (0xF239)                 ; 6CA3  ed4b39f2     length - 1, big-endian
@@ -9272,17 +9427,17 @@ L6C9D:
 	ld b, c                         ; 6CA8  41
 	ld c, a                         ; 6CA9  4f
 	inc bc                          ; 6CAA  03           length
-L6CAB:
+.set_length:
 	ld (0xFB9B), bc                 ; 6CAB  ed439bfb     FB9BH := length
 	xor a                           ; 6CAF  af
 	add hl, bc                      ; 6CB0  09           end past FFFFH? (also ending at FFFFH ***)
-	jr c, L6C88                     ; 6CB1  38d5         yes: error 22
+	jr c, .no_room                  ; 6CB1  38d5         yes: error 22
 	call CASNOBLK2                  ; 6CB3  cdce78       one block only
-L6CB6:
+.read_code:
 	call CASMCHK                    ; 6CB6  cd5d74       protected memory?
-	jp c, L671C                     ; 6CB9  da1c67       yes: error 24
+	jp c, CASEXIT                   ; 6CB9  da1c67       yes: error 24
 	call CMLOADDATA                 ; 6CBC  cd4165       read the data (IOCS 07H)
-	jp c, L6B4C                     ; 6CBF  da4c6b       tape error: translate
+	jp c, CASLOADERR                ; 6CBF  da4c6b       tape error: translate
 	pop hl                          ; 6CC2  e1
 	ld (PROCPTR), hl                ; 6CC3  2200fe       PROCPTR := the text pointer
 	pop de                          ; 6CC6  d1
@@ -9295,37 +9450,37 @@ L6CB6:
 ; *** Native mode starts at header +14H, the load address: the exec
 ; address that CSAVE M writes at +16H is never read.
 	call IS1500MODE                 ; 6CCB  cd6866       PC-1500 mode?
-	jr nz, L6CF3                    ; 6CCE  2023
+	jr nz, .pc1500_start            ; 6CCE  2023
 	ld a, (0xF23C)                  ; 6CD0  3a3cf2       run bank (header +1FH)
 	inc a                           ; 6CD3  3c
-	jr z, L6CEE                     ; 6CD4  2818         FFH: no auto start
+	jr z, .no_auto_start            ; 6CD4  2818         FFH: no auto start
 	dec a                           ; 6CD6  3d
 	ld c, a                         ; 6CD7  4f
 	ld de, (0xF231)                 ; 6CD8  ed5b31f2     *** load address (+14H), not exec (+16H)
 	ld a, (0xFB92)                  ; 6CDC  3a92fb       bank given?
 	inc a                           ; 6CDF  3c
-	jr z, L6D1D                     ; 6CE0  283b         no: start it
+	jr z, .start_code               ; 6CE0  283b         no: start it
 	dec a                           ; 6CE2  3d
 	cp c                            ; 6CE3  b9           loaded to the header's bank?
-	jr nz, L6CEE                    ; 6CE4  2008
+	jr nz, .no_auto_start           ; 6CE4  2008
 	ld hl, (0xFB90)                 ; 6CE6  2a90fb
 	xor a                           ; 6CE9  af
 	sbc hl, de                      ; 6CEA  ed52         and address?
-	jr z, L6D1D                     ; 6CEC  282f         yes: start it
-L6CEE:
+	jr z, .start_code               ; 6CEC  282f         yes: start it
+.no_auto_start:
 	ld hl, (PROCPTR)                ; 6CEE  2a00fe       done: HL = text pointer, A = 0
 	xor a                           ; 6CF1  af
 	ret                             ; 6CF2  c9
-L6CF3:
+.pc1500_start:
 	ld hl, (0xFB90)                 ; 6CF3  2a90fb       address given?
 	inc hl                          ; 6CF6  23
 	ld a, h                         ; 6CF7  7c
 	or l                            ; 6CF8  b5
-	jr nz, L6CEE                    ; 6CF9  20f3         yes: no auto start
+	jr nz, .no_auto_start           ; 6CF9  20f3         yes: no auto start
 	ld de, (0xF23B)                 ; 6CFB  ed5b3bf2     LH5803 entry (header +1EH)
 	dec hl                          ; 6CFF  2b
 	sbc hl, de                      ; 6D00  ed52         FFFFH?
-	jr z, L6CEE                     ; 6D02  28ea         yes: no auto start
+	jr z, .no_auto_start            ; 6D02  28ea         yes: no auto start
 	ld hl, LHPC                     ; 6D04  210cf0       LHPC := entry (low byte first)
 	ld (hl), d                      ; 6D07  72
 	inc hl                          ; 6D08  23
@@ -9337,8 +9492,8 @@ L6CF3:
 	ld a, (0xFB92)                  ; 6D12  3a92fb       map the load bank
 	call CASMAPBANK2                ; 6D15  cd0d78
 	call CALLH                      ; 6D18  cdc601       run the LH5803 code
-	jr L6D2A                        ; 6D1B  180d
-L6D1D:
+	jr .code_returned               ; 6D1B  180d
+.start_code:
 	in a, (P_BANK)                  ; 6D1D  db31         keep the page-2 bank
 	push af                         ; 6D1F  f5
 	push de                         ; 6D20  d5           HL' := start address
@@ -9349,7 +9504,7 @@ L6D1D:
 	ld a, c                         ; 6D25  79
 	ex af, af'                      ; 6D26  08
 	call BANKCALL                   ; 6D27  cd9f01       call it in its bank
-L6D2A:
+.code_returned:
 	pop af                          ; 6D2A  f1
 	call CASMAPBANK2                ; 6D2B  cd0d78       restore the page-2 bank
 	ld hl, (PROCPTR)                ; 6D2E  2a00fe
@@ -9363,9 +9518,9 @@ L6D2A:
 ; overflow count. F1B1H: b0 line goes on in the next block, b1 last block
 ; ended at a line end, b2 area full (test the next block for EOF), b4 EOF
 ; (1AH) seen, b6 entry exactly full, b7 line split across entries.
-L6D33:
+.ascii_file:
 	call ISRESERVE                  ; 6D33  cdb278       RESERVE mode?
-	jr nz, L6DAB                    ; 6D36  2073         yes: error 26
+	jr nz, .reserve_mode            ; 6D36  2073         yes: error 26
 	ld hl, 0xFB98                   ; 6D38  2198fb       FB80H -> first list entry
 	ld (0xFB80), hl                 ; 6D3B  2280fb
 	ld hl, (0xFB99)                 ; 6D3E  2a99fb       FB82H := its address
@@ -9381,11 +9536,11 @@ L6D33:
 	ldir                            ; 6D58  edb0
 
 ; Read the next 256-byte block of the file to F400H.
-L6D5A:
+.next_tape_block:
 	call CASBLKSAVE                 ; 6D5A  cd9e78       keep the area's list entry
 	call CASBLKF400                 ; 6D5D  cdbc78       list := 100H bytes at F400H
 	call CMLOADDATA                 ; 6D60  cd4165       read it (IOCS 07H)
-	jp c, L6F17                     ; 6D63  da176f       tape error
+	jp c, .tape_error               ; 6D63  da176f       tape error
 	call CASBLKREST                 ; 6D66  cdaa78       area list back
 	ld de, (0xFB80)                 ; 6D69  ed5b80fb     map the bank of the current entry
 	ld a, (de)                      ; 6D6D  1a
@@ -9396,119 +9551,119 @@ L6D5A:
 	ld de, INBUF                    ; 6D78  111df2       DE' -> INBUF
 	ld a, (0xF1B1)                  ; 6D7B  3ab1f1
 	bit 2, a                        ; 6D7E  cb57         area was full (b2)?
-	jr z, L6D92                     ; 6D80  2810
+	jr z, .check_line_end           ; 6D80  2810
 	ld a, (hl)                      ; 6D82  7e
 	cp 0x0A                         ; 6D83  fe0a         LF?
-	jr nz, L6D8A                    ; 6D85  2003
+	jr nz, .area_full               ; 6D85  2003
 	inc hl                          ; 6D87  23           skip it
 	dec bc                          ; 6D88  0b
 	ld a, (hl)                      ; 6D89  7e
-L6D8A:
+.area_full:
 	exx                             ; 6D8A  d9
 	cp 0x1A                         ; 6D8B  fe1a         EOF mark 1AH?
-	jp nz, L6EF9                    ; 6D8D  c2f96e       no: the file does not fit (error 22)
-	jr L6DA8                        ; 6D90  1816
-L6D92:
+	jp nz, .does_not_fit            ; 6D8D  c2f96e       no: the file does not fit (error 22)
+	jr .eof                         ; 6D90  1816
+.check_line_end:
 	bit 1, a                        ; 6D92  cb4f         last block ended with CR (b1)?
-	jr z, L6DB1                     ; 6D94  281b
+	jr z, .check_continued          ; 6D94  281b
 	res 1, a                        ; 6D96  cb8f         clear b1
 	ld (0xF1B1), a                  ; 6D98  32b1f1
 	ld a, (hl)                      ; 6D9B  7e
 	cp 0x0A                         ; 6D9C  fe0a         LF?
-	jr nz, L6DA3                    ; 6D9E  2003
+	jr nz, .check_eof               ; 6D9E  2003
 	inc hl                          ; 6DA0  23           skip it
 	dec bc                          ; 6DA1  0b
 	ld a, (hl)                      ; 6DA2  7e
-L6DA3:
+.check_eof:
 	cp 0x1A                         ; 6DA3  fe1a         EOF mark 1AH?
-	jr nz, L6DBD                    ; 6DA5  2016         no: copy the next line
+	jr nz, .copy_line               ; 6DA5  2016         no: copy the next line
 	exx                             ; 6DA7  d9
-L6DA8:
-	jp L6E8F                        ; 6DA8  c38f6e       EOF: finish
+.eof:
+	jp .end_of_file                 ; 6DA8  c38f6e       EOF: finish
 
 ; Error 26: ASCII files cannot be loaded into the RESERVE area.
-L6DAB:
+.reserve_mode:
 	ld a, 0x1A                      ; 6DAB  3e1a         error 26
 	scf                             ; 6DAD  37
-	jp L671C                        ; 6DAE  c31c67
-L6DB1:
+	jp CASEXIT                      ; 6DAE  c31c67
+.check_continued:
 	bit 0, a                        ; 6DB1  cb47         line continued from the last block?
-	jr z, L6DBD                     ; 6DB3  2808
+	jr z, .copy_line                ; 6DB3  2808
 	xor a                           ; 6DB5  af
 	ld (0xF1B1), a                  ; 6DB6  32b1f1       yes: clear the flags
 	ld de, (0xFB88)                 ; 6DB9  ed5b88fb     DE -> where the line stopped in INBUF
 
 ; Copy one line up to its CR into INBUF.
-L6DBD:
+.copy_line:
 	ld a, 0x0D                      ; 6DBD  3e0d
-L6DBF:
+.copy_char:
 	cp (hl)                         ; 6DBF  be           CR? (tested before the copy)
 	ldi                             ; 6DC0  eda0
-	jr z, L6DD3                     ; 6DC2  280f         yes: line complete
-	jp pe, L6DBF                    ; 6DC4  eabf6d       more bytes in the block?
+	jr z, .cr_copied                ; 6DC2  280f         yes: line complete
+	jp pe, .copy_char               ; 6DC4  eabf6d       more bytes in the block?
 	ld hl, 0xF1B1                   ; 6DC7  21b1f1       block ended inside the line: b0
 	set 0, (hl)                     ; 6DCA  cbc6
 	ld (0xFB88), de                 ; 6DCC  ed5388fb     FB88H := INBUF pointer
 	exx                             ; 6DD0  d9
-	jr L6D5A                        ; 6DD1  1887         read the next block
-L6DD3:
-	jp pe, L6DDD                    ; 6DD3  eadd6d       bytes left after the CR?
-L6DD6:
+	jr .next_tape_block             ; 6DD1  1887         read the next block
+.cr_copied:
+	jp pe, .skip_lf                 ; 6DD3  eadd6d       bytes left after the CR?
+.block_used_up:
 	ld hl, 0xF1B1                   ; 6DD6  21b1f1       no: b1 (skip an LF at the next start)
 	set 1, (hl)                     ; 6DD9  cbce
-	jr L6DEB                        ; 6DDB  180e
-L6DDD:
+	jr .line_complete               ; 6DDB  180e
+.skip_lf:
 	inc hl                          ; 6DDD  23           skip the byte after the CR (LF assumed)
 	dec c                           ; 6DDE  0d           block used up after it?
-	jr z, L6DD6                     ; 6DDF  28f5
+	jr z, .block_used_up            ; 6DDF  28f5
 	ld a, (hl)                      ; 6DE1  7e
 	cp 0x1A                         ; 6DE2  fe1a         EOF mark 1AH next?
-	jr nz, L6DEB                    ; 6DE4  2005
+	jr nz, .line_complete           ; 6DE4  2005
 	ld a, 0x10                      ; 6DE6  3e10         F1B1H := 10H (EOF seen)
 	ld (0xF1B1), a                  ; 6DE8  32b1f1
 
 ; Line in INBUF: "99999" alone ends the program (one FFH byte); otherwise
 ; number + text are tokenized into FBADH.. (number, length, LISTBUF).
-L6DEB:
+.line_complete:
 	exx                             ; 6DEB  d9
 	ld hl, INBUF                    ; 6DEC  211df2
 	ld a, 0x39                      ; 6DEF  3e39         '9'
 	ld b, 0x05                      ; 6DF1  0605         five of them?
-L6DF3:
+.check_nines:
 	cp (hl)                         ; 6DF3  be
-	jr nz, L6E08                    ; 6DF4  2012
+	jr nz, .number                  ; 6DF4  2012
 	inc hl                          ; 6DF6  23
-	djnz L6DF3                      ; 6DF7  10fa
+	djnz .check_nines               ; 6DF7  10fa
 	ld a, 0x0D                      ; 6DF9  3e0d         then CR?
 	cp (hl)                         ; 6DFB  be
-	jr nz, L6E18                    ; 6DFC  201a
+	jr nz, .bad_line_number         ; 6DFC  201a
 	ld hl, 0xFBAD                   ; 6DFE  21adfb       record := FFH (end mark)
 	ld (hl), 0xFF                   ; 6E01  36ff
 	ld bc, 0x0001                   ; 6E03  010100       1 byte
-	jr L6E38                        ; 6E06  1830
-L6E08:
+	jr .store_record                ; 6E06  1830
+.number:
 	ld hl, INBUF                    ; 6E08  211df2
 	call ASCBIN                     ; 6E0B  cd3e02       line number -> DE
-	jr c, L6E18                     ; 6E0E  3808
+	jr c, .bad_line_number          ; 6E0E  3808
 	ld a, d                         ; 6E10  7a           0?
 	or e                            ; 6E11  b3
-	jr z, L6E18                     ; 6E12  2804
+	jr z, .bad_line_number          ; 6E12  2804
 	ld a, d                         ; 6E14  7a           FFxxH?
 	inc a                           ; 6E15  3c
-	jr nz, L6E1D                    ; 6E16  2005
+	jr nz, .tokenize                ; 6E16  2005
 
 ; Bad line number: code 5 (error 40).
-L6E18:
+.bad_line_number:
 	ld a, 0x05                      ; 6E18  3e05         code 5: error 40
-	jp L6F24                        ; 6E1A  c3246f
-L6E1D:
+	jp .restore_listbuf             ; 6E1A  c3246f
+.tokenize:
 	ld a, d                         ; 6E1D  7a           FBADH := line number, big-endian
 	ld d, e                         ; 6E1E  53
 	ld e, a                         ; 6E1F  5f
 	ld (0xFBAD), de                 ; 6E20  ed53adfb
 	ld de, LISTBUF                  ; 6E24  11b0fb       tokenize INBUF to LISTBUF
 	call TOKENIZE                   ; 6E27  cd5602
-	jp c, L6F0A                     ; 6E2A  da0a6f       too long: code 6 (error 112)
+	jp c, .line_too_long            ; 6E2A  da0a6f       too long: code 6 (error 112)
 	ld a, (EDLEN)                   ; 6E2D  3a05fe       FBAFH := line length
 	ld (0xFBAF), a                  ; 6E30  32affb
 	add a, 0x03                     ; 6E33  c603         BC = record length (+ number, length)
@@ -9517,7 +9672,7 @@ L6E1D:
 
 ; Store the record (FBADH.., BC bytes) in the current entry: the entry's
 ; length field counts the room left.
-L6E38:
+.store_record:
 	ld hl, (0xFB80)                 ; 6E38  2a80fb       -> length of the current entry
 	inc hl                          ; 6E3B  23
 	inc hl                          ; 6E3C  23
@@ -9529,8 +9684,8 @@ L6E38:
 	push hl                         ; 6E42  e5
 	xor a                           ; 6E43  af
 	sbc hl, bc                      ; 6E44  ed42         room = record?
-	jr z, L6E5A                     ; 6E46  2812         yes: exactly full (b6)
-	jr nc, L6E62                    ; 6E48  3018         room > record: fits
+	jr z, .exactly_full             ; 6E46  2812         yes: exactly full (b6)
+	jr nc, .set_room                ; 6E48  3018         room > record: fits
 	ld h, b                         ; 6E4A  60
 	ld l, c                         ; 6E4B  69
 	pop bc                          ; 6E4C  c1
@@ -9539,72 +9694,72 @@ L6E38:
 	ld (0xFB88), hl                 ; 6E50  2288fb       FB88H := overflow
 	ld hl, 0xF1B1                   ; 6E53  21b1f1
 	set 7, (hl)                     ; 6E56  cbfe         b7: split, rest to the next entry
-	jr L6E67                        ; 6E58  180d
-L6E5A:
+	jr .put_record                  ; 6E58  180d
+.exactly_full:
 	ld a, (0xF1B1)                  ; 6E5A  3ab1f1
 	set 6, a                        ; 6E5D  cbf7         b6: entry full
 	ld (0xF1B1), a                  ; 6E5F  32b1f1
-L6E62:
+.set_room:
 	ex de, hl                       ; 6E62  eb
 	ld (hl), d                      ; 6E63  72           room left := room - record
 	dec hl                          ; 6E64  2b
 	ld (hl), e                      ; 6E65  73
 	pop hl                          ; 6E66  e1
-L6E67:
+.put_record:
 	ld de, (0xFB82)                 ; 6E67  ed5b82fb     store pointer
 	ld hl, 0xFBAD                   ; 6E6B  21adfb       the record
 	call CASVERIFY                  ; 6E6E  cd3379       CLOAD?
-	jr nz, L6E77                    ; 6E71  2004
+	jr nz, .compare_record          ; 6E71  2004
 	ldir                            ; 6E73  edb0         no: store it
-	jr L6E80                        ; 6E75  1809
-L6E77:
+	jr .record_done                 ; 6E75  1809
+.compare_record:
 	ld a, (de)                      ; 6E77  1a           yes: compare it
 	inc de                          ; 6E78  13
 	cpi                             ; 6E79  eda1
-	jr nz, L6EF9                    ; 6E7B  207c         mismatch: error 43
-	jp pe, L6E77                    ; 6E7D  ea776e
-L6E80:
+	jr nz, .does_not_fit            ; 6E7B  207c         mismatch: error 43
+	jp pe, .compare_record          ; 6E7D  ea776e
+.record_done:
 	ld (0xFB82), de                 ; 6E80  ed5382fb     FB82H := store pointer
 	ld a, (0xF1B1)                  ; 6E84  3ab1f1
 	bit 7, a                        ; 6E87  cb7f         line split (b7)?
-	jr nz, L6EB2                    ; 6E89  2027
+	jr nz, .line_split              ; 6E89  2027
 	bit 4, a                        ; 6E8B  cb67         EOF seen (b4)?
-	jr z, L6E9F                     ; 6E8D  2810
+	jr z, .check_entry_full         ; 6E8D  2810
 
 ; End of the file: LISTBUF back, then finish like a binary load (6A8CH).
-L6E8F:
+.end_of_file:
 	call CASLISTREST                ; 6E8F  cd3979       LISTBUF restored from CASHDR / ZZ
 	ld hl, (0xFB82)                 ; 6E92  2a82fb       HL -> after the data
 	xor a                           ; 6E95  af
 	call CASVERIFY                  ; 6E96  cd3379       CLOAD?
-	jp z, L6A8C                     ; 6E99  ca8c6a       no: end mark and pointers
-	jp L671C                        ; 6E9C  c31c67       verify: done
-L6E9F:
+	jp z, CLOADFILE.end_load        ; 6E99  ca8c6a       no: end mark and pointers
+	jp CASEXIT                      ; 6E9C  c31c67       verify: done
+.check_entry_full:
 	bit 6, a                        ; 6E9F  cb77         entry full (b6)?
-	jr nz, L6EBB                    ; 6EA1  2018
-L6EA3:
+	jr nz, .next_entry              ; 6EA1  2018
+.next_line:
 	ld hl, 0xF1B1                   ; 6EA3  21b1f1       block ended at a line end (b1)?
 	bit 1, (hl)                     ; 6EA6  cb4e
-	jp nz, L6D5A                    ; 6EA8  c25a6d       yes: read the next block
+	jp nz, .next_tape_block         ; 6EA8  c25a6d       yes: read the next block
 	exx                             ; 6EAB  d9
 	ld de, INBUF                    ; 6EAC  111df2       next line from INBUF
-	jp L6DBD                        ; 6EAF  c3bd6d
+	jp .copy_line                   ; 6EAF  c3bd6d
 
 ; Line split: move the rest of the record to FBADH, it goes on at the
 ; start of the next entry.
-L6EB2:
+.line_split:
 	ld bc, (0xFB88)                 ; 6EB2  ed4b88fb     rest of the record
 	ld de, 0xFBAD                   ; 6EB6  11adfb
 	ldir                            ; 6EB9  edb0
 
 ; Next entry of the block list.
-L6EBB:
+.next_entry:
 	ld hl, (0xFB80)                 ; 6EBB  2a80fb       -> its bank byte
 	ld bc, 0x0005                   ; 6EBE  010500
 	add hl, bc                      ; 6EC1  09
 	ld a, (hl)                      ; 6EC2  7e
 	bit 7, a                        ; 6EC3  cb7f         end of the list?
-	jr nz, L6EE7                    ; 6EC5  2020
+	jr nz, .list_used_up            ; 6EC5  2020
 	call CASMAPBANK2                ; 6EC7  cd0d78       map its bank
 	ld (0xFB80), hl                 ; 6ECA  2280fb       FB80H -> it
 	inc hl                          ; 6ECD  23
@@ -9615,55 +9770,55 @@ L6EBB:
 	ld hl, 0xF1B1                   ; 6ED5  21b1f1
 	bit 7, (hl)                     ; 6ED8  cb7e         line split (b7)?
 	res 6, (hl)                     ; 6EDA  cbb6         b6 := 0
-	jr z, L6EA3                     ; 6EDC  28c5         no: go on with the lines
+	jr z, .next_line                ; 6EDC  28c5         no: go on with the lines
 	res 7, (hl)                     ; 6EDE  cbbe         yes: b7 := 0, store the rest
 	ld bc, (0xFB88)                 ; 6EE0  ed4b88fb
-	jp L6E38                        ; 6EE4  c3386e
+	jp .store_record                ; 6EE4  c3386e
 
 ; No room left: if the last entry is exactly full at a line end, read one
 ; more block to see whether the file ends there (b2); else error 22.
-L6EE7:
+.list_used_up:
 	ld hl, 0xF1B1                   ; 6EE7  21b1f1
 	bit 6, (hl)                     ; 6EEA  cb76         exactly full (b6)?
-	jr z, L6EF9                     ; 6EEC  280b
+	jr z, .does_not_fit             ; 6EEC  280b
 	bit 1, (hl)                     ; 6EEE  cb4e         at a line end (b1)?
-	jr z, L6EF9                     ; 6EF0  2807
+	jr z, .does_not_fit             ; 6EF0  2807
 	res 1, (hl)                     ; 6EF2  cb8e         b1 := 0, b2 := 1
 	set 2, (hl)                     ; 6EF4  cbd6
-	jp L6D5A                        ; 6EF6  c35a6d
+	jp .next_tape_block             ; 6EF6  c35a6d
 
 ; Does not fit: LISTBUF back, error 43 for CLOAD?, else code 4 (error 22).
-L6EF9:
+.does_not_fit:
 	call CASLISTREST                ; 6EF9  cd3979       LISTBUF restored from CASHDR / ZZ
 	call CASVERIFY                  ; 6EFC  cd3379       CLOAD?
-	jp nz, L6B5B                    ; 6EFF  c25b6b       yes: error 43
+	jp nz, CASVERIFYERR             ; 6EFF  c25b6b       yes: error 43
 	ld a, 0x04                      ; 6F02  3e04         code 4: error 22
-L6F04:
+.fail:
 	ld hl, (0xFB82)                 ; 6F04  2a82fb       HL -> end of the stored part
-	jp L6B22                        ; 6F07  c3226b       empty program, error
+	jp CLOADFILE.load_failed        ; 6F07  c3226b       empty program, error
 
 ; Line too long: error 43 for CLOAD?, else code 6 (error 112).
-L6F0A:
+.line_too_long:
 	call CASLISTREST                ; 6F0A  cd3979
 	call CASVERIFY                  ; 6F0D  cd3379       CLOAD?
-	jp nz, L6B5B                    ; 6F10  c25b6b
+	jp nz, CASVERIFYERR             ; 6F10  c25b6b
 	ld a, 0x06                      ; 6F13  3e06         code 6: error 112
-	jr L6F04                        ; 6F15  18ed
+	jr .fail                        ; 6F15  18ed
 
 ; Tape error while reading a block: map the entry's bank, list back.
-L6F17:
+.tape_error:
 	push af                         ; 6F17  f5           keep the code
 	ld de, (0xFB80)                 ; 6F18  ed5b80fb
 	ld a, (de)                      ; 6F1C  1a
 	call CASMAPBANK2                ; 6F1D  cd0d78
 	call CASBLKREST                 ; 6F20  cdaa78       area list back
 	pop af                          ; 6F23  f1
-L6F24:
+.restore_listbuf:
 	call CASLISTREST                ; 6F24  cd3979       LISTBUF restored from CASHDR / ZZ
 	ld hl, 0xF879                   ; 6F27  2179f8
 	bit 3, (hl)                     ; 6F2A  cb5e         CLOAD?
-	jr z, L6F04                     ; 6F2C  28d6         no: empty program, error
-	jp L6B4C                        ; 6F2E  c34c6b
+	jr z, .fail                     ; 6F2C  28d6         no: empty program, error
+	jp CASLOADERR                   ; 6F2E  c34c6b
 
 
 
@@ -9675,7 +9830,7 @@ L6F24:
 ;------------------------------------------------------------------------------
 K_F2AF:
 	ld a, 0x20                      ; 6F31  3e20         F1B1H := 20H (b5 = read)
-	jr L6F3F                        ; 6F33  180a
+	jr CASDATAFILE                  ; 6F33  180a
 
 
 
@@ -9689,95 +9844,101 @@ K_F2AF:
 ;------------------------------------------------------------------------------
 K_F2AE:
 	call IS1500MODE                 ; 6F35  cd6866       PC-1500 mode?
-	jr z, L6F3E                     ; 6F38  2804
+	jr z, .write                    ; 6F38  2804
 	ld a, 0x6E                      ; 6F3A  3e6e         yes: error 110
 	scf                             ; 6F3C  37
 	ret                             ; 6F3D  c9
-L6F3E:
+.write:
 	xor a                           ; 6F3E  af           F1B1H := 0 (write)
-L6F3F:
+
+
+
+;------------------------------------------------------------------------------
+; 6F3FH - Writes or reads a data file (common part of the two data-file statements)
+;------------------------------------------------------------------------------
+CASDATAFILE:
 	ld (0xF1B1), a                  ; 6F3F  32b1f1
 	call SKIPMINUS1                 ; 6F42  cdf577       "-1"?
-	jr nc, L6F4F                    ; 6F45  3008         no '-', or "-1"
+	jr nc, .check_option            ; 6F45  3008         no '-', or "-1"
 	cp 0x30                         ; 6F47  fe30         "-0"?
-	jr z, L6F52                     ; 6F49  2807
+	jr z, .skip_digit               ; 6F49  2807
 	ld a, 0x01                      ; 6F4B  3e01         other '-': error 1
 	scf                             ; 6F4D  37
 	ret                             ; 6F4E  c9
-L6F4F:
+.check_option:
 	or a                            ; 6F4F  b7           nothing given?
-	jr z, L6F58                     ; 6F50  2806
-L6F52:
+	jr z, .file_name                ; 6F50  2806
+.skip_digit:
 	inc hl                          ; 6F52  23           past the '1' / '0'
 	ld a, (hl)                      ; 6F53  7e
 	cp 0x2C                         ; 6F54  fe2c         ',' must follow
-	jr nz, L6F73                    ; 6F56  201b
-L6F58:
+	jr nz, .syntax_error            ; 6F56  201b
+.file_name:
 	ld a, (0xF1B1)                  ; 6F58  3ab1f1
 	bit 5, a                        ; 6F5B  cb6f         read (b5)?
 	ld a, 0x84                      ; 6F5D  3e84         header type 84H
-	jr nz, L6F67                    ; 6F5F  2006
+	jr nz, .read_name               ; 6F5F  2006
 	call CASHDRFILL                 ; 6F61  cd6e73       write: header, name, time
 	ret c                           ; 6F64  d8
-	jr L6F6B                        ; 6F65  1804
-L6F67:
+	jr .check_name                  ; 6F65  1804
+.read_name:
 	call CASHDRTYPE2                ; 6F67  cd5173       read: header, name (PC-1500 form)
 	ret c                           ; 6F6A  d8
-L6F6B:
+.check_name:
 	and a                           ; 6F6B  a7           a name given (A = 0)?
-	jr nz, L6F78                    ; 6F6C  200a         no: variables follow
+	jr nz, .open_file               ; 6F6C  200a         no: variables follow
 	ld a, (hl)                      ; 6F6E  7e
 	cp 0x3B                         ; 6F6F  fe3b         ';' after the name?
-	jr z, L6F77                     ; 6F71  2804
-L6F73:
+	jr z, .skip_semicolon           ; 6F71  2804
+.syntax_error:
 	ld a, 0x01                      ; 6F73  3e01         no: error 1
 	scf                             ; 6F75  37
 	ret                             ; 6F76  c9
-L6F77:
+.skip_semicolon:
 	inc hl                          ; 6F77  23           past the ';'
-L6F78:
+.open_file:
 	in a, (P_BANK)                  ; 6F78  db31         save the page-2 bank
 	ld e, a                         ; 6F7A  5f
 	push de                         ; 6F7B  d5
 	push hl                         ; 6F7C  e5
 	ld a, (0xF1B1)                  ; 6F7D  3ab1f1
 	bit 5, a                        ; 6F80  cb6f         read?
-	jr z, L6F8B                     ; 6F82  2807
+	jr z, .write_header             ; 6F82  2807
 	call CASFINDHDR                 ; 6F84  cd9774       yes: find the data file
-	jr c, L6FE1                     ; 6F87  3858
-	jr L6F90                        ; 6F89  1805
-L6F8B:
+	jr c, .check_read_error         ; 6F87  3858
+	jr .header_done                 ; 6F89  1805
+.write_header:
 	call CMWRHDR                    ; 6F8B  cd7664       no: write the header (IOCS 04H)
-	jr c, L6FB9                     ; 6F8E  3829
-L6F90:
+	jr c, .check_write_error        ; 6F8E  3829
+.header_done:
 	pop hl                          ; 6F90  e1
 	pop de                          ; 6F91  d1
 
 ; One variable per pass: parse it, then its descriptor (5 bytes at F400H)
 ; and its data (the block list from CASVARARG).
-L6F92:
+.next_variable:
 	push de                         ; 6F92  d5
 	ld a, e                         ; 6F93  7b
 	call CASMAPBANK2                ; 6F94  cd0d78       restore the page-2 bank
 	call CASVARARG                  ; 6F97  cd1872       variable -> descriptor F400H, list
 	push hl                         ; 6F9A  e5
-	jp c, L671C                     ; 6F9B  da1c67       bad variable: error A
+	jp c, CASEXIT                   ; 6F9B  da1c67       bad variable: error A
 	call CASBLKSAVE                 ; 6F9E  cd9e78       keep the data list
 	ld bc, 0x0005                   ; 6FA1  010500       list := the 5-byte descriptor
 	call CASBLKSET2                 ; 6FA4  cdbf78
 	ld a, (0xF1B1)                  ; 6FA7  3ab1f1
 	bit 5, a                        ; 6FAA  cb6f         read?
-	jr nz, L6FBE                    ; 6FAC  2010
+	jr nz, .read_variable           ; 6FAC  2010
 	call CMSAVEDATA                 ; 6FAE  cdfc64       write the descriptor (IOCS 06H)
-	jr c, L6FB9                     ; 6FB1  3806
+	jr c, .check_write_error        ; 6FB1  3806
 	call CASBLKREST                 ; 6FB3  cdaa78       data list back
 	call CMSAVEDATA                 ; 6FB6  cdfc64       write the data
-L6FB9:
-	jp c, L6728                     ; 6FB9  da2867       BREAK: no error, else error 44
-	jr L6FE4                        ; 6FBC  1826
+.check_write_error:
+	jp c, CASTAPEERR                ; 6FB9  da2867       BREAK: no error, else error 44
+	jr .variable_done               ; 6FBC  1826
 
 ; Read: keep the expected descriptor at F410H, read the one from tape.
-L6FBE:
+.read_variable:
 	ld hl, 0xF400                   ; 6FBE  2100f4
 	ld de, 0xF410                   ; 6FC1  1110f4
 	push hl                         ; 6FC4  e5
@@ -9788,18 +9949,18 @@ L6FBE:
 	pop bc                          ; 6FCC  c1
 	pop de                          ; 6FCD  d1
 	pop hl                          ; 6FCE  e1
-	jr c, L6FE1                     ; 6FCF  3810
-L6FD1:
+	jr c, .check_read_error         ; 6FCF  3810
+.compare_descriptor:
 	ld a, (de)                      ; 6FD1  1a
 	inc de                          ; 6FD2  13
 	cpi                             ; 6FD3  eda1         same as on the tape?
-	jp nz, L6B5B                    ; 6FD5  c25b6b       no: error 43
-	jp pe, L6FD1                    ; 6FD8  ead16f
+	jp nz, CASVERIFYERR             ; 6FD5  c25b6b       no: error 43
+	jp pe, .compare_descriptor      ; 6FD8  ead16f
 	call CASBLKREST                 ; 6FDB  cdaa78       data list back
 	call CMLOADDATA2                ; 6FDE  cd4665       read the data into the variable
-L6FE1:
-	jp c, L6B4C                     ; 6FE1  da4c6b       tape error: translate
-L6FE4:
+.check_read_error:
+	jp c, CASLOADERR                ; 6FE1  da4c6b       tape error: translate
+.variable_done:
 	pop hl                          ; 6FE4  e1
 	ld (PROCPTR), hl                ; 6FE5  2200fe       PROCPTR := text pointer
 	pop de                          ; 6FE8  d1
@@ -9808,15 +9969,15 @@ L6FE4:
 	ld a, (hl)                      ; 6FED  7e
 	inc hl                          ; 6FEE  23
 	cp 0x2C                         ; 6FEF  fe2c         ',': next variable?
-	jr z, L6F92                     ; 6FF1  289f
+	jr z, .next_variable            ; 6FF1  289f
 	dec hl                          ; 6FF3  2b
 	call IS1500MODE                 ; 6FF4  cd6866       PC-1500 mode?
-	jr z, L7003                     ; 6FF7  280a
+	jr z, .check_end                ; 6FF7  280a
 	ld a, (0xF1B1)                  ; 6FF9  3ab1f1
 	bit 5, a                        ; 6FFC  cb6f         and read?
-	jr z, L7003                     ; 6FFE  2803
+	jr z, .check_end                ; 6FFE  2803
 	call CMSTOP                     ; 7000  cd2766       yes: motor off (kept on between records)
-L7003:
+.check_end:
 	call EOCHK3                     ; 7003  cd6502       end of the statement?
 	ret                             ; 7006  c9
 
@@ -9832,21 +9993,21 @@ K_RMT:
 	ld bc, 0xF86B                   ; 7007  016bf8       BC -> remote flag F86BH
 	ld de, 0xF19C                   ; 700A  119cf1       ON token F19CH
 	call CMPTOK                     ; 700D  cd9b02       ON?
-	jr nz, L7020                    ; 7010  200e
+	jr nz, .check_off               ; 7010  200e
 	call EOCHK3                     ; 7012  cd6502       end of the statement?
-	jr c, L7039                     ; 7015  3822
+	jr c, .syntax_error             ; 7015  3822
 	ld a, (bc)                      ; 7017  0a           b7 := 0: remote under tape control
 	and 0x7F                        ; 7018  e67f
 	ld (bc), a                      ; 701A  02
 	call CMSTOP                     ; 701B  cd2766       relay off
 	xor a                           ; 701E  af
 	ret                             ; 701F  c9
-L7020:
+.check_off:
 	ld de, 0xF19E                   ; 7020  119ef1       OFF token F19EH
 	call CMPTOK                     ; 7023  cd9b02       OFF?
-	jr nz, L7039                    ; 7026  2011         neither: error 1
+	jr nz, .syntax_error            ; 7026  2011         neither: error 1
 	call EOCHK3                     ; 7028  cd6502
-	jr c, L7039                     ; 702B  380c
+	jr c, .syntax_error             ; 702B  380c
 	ld a, (bc)                      ; 702D  0a           b7 := 0, so CMMODE switches it
 	and 0x7F                        ; 702E  e67f
 	ld (bc), a                      ; 7030  02
@@ -9857,7 +10018,7 @@ L7020:
 	ret                             ; 7038  c9
 
 ; Error 1 (syntax).
-L7039:
+.syntax_error:
 	ld a, 0x01                      ; 7039  3e01         error 1
 	scf                             ; 703B  37
 	ret                             ; 703C  c9
@@ -9879,67 +10040,77 @@ L7039:
 ;------------------------------------------------------------------------------
 CASPRGBLKS:
 	call ISRESERVE                  ; 703D  cdb278       RESERVE mode?
-	jr z, L704E                     ; 7040  280c
+	jr z, CASRESERVEBLK.program     ; 7040  280c
 
-; RESERVE area (also CASFREEBLKS): one block of BDH bytes at D:08H, bank C.
-L7042:
+
+
+;------------------------------------------------------------------------------
+; 7042H - Block list of the RESERVE area: one block of BDH bytes at D:08H, bank C
+; Also used by CASFREEBLKS.
+;------------------------------------------------------------------------------
+CASRESERVEBLK:
 	ld a, c                         ; 7042  79
 	inc de                          ; 7043  13           DE -> D:08H
 	ex de, hl                       ; 7044  eb
 	call CASBLK1SET                 ; 7045  cde978       first block: bank C, address
 	ld hl, 0x00BD                   ; 7048  21bd00       BDH bytes
-	jp L70D6                        ; 704B  c3d670
-L704E:
+	jp CASRANGEBLKS.one_block       ; 704B  c3d670
+.program:
 	ld hl, 0xF1B1                   ; 704E  21b1f1       b3 := 0: sum the lines
 	res 3, (hl)                     ; 7051  cb9e
 	ld a, (0xF879)                  ; 7053  3a79f8
 	push af                         ; 7056  f5
 	bit 0, a                        ; 7057  cb47         start given (CSAVE ;n)?
-	jr nz, L707E                    ; 7059  2023
+	jr nz, .check_end_given         ; 7059  2023
 	ld de, 0xFB90                   ; 705B  1190fb       FB90H.. := program start
 	ld a, (TITLE)                   ; 705E  3ad5f1       S0?
 	and a                           ; 7061  a7
-	jr z, L7073                     ; 7062  280f
+	jr z, .s0_start                 ; 7062  280f
 	ld hl, 0xF019                   ; 7064  2119f0       S1: start F019H, bank index
 	dec a                           ; 7067  3d
-	jr z, L706D                     ; 7068  2803
+	jr z, .module_start             ; 7068  2803
 	ld hl, 0xF023                   ; 706A  2123f0       S2: F023H
-L706D:
+.module_start:
 	ldi                             ; 706D  eda0
 	ldi                             ; 706F  eda0
-	jr L707C                        ; 7071  1809
-L7073:
+	jr .start_bank                  ; 7071  1809
+.s0_start:
 	ld hl, PRGSTART                 ; 7073  2165f8       S0: PRGSTART, physical form
 	call COPYSWAP                   ; 7076  cd2a79
 	ld hl, PRGBANKS                 ; 7079  212bf0       PRGBANKS
-L707C:
+.start_bank:
 	ldi                             ; 707C  eda0         FB92H := start bank index
-L707E:
+.check_end_given:
 	pop af                          ; 707E  f1
 	bit 1, a                        ; 707F  cb4f         end given (CSAVE ;,m)?
-	jr nz, L70A6                    ; 7081  2023
+	jr nz, CASRANGEBLKS             ; 7081  2023
 	ld de, 0xFB93                   ; 7083  1193fb       FB93H.. := program end
 	ld a, (TITLE)                   ; 7086  3ad5f1
 	and a                           ; 7089  a7
-	jr z, L709B                     ; 708A  280f
+	jr z, .s0_end                   ; 708A  280f
 	ld hl, 0xF01C                   ; 708C  211cf0       S1: end F01CH, bank index
 	dec a                           ; 708F  3d
-	jr z, L7095                     ; 7090  2803
+	jr z, .module_end               ; 7090  2803
 	ld hl, 0xF026                   ; 7092  2126f0       S2: F026H
-L7095:
+.module_end:
 	ldi                             ; 7095  eda0
 	ldi                             ; 7097  eda0
-	jr L70A4                        ; 7099  1809
-L709B:
+	jr .end_bank                    ; 7099  1809
+.s0_end:
 	ld hl, PRGEND                   ; 709B  2167f8       S0: PRGEND, physical form
 	call COPYSWAP                   ; 709E  cd2a79
 	ld hl, PRGBANKE                 ; 70A1  212cf0       PRGBANKE
-L70A4:
+.end_bank:
 	ldi                             ; 70A4  eda0         FB95H := end bank index
 
+
+
+;------------------------------------------------------------------------------
+; 70A6H - Builds the block list from the start FB90H to the end FB93H
 ; First entry: bank and start. Start and end in the same bank: one block
 ; (CASFREEBLKS enters here too).
-L70A6:
+;------------------------------------------------------------------------------
+CASRANGEBLKS:
 	ld a, (0xFB92)                  ; 70A6  3a92fb       C = start bank index
 	ld c, a                         ; 70A9  4f
 	ld b, 0x00                      ; 70AA  0600
@@ -9953,36 +10124,36 @@ L70A6:
 	ld (0xFB99), de                 ; 70BB  ed5399fb     FB99H := start
 	ld a, (0xFB95)                  ; 70BF  3a95fb       end in the same bank?
 	cp c                            ; 70C2  b9
-	jr nz, L70DF                    ; 70C3  201a
+	jr nz, .several_banks           ; 70C3  201a
 	pop af                          ; 70C5  f1
 	ld hl, (0xFB93)                 ; 70C6  2a93fb       length = end - start
 	sbc hl, de                      ; 70C9  ed52
 	call IS1500MODE                 ; 70CB  cd6866       PC-1500 mode?
-	jr z, L70D6                     ; 70CE  2806
+	jr z, .one_block                ; 70CE  2806
 	call CASVERIFY                  ; 70D0  cd3379       and CLOAD?
-	jr z, L70D6                     ; 70D3  2801
+	jr z, .one_block                ; 70D3  2801
 	inc hl                          ; 70D5  23           yes: + 1
-L70D6:
+.one_block:
 	ld (0xFB9B), hl                 ; 70D6  229bfb       FB9BH := length
 	call CASNOBLK2                  ; 70D9  cdce78       one block
 	ld e, 0x00                      ; 70DC  1e00         E := 0 (length b16)
 	ret                             ; 70DE  c9
 
 ; Several banks: one entry per bank up to the end bank B.
-L70DF:
+.several_banks:
 	ld b, a                         ; 70DF  47           B = end bank index
 	push de                         ; 70E0  d5
 	exx                             ; 70E1  d9
 	ld hl, 0xFB9B                   ; 70E2  219bfb       HL' -> length field
 	pop de                          ; 70E5  d1
-L70E6:
+.next_bank:
 	ld a, (0xF1B1)                  ; 70E6  3ab1f1
 	bit 3, a                        ; 70E9  cb5f         whole bank (b3)?
-	jr nz, L70F3                    ; 70EB  2006
+	jr nz, .whole_bank              ; 70EB  2006
 	pop af                          ; 70ED  f1
 	call CASSUMBANK                 ; 70EE  cd4978       no: bytes of the lines in this bank
-	jr L70FE                        ; 70F1  180b
-L70F3:
+	jr .store_length                ; 70F1  180b
+.whole_bank:
 	pop af                          ; 70F3  f1
 	push de                         ; 70F4  d5
 	ex de, hl                       ; 70F5  eb
@@ -9991,7 +10162,7 @@ L70F3:
 	xor a                           ; 70FA  af
 	sbc hl, bc                      ; 70FB  ed42
 	ex de, hl                       ; 70FD  eb
-L70FE:
+.store_length:
 	ld (hl), e                      ; 70FE  73           store the length
 	inc hl                          ; 70FF  23
 	ld (hl), d                      ; 7100  72
@@ -10014,17 +10185,17 @@ L70FE:
 	ld a, c                         ; 7114  79
 	cp b                            ; 7115  b8           end bank reached?
 	exx                             ; 7116  d9
-	jr nz, L70E6                    ; 7117  20cd
+	jr nz, .next_bank               ; 7117  20cd
 	pop af                          ; 7119  f1
 	push hl                         ; 711A  e5
 	ld hl, (0xFB93)                 ; 711B  2a93fb       last length = end - 8000H
 	sbc hl, de                      ; 711E  ed52
 	call IS1500MODE                 ; 7120  cd6866       PC-1500 mode?
-	jr z, L712B                     ; 7123  2806
+	jr z, .last_length              ; 7123  2806
 	call CASVERIFY                  ; 7125  cd3379       and CLOAD?
-	jr z, L712B                     ; 7128  2801
+	jr z, .last_length              ; 7128  2801
 	inc hl                          ; 712A  23           yes: + 1
-L712B:
+.last_length:
 	ex de, hl                       ; 712B  eb
 	pop hl                          ; 712C  e1
 	ld (hl), e                      ; 712D  73           store the last length
@@ -10036,36 +10207,36 @@ L712B:
 	ld hl, (0xFB9B)                 ; 7134  2a9bfb       first block empty?
 	ld a, h                         ; 7137  7c
 	or l                            ; 7138  b5           no
-	jr nz, L7146                    ; 7139  200b
+	jr nz, .total                   ; 7139  200b
 	ld de, 0xFB98                   ; 713B  1198fb       yes: move the list down one entry
 	ld hl, 0xFB9D                   ; 713E  219dfb
 	ld bc, 0x0010                   ; 7141  011000
 	ldir                            ; 7144  edb0
 
 ; Total length of the blocks -> E:HL.
-L7146:
+.total:
 	xor a                           ; 7146  af
 	ld d, a                         ; 7147  57
 	ld e, a                         ; 7148  5f
 	ld hl, 0xFB9B                   ; 7149  219bfb       -> first length
-L714C:
+.add_length:
 	ld c, (hl)                      ; 714C  4e           add the length
 	inc hl                          ; 714D  23
 	ld b, (hl)                      ; 714E  46
 	ex de, hl                       ; 714F  eb
 	add hl, bc                      ; 7150  09
 	ex de, hl                       ; 7151  eb
-	jr nc, L7155                    ; 7152  3001
+	jr nc, .next_entry              ; 7152  3001
 	inc a                           ; 7154  3c           carry into A
-L7155:
+.next_entry:
 	inc hl                          ; 7155  23
 	bit 7, (hl)                     ; 7156  cb7e         end mark next?
-	jr nz, L715F                    ; 7158  2005
+	jr nz, .ret_total               ; 7158  2005
 	inc hl                          ; 715A  23           -> next length
 	inc hl                          ; 715B  23
 	inc hl                          ; 715C  23
-	jr L714C                        ; 715D  18ed
-L715F:
+	jr .add_length                  ; 715D  18ed
+.ret_total:
 	ex de, hl                       ; 715F  eb           HL = total, E = b16
 	ld e, a                         ; 7160  5f
 	xor a                           ; 7161  af
@@ -10089,7 +10260,7 @@ L715F:
 ;------------------------------------------------------------------------------
 CASFREEBLKS:
 	call ISRESERVE                  ; 7163  cdb278       RESERVE mode?
-	jp nz, L7042                    ; 7166  c24270
+	jp nz, CASRESERVEBLK            ; 7166  c24270
 	ld hl, 0xF1B1                   ; 7169  21b1f1       b3 := 1: whole banks
 	set 3, (hl)                     ; 716C  cbde
 	ld a, (0xF879)                  ; 716E  3a79f8       B := command flags
@@ -10099,57 +10270,62 @@ CASFREEBLKS:
 	ld a, (TITLE)                   ; 7177  3ad5f1       S0?
 	and a                           ; 717A  a7
 	push af                         ; 717B  f5
-	jr z, L719A                     ; 717C  281c
+	jr z, .s0_area                  ; 717C  281c
 	ld hl, 0xF01B                   ; 717E  211bf0       S1: F01BH (start bank index)
 	dec a                           ; 7181  3d
-	jr z, L7187                     ; 7182  2803
+	jr z, .module_area              ; 7182  2803
 	ld hl, 0xF025                   ; 7184  2125f0       S2: F025H
-L7187:
+.module_area:
 	ld a, (hl)                      ; 7187  7e           no bank: no area
 	and a                           ; 7188  a7
-	jr z, L71F9                     ; 7189  286e
+	jr z, CASAREATOP.pop_flags      ; 7189  286e
 	dec hl                          ; 718B  2b           -> start
 	dec hl                          ; 718C  2b
 	bit 6, b                        ; 718D  cb70         MERGE?
-	jr z, L7194                     ; 718F  2803
+	jr z, .module_address           ; 718F  2803
 	inc hl                          ; 7191  23           yes: -> end
 	inc hl                          ; 7192  23
 	inc hl                          ; 7193  23
-L7194:
+.module_address:
 	ldi                             ; 7194  eda0         FB90H := address
 	ldi                             ; 7196  eda0
-	jr L71AE                        ; 7198  1814
-L719A:
+	jr .start_bank                  ; 7198  1814
+.s0_area:
 	ld hl, PRGSTART                 ; 719A  2165f8       S0: PRGSTART
 	bit 6, b                        ; 719D  cb70         MERGE?
-	jr z, L71A3                     ; 719F  2802
+	jr z, .s0_address               ; 719F  2802
 	inc hl                          ; 71A1  23           yes: PRGEND
 	inc hl                          ; 71A2  23
-L71A3:
+.s0_address:
 	call COPYSWAP                   ; 71A3  cd2a79       physical form
 	ld hl, PRGBANKS                 ; 71A6  212bf0       PRGBANKS (MERGE: PRGBANKE)
 	bit 6, b                        ; 71A9  cb70
-	jr z, L71AE                     ; 71AB  2801
+	jr z, .start_bank               ; 71AB  2801
 	inc hl                          ; 71AD  23
-L71AE:
+.start_bank:
 	ldi                             ; 71AE  eda0         FB92H := bank index
 	bit 6, b                        ; 71B0  cb70         MERGE?
-	jr z, L71BB                     ; 71B2  2807
+	jr z, .start_done               ; 71B2  2807
 	ld hl, (0xFB90)                 ; 71B4  2a90fb       yes: after the end
 	inc hl                          ; 71B7  23
 	ld (0xFB90), hl                 ; 71B8  2290fb
-L71BB:
+.start_done:
 	pop af                          ; 71BB  f1
 
+
+
+;------------------------------------------------------------------------------
+; 71BCH - Sets the top of the area and builds the block list up to it
 ; Top of the area -> FB93H..95H (CASBLKSET enters here). S1 / S2: page and
 ; bank index at F017H / F021H; S0: below the variables, bank index 5.
-L71BC:
-	jr z, L71D5                     ; 71BC  2817         S0?
+;------------------------------------------------------------------------------
+CASAREATOP:
+	jr z, .s0_top                   ; 71BC  2817         S0?
 	ld hl, 0xF017                   ; 71BE  2117f0       S1: F017H
 	dec a                           ; 71C1  3d
-	jr z, L71C7                     ; 71C2  2803
+	jr z, .module_top               ; 71C2  2803
 	ld hl, 0xF021                   ; 71C4  2121f0       S2: F021H
-L71C7:
+.module_top:
 	ld b, (hl)                      ; 71C7  46           top page
 	ld c, 0x00                      ; 71C8  0e00
 	dec bc                          ; 71CA  0b           BC = top page * 256 - 1
@@ -10161,8 +10337,8 @@ L71C7:
 	inc de                          ; 71D0  13
 	ld a, (de)                      ; 71D1  1a           top bank index
 	ld (hl), a                      ; 71D2  77           FB95H := it
-	jr L71E3                        ; 71D3  180e
-L71D5:
+	jr .check_room                  ; 71D3  180e
+.s0_top:
 	ex de, hl                       ; 71D5  eb
 	ld (hl), 0xFF                   ; 71D6  36ff         S0: FB93H := FFH
 	inc hl                          ; 71D8  23
@@ -10172,22 +10348,22 @@ L71D5:
 	ld (hl), a                      ; 71DF  77           FB94H := that page - 1
 	inc hl                          ; 71E0  23
 	ld (hl), 0x05                   ; 71E1  3605         FB95H := 5
-L71E3:
+.check_room:
 	ld a, (0xFB93)                  ; 71E3  3a93fb       *** FB93H is always FFH: FB92H meant?
 	cp (hl)                         ; 71E6  be           never equal: the room test is skipped
-	jr nz, L71F6                    ; 71E7  200d
+	jr nz, .build_list              ; 71E7  200d
 	ld hl, (0xFB93)                 ; 71E9  2a93fb       same bank: top - start
 	ld de, (0xFB90)                 ; 71EC  ed5b90fb
 	sbc hl, de                      ; 71F0  ed52
-	jr c, L71FA                     ; 71F2  3806         no room: error 22
-	jr z, L71FA                     ; 71F4  2804
-L71F6:
-	jp L70A6                        ; 71F6  c3a670       build the list from start to top
-L71F9:
+	jr c, .no_area                  ; 71F2  3806         no room: error 22
+	jr z, .no_area                  ; 71F4  2804
+.build_list:
+	jp CASRANGEBLKS                 ; 71F6  c3a670       build the list from start to top
+.pop_flags:
 	pop af                          ; 71F9  f1           drop the flags
 
 ; Error 22: no area.
-L71FA:
+.no_area:
 	ld a, 0x16                      ; 71FA  3e16         error 22
 	scf                             ; 71FC  37
 	ret                             ; 71FD  c9
@@ -10212,7 +10388,7 @@ CASBLKSET:
 	ld de, 0xFB93                   ; 720F  1193fb       DE -> FB93H (top)
 	ld a, (TITLE)                   ; 7212  3ad5f1
 	and a                           ; 7215  a7           Z = S0
-	jr L71BC                        ; 7216  18a4
+	jr CASAREATOP                   ; 7216  18a4
 
 
 
@@ -10232,74 +10408,74 @@ CASVARARG:
 	ld a, 0x15                      ; 721B  3e15         bad name: error 21
 	ret c                           ; 721D  d8
 	bit 7, e                        ; 721E  cb7b         array (E b7)?
-	jr z, L725D                     ; 7220  283b
+	jr z, .single_variable          ; 7220  283b
 	ld a, (hl)                      ; 7222  7e
 	cp 0x2A                         ; 7223  fe2a         "*)" must follow
-	jr nz, L722D                    ; 7225  2006
+	jr nz, .syntax_error            ; 7225  2006
 	inc hl                          ; 7227  23
 	ld a, (hl)                      ; 7228  7e
 	cp 0x29                         ; 7229  fe29
-	jr z, L7231                     ; 722B  2804
-L722D:
+	jr z, .whole_array              ; 722B  2804
+.syntax_error:
 	ld a, 0x01                      ; 722D  3e01         error 1
 	scf                             ; 722F  37
 	ret                             ; 7230  c9
-L7231:
+.whole_array:
 	inc hl                          ; 7231  23
 	push hl                         ; 7232  e5
 	ld a, 0x40                      ; 7233  3e40         @ array (D = 40H)?
 	cp d                            ; 7235  ba           no: normal array
-	jr nz, L7289                    ; 7236  2051
+	jr nz, .search_array            ; 7236  2051
 	ex de, hl                       ; 7238  eb
 	ld bc, 0x0005                   ; 7239  010500
 	ld de, 0xF400                   ; 723C  1100f4       descriptor -> F400H
 	bit 5, l                        ; 723F  cb6d         string (b5)?
-	jr z, L724D                     ; 7241  280a
+	jr z, .numeric_array            ; 7241  280a
 	ld hl, 0x731F                   ; 7243  211f73       @$: descriptor and 3 blocks
 	ldir                            ; 7246  edb0
 	ld bc, 0x0010                   ; 7248  011000
-	jr L7255                        ; 724B  1808
-L724D:
+	jr .copy_list                   ; 724B  1808
+.numeric_array:
 	ld hl, 0x7334                   ; 724D  213473       @: descriptor and 1 block
 	ldir                            ; 7250  edb0
 	ld bc, 0x0006                   ; 7252  010600
-L7255:
+.copy_list:
 	ld de, 0xFB98                   ; 7255  1198fb       block list from the table
 	ldir                            ; 7258  edb0
-	jp L731C                        ; 725A  c31c73
-L725D:
+	jp .ret_ok                      ; 725A  c31c73
+.single_variable:
 	push hl                         ; 725D  e5
 	ld a, e                         ; 725E  7b           kind without the string bit
 	res 5, a                        ; 725F  cbaf
 	or a                            ; 7261  b7
-	jr nz, L727D                    ; 7262  2019         two-letter name: search it
+	jr nz, .search_variable         ; 7262  2019         two-letter name: search it
 	call VARADR                     ; 7264  cdb302       fixed variable A..Z: its address
 	push hl                         ; 7267  e5
 	ld hl, 0x733F                   ; 7268  213f73       A..Z: descriptor, 8 data bytes
 	bit 5, e                        ; 726B  cb6b         string?
-	jr z, L7272                     ; 726D  2803
+	jr z, .copy_descriptor          ; 726D  2803
 	ld hl, 0x7344                   ; 726F  214473       A$..Z$: descriptor, 16 data bytes
-L7272:
+.copy_descriptor:
 	ld de, 0xF400                   ; 7272  1100f4       -> F400H
 	ld bc, 0x0005                   ; 7275  010500
 	ldir                            ; 7278  edb0
 	pop hl                          ; 727A  e1
-	jr L72A9                        ; 727B  182c
-L727D:
+	jr .set_block                   ; 727B  182c
+.search_variable:
 	call VARADR                     ; 727D  cdb302       search the variable
-	jr c, L728E                     ; 7280  380c         not found: error 6 (not defined)
+	jr c, .not_defined              ; 7280  380c         not found: error 6 (not defined)
 	ld de, 0x0005                   ; 7282  110500       -> its 5-byte header
 	sbc hl, de                      ; 7285  ed52
-	jr L7293                        ; 7287  180a
-L7289:
+	jr .read_header                 ; 7287  180a
+.search_array:
 	call VARADR                     ; 7289  cdb302       search the array
-	jr nc, L7293                    ; 728C  3005
-L728E:
+	jr nc, .read_header             ; 728C  3005
+.not_defined:
 	ld a, 0x06                      ; 728E  3e06         not found: error 6 (not defined)
-	jp L731D                        ; 7290  c31d73
+	jp .pop_ret                     ; 7290  c31d73
 
 ; HL = logical address of the variable's 5-byte header.
-L7293:
+.read_header:
 	ex de, hl                       ; 7293  eb
 	call LOGADR                     ; 7294  cdd702       physical address -> BC, bank -> A
 	ld h, b                         ; 7297  60
@@ -10307,26 +10483,26 @@ L7293:
 	call CASMAPBANK2                ; 7299  cd0d78       map the bank
 	ld a, h                         ; 729C  7c
 	cp 0xC0                         ; 729D  fec0         in common RAM (C000H+)?
-	jr c, L72B3                     ; 729F  3812
+	jr c, .banked_header            ; 729F  3812
 	ld de, 0xF400                   ; 72A1  1100f4       header -> F400H
 	ld bc, 0x0005                   ; 72A4  010500
 	ldir                            ; 72A7  edb0
-L72A9:
+.set_block:
 	xor a                           ; 72A9  af           bank 0
 	call CASBLKLEN                  ; 72AA  cd0d79       block = data, length from the header
-L72AD:
+.one_block:
 	call CASNOBLK2                  ; 72AD  cdce78       one block
-	jp L731C                        ; 72B0  c31c73
-L72B3:
+	jp .ret_ok                      ; 72B0  c31c73
+.banked_header:
 	ex de, hl                       ; 72B3  eb           banked: read the header byte by byte
 	ld de, 0xF400                   ; 72B4  1100f4
 	ld b, 0x05                      ; 72B7  0605
-L72B9:
+.copy_header:
 	call VARPEEK                    ; 72B9  cda702
 	ld (de), a                      ; 72BC  12
 	inc de                          ; 72BD  13
 	inc hl                          ; 72BE  23
-	djnz L72B9                      ; 72BF  10f8
+	djnz .copy_header               ; 72BF  10f8
 	ex de, hl                       ; 72C1  eb
 	call LOGADR                     ; 72C2  cdd702       data address -> BC, bank -> A
 	ld h, b                         ; 72C5  60
@@ -10334,27 +10510,27 @@ L72B9:
 	call CASBLKLEN                  ; 72C7  cd0d79       block = data, length from the header
 	ld a, h                         ; 72CA  7c           data in common RAM?
 	cp 0xC0                         ; 72CB  fec0
-	jr nc, L72AD                    ; 72CD  30de
+	jr nc, .one_block               ; 72CD  30de
 	push hl                         ; 72CF  e5
 	add hl, bc                      ; 72D0  09           ends below C000H?
-	jr c, L72DB                     ; 72D1  3808
+	jr c, .crosses_bank             ; 72D1  3808
 	ld a, h                         ; 72D3  7c
 	cp 0xC0                         ; 72D4  fec0
-	jr nc, L72DB                    ; 72D6  3003
+	jr nc, .crosses_bank            ; 72D6  3003
 	pop hl                          ; 72D8  e1
-	jr L72AD                        ; 72D9  18d2
+	jr .one_block                   ; 72D9  18d2
 
 ; The data crosses C000H: one entry per bank, each to the end of its bank,
 ; until the next address is in common RAM (C000H+), which gets the rest.
 ; *** No test that the rest ends inside a bank: data that cross a bank
 ; boundary below logical C000H get a 4000H part and a negative rest (right
 ; only when the data run on into common RAM).
-L72DB:
+.crosses_bank:
 	pop hl                          ; 72DB  e1
 	exx                             ; 72DC  d9
 	ld hl, 0xFB9B                   ; 72DD  219bfb       HL' -> length field
 	exx                             ; 72E0  d9
-L72E1:
+.next_part:
 	push bc                         ; 72E1  c5
 	ld b, h                         ; 72E2  44
 	ld c, l                         ; 72E3  4d
@@ -10395,7 +10571,7 @@ L72E1:
 	pop bc                          ; 730C  c1
 	ld a, h                         ; 730D  7c           *** banked: next part, no end test (72DBH)
 	cp 0xC0                         ; 730E  fec0
-	jr c, L72E1                     ; 7310  38cf
+	jr c, .next_part                ; 7310  38cf
 	push bc                         ; 7312  c5
 	exx                             ; 7313  d9
 	pop bc                          ; 7314  c1
@@ -10405,9 +10581,9 @@ L72E1:
 	inc hl                          ; 7318  23
 	ld (hl), 0x80                   ; 7319  3680         end mark
 	exx                             ; 731B  d9
-L731C:
+.ret_ok:
 	xor a                           ; 731C  af           A = 0, NC
-L731D:
+.pop_ret:
 	pop hl                          ; 731D  e1           HL -> after the variable
 	ret                             ; 731E  c9
 	.db 0x01, 0xA3, 0x19, 0x00, 0x10, 0x00, 0xC0, 0xF8 ; 731F
@@ -10443,16 +10619,16 @@ CASHDRTYPE1:
 CASHDRTYPE2:
 	push af                         ; 7351  f5
 	call IS1500MODE                 ; 7352  cd6866       PC-1500 mode?
-	jr nz, L735A                    ; 7355  2003
+	jr nz, .pc1500_header           ; 7355  2003
 	pop af                          ; 7357  f1
 	jr CASHDRFILL                   ; 7358  1814         no: native header
-L735A:
+.pc1500_header:
 	pop af                          ; 735A  f1
 	push hl                         ; 735B  e5
 	call CASHDRCLR                  ; 735C  cd1f79       header := 0
 	ld hl, CASHDR                   ; 735F  2160fb
 	rld                             ; 7362  ed6f         CASHDR := low nibble of A
-	jr L738A                        ; 7364  1824
+	jr CASHDRNAME                   ; 7364  1824
 
 
 
@@ -10494,56 +10670,62 @@ CASHDRFILL:
 	ld (hl), 0x00                   ; 7385  3600         FB7DH, FB7EH := 0
 	inc hl                          ; 7387  23
 	ld (hl), 0x00                   ; 7388  3600
-L738A:
+
+
+
+;------------------------------------------------------------------------------
+; 738AH - Parses the file name into the header (tail of CASHDRFILL)
+;------------------------------------------------------------------------------
+CASHDRNAME:
 	call IS1500MODE                 ; 738A  cd6866       PC-1500 mode?
-	jr nz, L7394                    ; 738D  2005
+	jr nz, .parse_name              ; 738D  2005
 	ld a, 0x0D                      ; 738F  3e0d         no: FB71H := CR after the name
 	ld (0xFB71), a                  ; 7391  3271fb
-L7394:
+.parse_name:
 	pop hl                          ; 7394  e1
 	inc hl                          ; 7395  23           next character
 	push hl                         ; 7396  e5
 	ld a, (hl)                      ; 7397  7e
 	cp 0x22                         ; 7398  fe22         '"'?
-	jr z, L73B7                     ; 739A  281b
+	jr z, .evaluate                 ; 739A  281b
 	cp 0x41                         ; 739C  fe41         letter?
-	jr c, L73B2                     ; 739E  3812
+	jr c, .no_name                  ; 739E  3812
 	cp 0x5B                         ; 73A0  fe5b
-	jr nc, L73B2                    ; 73A2  300e
+	jr nc, .no_name                 ; 73A2  300e
 	call VARNAME                    ; 73A4  cd9202       variable name
-	jr c, L73B5                     ; 73A7  380c
+	jr c, .name_variable            ; 73A7  380c
 	bit 7, e                        ; 73A9  cb7b         array?
-	jr z, L73B5                     ; 73AB  2808
+	jr z, .name_variable            ; 73AB  2808
 	ld a, (hl)                      ; 73AD  7e           X(* : a variable list, not a name
 	cp 0x2A                         ; 73AE  fe2a
-	jr nz, L73B5                    ; 73B0  2003
-L73B2:
+	jr nz, .name_variable           ; 73B0  2003
+.no_name:
 	xor a                           ; 73B2  af           no name
-	jr L73BA                        ; 73B3  1805
-L73B5:
+	jr .check_string                ; 73B3  1805
+.name_variable:
 	pop hl                          ; 73B5  e1
 	push hl                         ; 73B6  e5
-L73B7:
+.evaluate:
 	call EXPRESS                    ; 73B7  cd7402       evaluate the name
-L73BA:
+.check_string:
 	pop bc                          ; 73BA  c1
 	ret c                           ; 73BB  d8
 	cp 0xD0                         ; 73BC  fed0         string?
-	jr nz, L73D4                    ; 73BE  2014
+	jr nz, .ret_no_name             ; 73BE  2014
 	push hl                         ; 73C0  e5
 	call STRARGHL                   ; 73C1  cd0079       HL -> text, BC = length
 	and a                           ; 73C4  a7
-	jr z, L73D9                     ; 73C5  2812         empty
+	jr z, .check_lead_byte          ; 73C5  2812         empty
 	cp 0x11                         ; 73C7  fe11         more than 16?
-	jr c, L73CD                     ; 73C9  3802
+	jr c, .copy_name                ; 73C9  3802
 	ld c, 0x10                      ; 73CB  0e10         cut to 16
-L73CD:
+.copy_name:
 	ld de, 0xFB61                   ; 73CD  1161fb       name -> FB61H
 	ldir                            ; 73D0  edb0
-	jr L73D9                        ; 73D2  1805
+	jr .check_lead_byte             ; 73D2  1805
 
 ; No string: HL back at the character, A = 1.
-L73D4:
+.ret_no_name:
 	ld h, b                         ; 73D4  60           HL -> the character
 	ld l, c                         ; 73D5  69
 	xor a                           ; 73D6  af
@@ -10552,43 +10734,43 @@ L73D4:
 
 ; With a two-byte character ROM (MODCFG b0): drop a lead byte cut off at
 ; the 16th character.
-L73D9:
+.check_lead_byte:
 	call IS1500MODE                 ; 73D9  cd6866       PC-1500 mode?
-	jr nz, L7412                    ; 73DC  2034
+	jr nz, .ret_name                ; 73DC  2034
 	ld a, (MODCFG)                  ; 73DE  3a22f1       two-byte characters (MODCFG b0)?
 	rra                             ; 73E1  1f
-	jr nc, L7412                    ; 73E2  302e
+	jr nc, .ret_name                ; 73E2  302e
 	xor a                           ; 73E4  af           FB71H := 0 (stops the scan)
 	ld (0xFB71), a                  ; 73E5  3271fb
 	ld hl, CASHDR                   ; 73E8  2160fb
-L73EB:
+.next_char:
 	inc hl                          ; 73EB  23
 	ld a, (hl)                      ; 73EC  7e           end of the name?
 	and a                           ; 73ED  a7
-	jr z, L740D                     ; 73EE  281d
+	jr z, .end_name                 ; 73EE  281d
 	cp 0x81                         ; 73F0  fe81         lead byte 81H..9FH?
-	jr c, L73EB                     ; 73F2  38f7
+	jr c, .next_char                ; 73F2  38f7
 	cp 0xA0                         ; 73F4  fea0
-	jr c, L7400                     ; 73F6  3808
+	jr c, .second_byte              ; 73F6  3808
 	cp 0xE0                         ; 73F8  fee0         or E0H..FBH?
-	jr c, L73EB                     ; 73FA  38ef
+	jr c, .next_char                ; 73FA  38ef
 	cp 0xFC                         ; 73FC  fefc
-	jr nc, L73EB                    ; 73FE  30eb
-L7400:
+	jr nc, .next_char               ; 73FE  30eb
+.second_byte:
 	inc hl                          ; 7400  23           second byte
 	ld a, (hl)                      ; 7401  7e
 	and a                           ; 7402  a7
-	jr nz, L73EB                    ; 7403  20e6         present: go on
+	jr nz, .next_char               ; 7403  20e6         present: go on
 	ld a, 0x71                      ; 7405  3e71         lead byte in the 16th place?
 	cp l                            ; 7407  bd
-	jr nz, L740D                    ; 7408  2003
+	jr nz, .end_name                ; 7408  2003
 	dec hl                          ; 740A  2b
 	xor a                           ; 740B  af           yes: drop it
 	ld (hl), a                      ; 740C  77
-L740D:
+.end_name:
 	ld a, 0x0D                      ; 740D  3e0d         FB71H := CR
 	ld (0xFB71), a                  ; 740F  3271fb
-L7412:
+.ret_name:
 	pop hl                          ; 7412  e1
 	xor a                           ; 7413  af           A = 0: name given
 	ret                             ; 7414  c9
@@ -10609,26 +10791,32 @@ L7412:
 CASAREA:
 	ld a, (TITLE)                   ; 7415  3ad5f1       S0?
 	and a                           ; 7418  a7
-	jr z, L744D                     ; 7419  2832
+	jr z, CASMODCHK.s0              ; 7419  2832
 	ld hl, S1DESC                   ; 741B  2115f0       S1: bank 0
 	ld de, S1EPROM                  ; 741E  1150f0
 	dec a                           ; 7421  3d
-	jr z, L742C                     ; 7422  2808
+	jr z, .check_protection         ; 7422  2808
 	ld hl, S2DESC                   ; 7424  211ff0       S2: bank 2
 	ld de, S2EPROM                  ; 7427  1156f0
 	ld a, 0x20                      ; 742A  3e20
-L742C:
+.check_protection:
 	ld b, a                         ; 742C  47
 	ld a, (0xF879)                  ; 742D  3a79f8       CSAVE?
 	bit 2, a                        ; 7430  cb57
-	jr nz, L7438                    ; 7432  2004         yes: protection does not matter
+	jr nz, .map_slot                ; 7432  2004         yes: protection does not matter
 	ld a, (de)                      ; 7434  1a           write-protected?
 	and a                           ; 7435  a7
-	jr nz, L7449                    ; 7436  2011         yes: error 24
-L7438:
+	jr nz, CASMODCHK.protected      ; 7436  2011         yes: error 24
+.map_slot:
 	ld a, b                         ; 7438  78
 	call CASMAPBANK2                ; 7439  cd0d78       map the slot's bank, C := bits
-L743C:
+
+
+
+;------------------------------------------------------------------------------
+; 743CH - Tests the slot header for a program module (else error 24)
+;------------------------------------------------------------------------------
+CASMODCHK:
 	ld d, (hl)                      ; 743C  56           slot header page
 	ld e, 0x00                      ; 743D  1e00
 	ld a, (de)                      ; 743F  1a           F1ACH := header +00H (55H = header mark)
@@ -10638,11 +10826,11 @@ L743C:
 	rla                             ; 7446  17           b7 = 1 (program module): NC
 	ccf                             ; 7447  3f
 	ret nc                          ; 7448  d0
-L7449:
+.protected:
 	scf                             ; 7449  37           error 24
 	ld a, 0x18                      ; 744A  3e18
 	ret                             ; 744C  c9
-L744D:
+.s0:
 	ld hl, S0DESC                   ; 744D  2129f0       S0: page
 	ld d, (hl)                      ; 7450  56
 	ld e, 0x07                      ; 7451  1e07
@@ -10670,40 +10858,44 @@ L744D:
 CASMCHK:
 	ld a, (0xFB9A)                  ; 745D  3a9afb       address high byte
 	rla                             ; 7460  17           8000H or above?
-	jr c, L748F                     ; 7461  382c
+	jr c, .in_upper_half            ; 7461  382c
 	ld hl, (0xFB99)                 ; 7463  2a99fb
 	ld de, (0xFB9B)                 ; 7466  ed5b9bfb     below: does the end reach 8000H?
 	add hl, de                      ; 746A  19
 	dec hl                          ; 746B  2b
 	ld a, h                         ; 746C  7c
 	rla                             ; 746D  17           end >= 8000H?
-	jr nc, L7492                    ; 746E  3022         no: fine
-L7470:
+	jr nc, .ret_ok                  ; 746E  3022         no: fine
+.check_slot:
 	ld a, (0xFB98)                  ; 7470  3a98fb       bank bits
 	cp 0x40                         ; 7473  fe40         40H or above: no slot bank
-	jr nc, L7492                    ; 7475  301b
+	jr nc, .ret_ok                  ; 7475  301b
 	ld hl, S2MTB                    ; 7477  2120f0       2xH/3xH: S2
 	cp 0x20                         ; 747A  fe20
-	jr nc, L7481                    ; 747C  3003
+	jr nc, .check_area              ; 747C  3003
 	ld hl, S1MTB                    ; 747E  2116f0       else S1
-L7481:
+.check_area:
 	ld a, (hl)                      ; 7481  7e           slot has its own area (xMTB 1..4)?
 	cp 0x05                         ; 7482  fe05
-	jr nc, L7492                    ; 7484  300c
+	jr nc, .ret_ok                  ; 7484  300c
 	and a                           ; 7486  a7
-	jr z, L7492                     ; 7487  2809
+	jr z, .ret_ok                   ; 7487  2809
 	call CASMAPBANK                 ; 7489  cd0478       *** C unset (length low byte): wrong bank
 	dec hl                          ; 748C  2b           -> S1DESC / S2DESC, test +07H b7
-	jr L743C                        ; 748D  18ad
-L748F:
+	jr CASMODCHK                    ; 748D  18ad
+.in_upper_half:
 	rla                             ; 748F  17           8000H..BFFFH: check it
-	jr nc, L7470                    ; 7490  30de
-L7492:
+	jr nc, .check_slot              ; 7490  30de
+.ret_ok:
 	xor a                           ; 7492  af           fine: A = 0, NC
 	ret                             ; 7493  c9
 
-; Wrong name: show "skip name", read the next header.
-L7494:
+
+
+;------------------------------------------------------------------------------
+; 7494H - Wrong name: shows "skip name", reads the next header
+;------------------------------------------------------------------------------
+CASSKIPFILE:
 	call CASSHOWF                   ; 7494  cd6477
 
 
@@ -10723,34 +10915,34 @@ CASFINDHDR:
 	call CMRDHDR                    ; 7497  cda564       next header -> INBUF
 	ret c                           ; 749A  d8
 	call IS1500MODE                 ; 749B  cd6866       PC-1500 mode?
-	jr nz, L74AD                    ; 749E  200d
+	jr nz, .check_type              ; 749E  200d
 	ld hl, 0xFB78                   ; 74A0  2178fb
 	ld a, (0xF235)                  ; 74A3  3a35f2       header low nibble 2?
 	cp 0x02                         ; 74A6  fe02
-	jr nz, L74AD                    ; 74A8  2003
+	jr nz, .check_type              ; 74A8  2003
 	cp (hl)                         ; 74AA  be           must match ours
 	jr nz, CASFINDHDR               ; 74AB  20ea
-L74AD:
+.check_type:
 	ld hl, INBUF                    ; 74AD  211df2
 	bit 2, (hl)                     ; 74B0  cb56         ASCII file?
-	jr nz, L74BA                    ; 74B2  2006
+	jr nz, .check_name              ; 74B2  2006
 	ld a, (CASHDR)                  ; 74B4  3a60fb       our type = the file's?
 	cp (hl)                         ; 74B7  be
 	jr nz, CASFINDHDR               ; 74B8  20dd         no: next header
-L74BA:
+.check_name:
 	ld bc, 0x0010                   ; 74BA  011000       16 characters
 	ld de, 0xFB61                   ; 74BD  1161fb
 	inc hl                          ; 74C0  23
 	ld a, (de)                      ; 74C1  1a           name given?
 	or a                            ; 74C2  b7
-	jr z, L74CE                     ; 74C3  2809         no: any file
-L74C5:
+	jr z, .found                    ; 74C3  2809         no: any file
+.compare_name:
 	ld a, (de)                      ; 74C5  1a
 	inc de                          ; 74C6  13
 	cpi                             ; 74C7  eda1         same character?
-	jr nz, L7494                    ; 74C9  20c9         no: skip it
-	jp pe, L74C5                    ; 74CB  eac574
-L74CE:
+	jr nz, CASSKIPFILE              ; 74C9  20c9         no: skip it
+	jp pe, .compare_name            ; 74CB  eac574
+.found:
 	call CASSHOW                    ; 74CE  cd6877       show the name
 	xor a                           ; 74D1  af
 	ret                             ; 74D2  c9
@@ -10772,7 +10964,7 @@ L74CE:
 CASSETEND:
 	ld a, (TITLE)                   ; 74D3  3ad5f1       S0?
 	and a                           ; 74D6  a7
-	jr nz, L74E7                    ; 74D7  200e
+	jr nz, .module                  ; 74D7  200e
 	ld hl, PRGEND                   ; 74D9  2167f8       S0: PRGEND := DE, b15 inverted
 	ld a, d                         ; 74DC  7a
 	xor 0x80                        ; 74DD  ee80
@@ -10782,12 +10974,12 @@ CASSETEND:
 	ld a, c                         ; 74E2  79
 	ld (PRGBANKE), a                ; 74E3  322cf0       PRGBANKE := C
 	ret                             ; 74E6  c9
-L74E7:
+.module:
 	ld hl, 0xF01C                   ; 74E7  211cf0       S1: F01CH
 	dec a                           ; 74EA  3d
-	jr z, L74F0                     ; 74EB  2803
+	jr z, .set_end                  ; 74EB  2803
 	ld hl, 0xF026                   ; 74ED  2126f0       S2: F026H
-L74F0:
+.set_end:
 	ld (hl), e                      ; 74F0  73           end address, bank index
 	inc hl                          ; 74F1  23
 	ld (hl), d                      ; 74F2  72
@@ -10796,7 +10988,7 @@ L74F0:
 	push bc                         ; 74F5  c5
 	ld a, (0xF1AC)                  ; 74F6  3aacf1       slot header marked 55H?
 	cp 0x55                         ; 74F9  fe55
-	jr nz, L751A                    ; 74FB  201d
+	jr nz, .ret                     ; 74FB  201d
 	ld a, c                         ; 74FD  79
 	ld bc, 0x0008                   ; 74FE  010800       -> S1MTB / S2MTB
 	sbc hl, bc                      ; 7501  ed42
@@ -10812,14 +11004,14 @@ L74F0:
 	pop af                          ; 750F  f1
 	pop de                          ; 7510  d1
 	ld a, d                         ; 7511  7a
-	jr z, L7516                     ; 7512  2802
+	jr z, .set_offset               ; 7512  2802
 	add a, 0x40                     ; 7514  c640         other bank: + 4000H
-L7516:
+.set_offset:
 	sub h                           ; 7516  94           offset from the area page
 	ld (hl), a                      ; 7517  77           +05H/+06H := end offset, high byte first
 	inc hl                          ; 7518  23
 	ld (hl), e                      ; 7519  73
-L751A:
+.ret:
 	pop bc                          ; 751A  c1
 	ret                             ; 751B  c9
 
@@ -10865,7 +11057,7 @@ CASLOADBLKS:
 	push hl                         ; 7535  e5
 
 ; Pass 1, per list entry: map its bank and find its block (FB96H).
-L7536:
+.next_entry:
 	pop hl                          ; 7536  e1
 	ld a, (hl)                      ; 7537  7e
 	inc hl                          ; 7538  23
@@ -10887,51 +11079,51 @@ L7536:
 	bit 7, (hl)                     ; 754F  cb7e         end mark already in the tail (b7)?
 	exx                             ; 7551  d9
 	ex de, hl                       ; 7552  eb
-	jr nz, L7568                    ; 7553  2013
+	jr nz, .end_in_tail             ; 7553  2013
 	ex de, hl                       ; 7555  eb
 	cp 0x05                         ; 7556  fe05         block 5 (the last, never split)?
-	jr nz, L7572                    ; 7558  2018         no: a banked block
+	jr nz, .banked_block            ; 7558  2018         no: a banked block
 	exx                             ; 755A  d9
 	bit 0, (hl)                     ; 755B  cb46         tail pending (b0)?
 	exx                             ; 755D  d9
-	jp nz, L763A                    ; 755E  c23a76       yes: room check, then pass 2
+	jp nz, .last_block              ; 755E  c23a76       yes: room check, then pass 2
 
 ; Nothing to move: the end stays where it was loaded.
-L7561:
+.end_unchanged:
 	ld de, (0xFB90)                 ; 7561  ed5b90fb     DE = end of the data
-	jp L76EB                        ; 7565  c3eb76
+	jp .set_end                     ; 7565  c3eb76
 
 ; The end mark went over with the tail: the new end is its last byte here.
-L7568:
+.end_in_tail:
 	ld a, (0xFB97)                  ; 7568  3a97fb       FB97H - 1: offset of the FFH mark
 	dec a                           ; 756B  3d
 	ld (0xFB97), a                  ; 756C  3297fb
-	jp L7615                        ; 756F  c31576
+	jp .end_found                   ; 756F  c31576
 
 ; Banked block: scan limit DE = BFFFH, less the tail that comes in (b0).
-L7572:
+.banked_block:
 	push hl                         ; 7572  e5
 	ld b, 0x00                      ; 7573  0600
 	ld hl, 0xBFFF                   ; 7575  21ffbf       HL := BFFFH
 	exx                             ; 7578  d9
 	bit 0, (hl)                     ; 7579  cb46         tail pending (b0)?
 	exx                             ; 757B  d9
-	jr z, L7588                     ; 757C  280a
+	jr z, .no_tail                  ; 757C  280a
 	ld a, (0xFB97)                  ; 757E  3a97fb
 	ld c, a                         ; 7581  4f           C = tail size
 	xor a                           ; 7582  af
 	sbc hl, bc                      ; 7583  ed42         DE := BFFFH - tail, HL = block address
 	ex de, hl                       ; 7585  eb
-	jr L759B                        ; 7586  1813
+	jr .skip_split_line             ; 7586  1813
 
 ; No tail: a block that starts at BFFFH holds nothing but the first byte.
-L7588:
+.no_tail:
 	ex de, hl                       ; 7588  eb           HL = block address
 	push hl                         ; 7589  e5
 	xor a                           ; 758A  af
 	sbc hl, de                      ; 758B  ed52
 	pop hl                          ; 758D  e1
-	jr nz, L759B                    ; 758E  200b         not BFFFH: scan
+	jr nz, .skip_split_line         ; 758E  200b         not BFFFH: scan
 	dec hl                          ; 7590  2b           BC := BFFEH: the byte before goes along
 	ld b, h                         ; 7591  44
 	ld c, l                         ; 7592  4d
@@ -10939,30 +11131,30 @@ L7588:
 	exx                             ; 7594  d9
 	set 2, (hl)                     ; 7595  cbd6         b2: program starts at BFFFH
 	exx                             ; 7597  d9
-	jp L7653                        ; 7598  c35376
+	jp .at_limit                    ; 7598  c35376
 
 ; Skip the rest of the line split at the end of the bank before.
-L759B:
+.skip_split_line:
 	exx                             ; 759B  d9
 	ld a, (hl)                      ; 759C  7e
 	exx                             ; 759D  d9
 	bit 6, a                        ; 759E  cb77         header split (b6)?
-	jr z, L75AC                     ; 75A0  280a
+	jr z, .check_text_split         ; 75A0  280a
 	bit 4, a                        ; 75A2  cb67         low number byte here too (b4)?
-	jr z, L75A7                     ; 75A4  2801
+	jr z, .skip_text                ; 75A4  2801
 	inc hl                          ; 75A6  23
-L75A7:
+.skip_text:
 	ld c, (hl)                      ; 75A7  4e           skip length byte and text
 	add hl, bc                      ; 75A8  09
 	inc hl                          ; 75A9  23
-	jr L75B5                        ; 75AA  1809
-L75AC:
+	jr .clear_split_flags           ; 75AA  1809
+.check_text_split:
 	bit 5, a                        ; 75AC  cb6f         text split (b5)?
-	jr z, L75BB                     ; 75AE  280b
+	jr z, .next_line                ; 75AE  280b
 	ld a, (0xFB8C)                  ; 75B0  3a8cfb       skip the rest: FB8CH bytes
 	ld c, a                         ; 75B3  4f
 	add hl, bc                      ; 75B4  09
-L75B5:
+.clear_split_flags:
 	exx                             ; 75B5  d9
 	ld a, (hl)                      ; 75B6  7e
 	and 0x8F                        ; 75B7  e68f         clear b6, b5, b4
@@ -10970,37 +11162,37 @@ L75B5:
 	exx                             ; 75BA  d9
 
 ; Walk the lines (number 2 bytes, length 1, text) up to the limit DE.
-L75BB:
+.next_line:
 	ld a, (hl)                      ; 75BB  7e           FFH: end mark?
 	inc a                           ; 75BC  3c
-	jr z, L760F                     ; 75BD  2850
+	jr z, .end_mark                 ; 75BD  2850
 	push hl                         ; 75BF  e5           keep the line start
 	inc hl                          ; 75C0  23
 	push hl                         ; 75C1  e5
 	xor a                           ; 75C2  af
 	sbc hl, de                      ; 75C3  ed52         number low byte at the limit?
 	pop hl                          ; 75C5  e1
-	jr nz, L75CE                    ; 75C6  2006
+	jr nz, .check_length_byte       ; 75C6  2006
 	exx                             ; 75C8  d9
 	set 6, (hl)                     ; 75C9  cbf6         yes: b6, the length goes to the next bank
 	exx                             ; 75CB  d9
-	jr L75DE                        ; 75CC  1810
-L75CE:
+	jr .pop_line_start              ; 75CC  1810
+.check_length_byte:
 	inc hl                          ; 75CE  23
 	push hl                         ; 75CF  e5
 	xor a                           ; 75D0  af
 	sbc hl, de                      ; 75D1  ed52         length byte at the limit?
 	pop hl                          ; 75D3  e1
-	jr nz, L75E1                    ; 75D4  200b
+	jr nz, .line_end                ; 75D4  200b
 	exx                             ; 75D6  d9
 	set 5, (hl)                     ; 75D7  cbee         yes: b5
 	exx                             ; 75D9  d9
 	ld a, (hl)                      ; 75DA  7e
 	ld (0xFB8C), a                  ; 75DB  328cfb       FB8CH := length: the text goes over
-L75DE:
+.pop_line_start:
 	pop bc                          ; 75DE  c1
-	jr L75F9                        ; 75DF  1818
-L75E1:
+	jr .close_bank                  ; 75DF  1818
+.line_end:
 	ld c, (hl)                      ; 75E1  4e           next line = start + 3 + length
 	ld b, 0x00                      ; 75E2  0600
 	add hl, bc                      ; 75E4  09
@@ -11010,8 +11202,8 @@ L75E1:
 	xor a                           ; 75E8  af
 	sbc hl, de                      ; 75E9  ed52
 	pop hl                          ; 75EB  e1
-	jr c, L75BB                     ; 75EC  38cd         before the limit: next line
-	jp z, L7653                     ; 75EE  ca5376       ends at the limit: no room for 00 00
+	jr c, .next_line                ; 75EC  38cd         before the limit: next line
+	jp z, .at_limit                 ; 75EE  ca5376       ends at the limit: no room for 00 00
 
 ; The line runs over the limit: FB8CH := low byte of its end, i.e. the bytes
 ; of its rest at the start of the next bank, when the end is C000H..C0FFH.
@@ -11027,7 +11219,7 @@ L75E1:
 
 ; The bank's part ends at BC: BC goes into the entry's length field; the tail
 ; BC..BFFFH (FB97H bytes) moves to the start of the next bank.
-L75F9:
+.close_bank:
 	pop hl                          ; 75F9  e1
 	ld (hl), c                      ; 75FA  71           length field := tail start
 	inc hl                          ; 75FB  23
@@ -11041,21 +11233,21 @@ L75F9:
 	exx                             ; 7608  d9
 	set 0, (hl)                     ; 7609  cbc6         b0: tail pending
 	exx                             ; 760B  d9
-	jp L7536                        ; 760C  c33675
+	jp .next_entry                  ; 760C  c33675
 
 ; FFH in the walk: the end of the data, or a stray FFH byte that is stepped over.
-L760F:
+.end_mark:
 	call CASCMPADDR                 ; 760F  cd0e7a       the end (FB90H in block FB92H)?
-	jr nz, L762D                    ; 7612  2019         no: step over the FFH byte
+	jr nz, .stray_ff                ; 7612  2019         no: step over the FFH byte
 	pop de                          ; 7614  d1           DE -> the entry's length field
 
 ; End found. With a tail pending the end moves up by FB97H.
-L7615:
+.end_found:
 	exx                             ; 7615  d9
 	xor a                           ; 7616  af
 	bit 0, (hl)                     ; 7617  cb46         tail pending (b0)?
 	exx                             ; 7619  d9
-	jp z, L7561                     ; 761A  ca6175       no: end unchanged
+	jp z, .end_unchanged            ; 761A  ca6175       no: end unchanged
 	push de                         ; 761D  d5
 	ld a, (0xFB97)                  ; 761E  3a97fb
 	ld e, a                         ; 7621  5f
@@ -11063,9 +11255,9 @@ L7615:
 	add hl, de                      ; 7624  19           HL = new end: end + tail size
 	ld a, (0xFB95)                  ; 7625  3a95fb
 	cp c                            ; 7628  b9           end in the block of the area top?
-	jr z, L7645                     ; 7629  281a         yes: room check
-	jr L7675                        ; 762B  1848         no: fits, it lies below the scan limit
-L762D:
+	jr z, .check_room               ; 7629  281a         yes: room check
+	jr .pass_2                      ; 762B  1848         no: fits, it lies below the scan limit
+.stray_ff:
 	ld b, h                         ; 762D  44           BC = the FFH byte
 	ld c, l                         ; 762E  4d
 	inc hl                          ; 762F  23
@@ -11073,57 +11265,57 @@ L762D:
 	xor a                           ; 7631  af
 	sbc hl, de                      ; 7632  ed52
 	pop hl                          ; 7634  e1
-	jp nz, L75BB                    ; 7635  c2bb75       not at the limit: go on
-	jr L7653                        ; 7638  1819         at the limit: it goes with the tail
+	jp nz, .next_line               ; 7635  c2bb75       not at the limit: go on
+	jr .at_limit                    ; 7638  1819         at the limit: it goes with the tail
 
 ; Block 5 with a tail pending: the end moves up by FB97H.
-L763A:
+.last_block:
 	push hl                         ; 763A  e5
 	ld hl, (0xFB90)                 ; 763B  2a90fb
 	ld a, (0xFB97)                  ; 763E  3a97fb
 	ld c, a                         ; 7641  4f
 	ld b, 0x00                      ; 7642  0600
 	add hl, bc                      ; 7644  09           HL = new end: end + tail size
-L7645:
+.check_room:
 	ld de, (0xFB93)                 ; 7645  ed5b93fb     DE = top of the area
 	push hl                         ; 7649  e5
 	xor a                           ; 764A  af
 	sbc hl, de                      ; 764B  ed52         new end below the top?
 	pop hl                          ; 764D  e1
-	jr c, L7675                     ; 764E  3825         yes: pass 2
+	jr c, .pass_2                   ; 764E  3825         yes: pass 2
 	pop hl                          ; 7650  e1
 	scf                             ; 7651  37           no room: CY
 	ret                             ; 7652  c9
 
 ; The byte at the limit goes with the tail too: a line ends there (75EEH), a
 ; stray FFH is just before it (7638H), or the block starts at BFFFH (7598H).
-L7653:
+.at_limit:
 	ld a, (hl)                      ; 7653  7e           the FFH mark?
 	inc a                           ; 7654  3c
-	jr z, L765E                     ; 7655  2807
+	jr z, .ff_at_limit              ; 7655  2807
 	exx                             ; 7657  d9
 	set 4, (hl)                     ; 7658  cbe6         no: b6 + b4, a line number starts here
 	set 6, (hl)                     ; 765A  cbf6
-	jr L7671                        ; 765C  1813
-L765E:
+	jr .flags_set                   ; 765C  1813
+.ff_at_limit:
 	push bc                         ; 765E  c5
 	call CASCMPADDR                 ; 765F  cd0e7a       the end of the data?
 	pop bc                          ; 7662  c1
-	jr z, L766E                     ; 7663  2809
+	jr z, .mark_goes_over           ; 7663  2809
 	xor a                           ; 7665  af
 	ld (0xFB8C), a                  ; 7666  328cfb       no: b5 with FB8CH = 0
 	exx                             ; 7669  d9
 	set 5, (hl)                     ; 766A  cbee
-	jr L7671                        ; 766C  1803
-L766E:
+	jr .flags_set                   ; 766C  1803
+.mark_goes_over:
 	exx                             ; 766E  d9
 	set 7, (hl)                     ; 766F  cbfe         yes: b7, the end mark goes over
-L7671:
+.flags_set:
 	exx                             ; 7671  d9
-	jp L75F9                        ; 7672  c3f975
+	jp .close_bank                  ; 7672  c3f975
 
 ; Pass 2: from the entry with the end back to the first one.
-L7675:
+.pass_2:
 	ex de, hl                       ; 7675  eb           DE = new end
 	ld hl, 0xFB98                   ; 7676  2198fb
 	set 7, (hl)                     ; 7679  cbfe         b7 on the first entry: stop mark
@@ -11138,11 +11330,11 @@ L7675:
 	exx                             ; 7688  d9
 	bit 7, (hl)                     ; 7689  cb7e         end mark in the tail (b7)?
 	exx                             ; 768B  d9
-	jr nz, L769B                    ; 768C  200d         yes: nothing to shift here
+	jr nz, .copy_tail               ; 768C  200d         yes: nothing to shift here
 	ld hl, (0xFB90)                 ; 768E  2a90fb       HL = end of the data
 
 ; Shift BC..HL up so that it ends at DE: room for the incoming tail.
-L7691:
+.shift_up:
 	push hl                         ; 7691  e5
 	xor a                           ; 7692  af
 	sbc hl, bc                      ; 7693  ed42         BC = byte count
@@ -11153,7 +11345,7 @@ L7691:
 	lddr                            ; 7699  edb8
 
 ; Copy the tail of the entry before to the start of this one.
-L769B:
+.copy_tail:
 	ld hl, (0xFB88)                 ; 769B  2a88fb
 	dec hl                          ; 769E  2b
 	ld d, (hl)                      ; 769F  56           DE = its tail start (length field)
@@ -11165,13 +11357,13 @@ L769B:
 	ld a, (hl)                      ; 76A5  7e           bank byte of the entry before
 	ld (0xFB88), hl                 ; 76A6  2288fb
 	bit 7, a                        ; 76A9  cb7f         the first entry (stop mark)?
-	jr z, L76B4                     ; 76AB  2807
+	jr z, .move_tail                ; 76AB  2807
 	and 0x7F                        ; 76AD  e67f
 	ld (hl), a                      ; 76AF  77           yes: clear the mark, b1: last copy
 	exx                             ; 76B0  d9
 	set 1, (hl)                     ; 76B1  cbce
 	exx                             ; 76B3  d9
-L76B4:
+.move_tail:
 	call CASMAPBANK2                ; 76B4  cd0d78       map the bank before
 	ld hl, 0xC000                   ; 76B7  2100c0
 	xor a                           ; 76BA  af
@@ -11203,11 +11395,11 @@ L76B4:
 	exx                             ; 76E1  d9
 	bit 1, (hl)                     ; 76E2  cb4e         first entry reached (b1)?
 	exx                             ; 76E4  d9
-	jr z, L76F9                     ; 76E5  2812
+	jr z, .previous_entry           ; 76E5  2812
 	ld de, (0xFB93)                 ; 76E7  ed5b93fb     DE = new end
 
 ; Set the end of the program, then check the variables.
-L76EB:
+.set_end:
 	ld a, (0xFB96)                  ; 76EB  3a96fb
 	ld c, a                         ; 76EE  4f           C = block of the end
 	call CASSETEND                  ; 76EF  cdd374       PRGEND or the slot descriptor
@@ -11216,7 +11408,7 @@ L76EB:
 	jp CASBANKCHK                   ; 76F6  c32277
 
 ; Next entry back: shift it up by the tail it gets from the entry before.
-L76F9:
+.previous_entry:
 	ld hl, (0xFB88)                 ; 76F9  2a88fb
 	push hl                         ; 76FC  e5
 	ld a, (hl)                      ; 76FD  7e
@@ -11248,7 +11440,7 @@ L76F9:
 	pop hl                          ; 771C  e1
 	inc hl                          ; 771D  23           HL = tail start + 1 (the 00 00 mark)
 	pop bc                          ; 771E  c1           BC = block address
-	jp L7691                        ; 771F  c39176       shift, then copy the next tail
+	jp .shift_up                    ; 771F  c39176       shift, then copy the next tail
 
 
 
@@ -11270,7 +11462,7 @@ CASBANKCHK:
 	ret nz                          ; 7726  c0           yes: nothing to do
 	ld a, h                         ; 7727  7c
 	cp 0xC0                         ; 7728  fec0         end at C000H or above?
-	jr nc, L774B                    ; 772A  301f
+	jr nc, .compare                 ; 772A  301f
 	push hl                         ; 772C  e5
 	in a, (P_BANK)                  ; 772D  db31         B = bank in page 2
 	and 0x70                        ; 772F  e670
@@ -11279,30 +11471,30 @@ CASBANKCHK:
 	pop hl                          ; 7735  e1
 	ld a, c                         ; 7736  79
 	cp 0x05                         ; 7737  fe05         block 5?
-	jr z, L774B                     ; 7739  2810
+	jr z, .compare                  ; 7739  2810
 	cp 0x02                         ; 773B  fe02         block 2: no check (LOGEND: 0000H)
 	ret z                           ; 773D  c8
 	ld bc, 0x4000                   ; 773E  010040
 	or a                            ; 7741  b7
 	sbc hl, bc                      ; 7742  ed42         -4000H
 	cp 0x04                         ; 7744  fe04         block 4?
-	jr z, L774B                     ; 7746  2803
+	jr z, .compare                  ; 7746  2803
 	xor a                           ; 7748  af
 	sbc hl, bc                      ; 7749  ed42         else (block 3): -8000H
-L774B:
+.compare:
 	ex de, hl                       ; 774B  eb
 	ld hl, (VARPTR)                 ; 774C  2a99f8       VARPTR as an address -> DE
 	call HLSWAP80                   ; 774F  cdd778
 	ex de, hl                       ; 7752  eb
 	xor a                           ; 7753  af
 	sbc hl, de                      ; 7754  ed52         end below the variables?
-	jr c, L7762                     ; 7756  380a         yes: keep them
+	jr c, .ret_ok                   ; 7756  380a         yes: keep them
 	ld hl, VARPTR                   ; 7758  2199f8
 	ld a, (VARPTRL)                 ; 775B  3a64f8       VARPTR := VARPTRL:00
 	ld (hl), a                      ; 775E  77
 	inc hl                          ; 775F  23
 	ld (hl), 0x00                   ; 7760  3600
-L7762:
+.ret_ok:
 	xor a                           ; 7762  af           A = 0, NC
 	ret                             ; 7763  c9
 
@@ -11314,7 +11506,7 @@ L7762:
 ;------------------------------------------------------------------------------
 CASSHOWF:
 	ld c, 0x01                      ; 7764  0e01         C = 1: with "skip "
-	jr L776A                        ; 7766  1802
+	jr CASSHOW.show                 ; 7766  1802
 
 
 
@@ -11328,36 +11520,36 @@ CASSHOWF:
 ;------------------------------------------------------------------------------
 CASSHOW:
 	ld c, 0x00                      ; 7768  0e00         C = 0: name only
-L776A:
+.show:
 	ld a, (0xF21E)                  ; 776A  3a1ef2
 	or a                            ; 776D  b7           no name?
 	ret z                           ; 776E  c8
 	call CRSRPOS                    ; 776F  cd1801       E = cursor row
 	call IS1500MODE                 ; 7772  cd6866       PC-1500 mode?
-	jr nz, L7786                    ; 7775  200f
+	jr nz, .pc1500_row              ; 7775  200f
 	ld a, (LCDWK1)                  ; 7777  3a5df0
 	bit 0, a                        ; 777A  cb47         16x16 mode (LCDWK1 b0): 2 rows
 	ld a, e                         ; 777C  7b
-	jr nz, L778C                    ; 777D  200d
+	jr nz, .two_rows                ; 777D  200d
 	cp 0x03                         ; 777F  fe03         below row 3?
-	jr nc, L778F                    ; 7781  300c
-L7783:
+	jr nc, .scroll                  ; 7781  300c
+.next_row:
 	inc e                           ; 7783  1c           yes: next row
-	jr L7792                        ; 7784  180c
-L7786:
+	jr .set_cursor                  ; 7784  180c
+.pc1500_row:
 	ld a, e                         ; 7786  7b
 	call ERS1LN                     ; 7787  cd4501       PC-1500: clear the row and reuse it
-	jr L7792                        ; 778A  1806
-L778C:
+	jr .set_cursor                  ; 778A  1806
+.two_rows:
 	or a                            ; 778C  b7           row 0?
-	jr z, L7783                     ; 778D  28f4
-L778F:
+	jr z, .next_row                 ; 778D  28f4
+.scroll:
 	call UPSCRL                     ; 778F  cd2d01       no: scroll up, same row
-L7792:
+.set_cursor:
 	ld d, 0x00                      ; 7792  1600
 	call CRSRSET                    ; 7794  cd1501       cursor to column 0
 	bit 0, c                        ; 7797  cb41         "skip " wanted?
-	jr z, L77AB                     ; 7799  2810
+	jr z, .name                     ; 7799  2810
 	ld hl, TXTSKIP                  ; 779B  21c377
 	ld de, 0xF23D                   ; 779E  113df2
 	push de                         ; 77A1  d5
@@ -11365,11 +11557,11 @@ L7792:
 	ldir                            ; 77A5  edb0         "skip " -> F23DH (INBUF+20H)
 	pop de                          ; 77A7  d1
 	call PRTBSTRO                   ; 77A8  cd6301       print it
-L77AB:
+.name:
 	xor a                           ; 77AB  af
 	ld (0xF22E), a                  ; 77AC  322ef2       end the name after 16 bytes
 	ld de, 0xF21E                   ; 77AF  111ef2
-L77B2:
+.print_name:
 	call PRTBSTRO                   ; 77B2  cd6301       print the name
 	ret nc                          ; 77B5  d0           it fits: done
 	push de                         ; 77B6  d5
@@ -11377,7 +11569,7 @@ L77B2:
 	ld de, 0x0001                   ; 77BA  110100
 	call CRSRSET                    ; 77BD  cd1501
 	pop de                          ; 77C0  d1
-	jr L77B2                        ; 77C1  18ef
+	jr .print_name                  ; 77C1  18ef
 
 
 
@@ -11401,34 +11593,34 @@ TXTSKIP:
 CASLINEARG:
 	push hl                         ; 77C9  e5
 	cp 0xD0                         ; 77CA  fed0         label (string)?
-	jr z, L77E5                     ; 77CC  2817
+	jr z, .label                    ; 77CC  2817
 	call CHKLINENO                  ; 77CE  cdf078       number -> DE, 1..FEFFH
-	jr c, L77E3                     ; 77D1  3810         bad: error 19
+	jr c, .ret                      ; 77D1  3810         bad: error 19
 	in a, (P_BANK)                  ; 77D3  db31         keep the bank
 	push af                         ; 77D5  f5
 	call LINSRH                     ; 77D6  cd8c02       find line DE or the next one
-	jr c, L77F0                     ; 77D9  3815         none: A = 1
-L77DB:
+	jr c, .not_found                ; 77D9  3815         none: A = 1
+.found:
 	xor a                           ; 77DB  af           found: A = 0
-L77DC:
+.restore_bank:
 	pop de                          ; 77DC  d1
 	push af                         ; 77DD  f5
 	ld a, d                         ; 77DE  7a
 	call CASMAPBANK2                ; 77DF  cd0d78       restore the bank
 	pop af                          ; 77E2  f1
-L77E3:
+.ret:
 	pop hl                          ; 77E3  e1
 	ret                             ; 77E4  c9
-L77E5:
+.label:
 	call STRARGHL                   ; 77E5  cd0079       HL -> label, BC = length
 	in a, (P_BANK)                  ; 77E8  db31
 	push af                         ; 77EA  f5
 	call LBSCH2                     ; 77EB  cdd102       find the label in the TITLE slot
-	jr nc, L77DB                    ; 77EE  30eb         found
-L77F0:
+	jr nc, .found                   ; 77EE  30eb         found
+.not_found:
 	xor a                           ; 77F0  af
 	inc a                           ; 77F1  3c           not found: A = 1, NZ
-	jr L77DC                        ; 77F2  18e8
+	jr .restore_bank                ; 77F2  18e8
 
 
 
@@ -11456,14 +11648,14 @@ SKIPMINUS1:
 ;------------------------------------------------------------------------------
 ISMINUS1:
 	cp 0x2D                         ; 77F6  fe2d         '-'?
-	jr nz, L7801                    ; 77F8  2007
+	jr nz, .no_minus                ; 77F8  2007
 	inc hl                          ; 77FA  23
 	ld a, (hl)                      ; 77FB  7e
 	cp 0x31                         ; 77FC  fe31         '1' after it?
 	ret z                           ; 77FE  c8           yes: Z
 	scf                             ; 77FF  37           no: CY
 	ret                             ; 7800  c9
-L7801:
+.no_minus:
 	dec hl                          ; 7801  2b           no '-': HL - 1, A = 0, Z
 	xor a                           ; 7802  af
 	ret                             ; 7803  c9
@@ -11526,13 +11718,19 @@ CASGETNUM:
 	call EXPRESS                    ; 7822  cd7402       argument -> XX
 	ret c                           ; 7825  d8
 	cp 0xD0                         ; 7826  fed0         a string?
-	jr z, L7833                     ; 7828  2809
+	jr z, CASERROR40                ; 7828  2809
 	push hl                         ; 782A  e5
 	ld hl, XX                       ; 782B  2100fa
 	call BCDBIN                     ; 782E  cd4702       XX -> DE
 	pop hl                          ; 7831  e1
 	ret nc                          ; 7832  d0           ok: NC
-L7833:
+
+
+
+;------------------------------------------------------------------------------
+; 7833H - Error 40 for a bad numeric argument
+;------------------------------------------------------------------------------
+CASERROR40:
 	ld a, 0x28                      ; 7833  3e28         error 40
 	scf                             ; 7835  37
 	ret                             ; 7836  c9
@@ -11548,10 +11746,10 @@ CASGETBANK:
 	ret c                           ; 783A  d8
 	xor a                           ; 783B  af
 	or d                            ; 783C  b2           above 255?
-	jr nz, L7833                    ; 783D  20f4         yes: error 40
+	jr nz, CASERROR40               ; 783D  20f4         yes: error 40
 	ld a, e                         ; 783F  7b
 	cp 0x08                         ; 7840  fe08         above 7?
-	jr nc, L7833                    ; 7842  30ef
+	jr nc, CASERROR40               ; 7842  30ef
 	rlca                            ; 7844  07           n * 16: bank bits b6-4
 	rlca                            ; 7845  07
 	rlca                            ; 7846  07
@@ -11574,24 +11772,24 @@ CASSUMBANK:
 	ex de, hl                       ; 784D  eb
 	xor a                           ; 784E  af           A = 0, B = 0
 	ld b, a                         ; 784F  47
-L7850:
+.next_line:
 	ld c, (hl)                      ; 7850  4e
 	inc c                           ; 7851  0c           FFH byte?
-	jr nz, L7855                    ; 7852  2001
+	jr nz, .check_mark              ; 7852  2001
 	inc hl                          ; 7854  23           yes: step over it
-L7855:
+.check_mark:
 	cp (hl)                         ; 7855  be           number high byte 0?
 	inc hl                          ; 7856  23
-	jr nz, L785C                    ; 7857  2003
+	jr nz, .skip_line               ; 7857  2003
 	cp (hl)                         ; 7859  be
-	jr z, L7862                     ; 785A  2806         and low byte 0: the 0000H mark
-L785C:
+	jr z, .mark_found               ; 785A  2806         and low byte 0: the 0000H mark
+.skip_line:
 	inc hl                          ; 785C  23
 	ld c, (hl)                      ; 785D  4e           C = length
 	add hl, bc                      ; 785E  09           next line
 	inc hl                          ; 785F  23
-	jr L7850                        ; 7860  18ee
-L7862:
+	jr .next_line                   ; 7860  18ee
+.mark_found:
 	dec hl                          ; 7862  2b
 	pop bc                          ; 7863  c1
 	sbc hl, bc                      ; 7864  ed42         count from the start to the mark
@@ -11614,19 +11812,19 @@ CASMTB:
 	ld a, (TITLE)                   ; 7868  3ad5f1
 	ld hl, S0MTB                    ; 786B  212af0       S0
 	and a                           ; 786E  a7
-	jr z, L787A                     ; 786F  2809
+	jr z, .first_index              ; 786F  2809
 	ld hl, S1MTB                    ; 7871  2116f0       S1
 	dec a                           ; 7874  3d
-	jr z, L787A                     ; 7875  2803
+	jr z, .first_index              ; 7875  2803
 	ld hl, S2MTB                    ; 7877  2120f0       S2
-L787A:
+.first_index:
 	ld c, (hl)                      ; 787A  4e           C = first index of the slot
 	push bc                         ; 787B  c5
 	ld b, 0x00                      ; 787C  0600
 	ld hl, TITLE                    ; 787E  21d5f1       HL -> its entry (TITLE+C)
 	add hl, bc                      ; 7881  09
 	pop bc                          ; 7882  c1
-L7883:
+.next_index:
 	ld a, (hl)                      ; 7883  7e
 	and 0x70                        ; 7884  e670
 	cp b                            ; 7886  b8           this bank?
@@ -11635,7 +11833,7 @@ L7883:
 	inc c                           ; 7889  0c
 	ld a, 0x06                      ; 788A  3e06
 	cp c                            ; 788C  b9           past index 6?
-	jr nc, L7883                    ; 788D  30f4
+	jr nc, .next_index              ; 788D  30f4
 	ld c, 0x05                      ; 788F  0e05         not found: C = 5, NZ
 	ret                             ; 7891  c9
 
@@ -11667,7 +11865,7 @@ CASWPCHK:
 CASBLKSAVE:
 	ld hl, 0xFB98                   ; 789E  2198fb
 	ld de, 0xFB90                   ; 78A1  1190fb
-L78A4:
+.copy_entry:
 	ld bc, 0x0006                   ; 78A4  010600       6 bytes
 	ldir                            ; 78A7  edb0
 	ret                             ; 78A9  c9
@@ -11680,7 +11878,7 @@ L78A4:
 CASBLKREST:
 	ld hl, 0xFB90                   ; 78AA  2190fb
 	ld de, 0xFB98                   ; 78AD  1198fb
-	jr L78A4                        ; 78B0  18f2
+	jr CASBLKSAVE.copy_entry        ; 78B0  18f2
 
 
 
@@ -11792,12 +11990,12 @@ CHKLINENO:
 	push hl                         ; 78F0  e5
 	call BCDBIN                     ; 78F1  cd4702       XX -> DE
 	pop hl                          ; 78F4  e1
-	jr c, L78FC                     ; 78F5  3805         string or too big: error 19
-	jr z, L78FC                     ; 78F7  2803         0: error 19
+	jr c, .error_19                 ; 78F5  3805         string or too big: error 19
+	jr z, .error_19                 ; 78F7  2803         0: error 19
 	ld a, d                         ; 78F9  7a
 	inc a                           ; 78FA  3c           FFxxH?
 	ret nz                          ; 78FB  c0           no: NC, NZ
-L78FC:
+.error_19:
 	ld a, 0x13                      ; 78FC  3e13         error 19
 	scf                             ; 78FE  37
 	ret                             ; 78FF  c9
@@ -11842,10 +12040,10 @@ CASBLKLEN:
 CASHDRCLR:
 	ld hl, CASHDR                   ; 791F  2160fb
 	ld bc, 0x5000                   ; 7922  010050       B = 80 bytes, C = 0
-L7925:
+.loop:
 	ld (hl), c                      ; 7925  71
 	inc hl                          ; 7926  23
-	djnz L7925                      ; 7927  10fc
+	djnz .loop                      ; 7927  10fc
 	ret                             ; 7929  c9
 
 
@@ -11901,12 +12099,12 @@ CASLISTREST:
 CASPRGRANGE:
 	ld a, (TITLE)                   ; 794C  3ad5f1
 	and a                           ; 794F  a7           main area?
-	jr z, L7970                     ; 7950  281e
+	jr z, .main_area                ; 7950  281e
 	ld hl, 0xF019                   ; 7952  2119f0       S1 program descriptor
 	dec a                           ; 7955  3d
-	jr z, L795B                     ; 7956  2803
+	jr z, .module                   ; 7956  2803
 	ld hl, 0xF023                   ; 7958  2123f0       S2
-L795B:
+.module:
 	ld e, (hl)                      ; 795B  5e           DE = start
 	inc hl                          ; 795C  23
 	ld d, (hl)                      ; 795D  56
@@ -11925,8 +12123,8 @@ L795B:
 	ret nz                          ; 796B  c0           no: keep MERGE
 	cp c                            ; 796C  b9           same block?
 	ret nz                          ; 796D  c0
-	jr L7980                        ; 796E  1810
-L7970:
+	jr .empty                       ; 796E  1810
+.main_area:
 	ld de, (PRGSTART)               ; 7970  ed5b65f8     main area: start
 	ld hl, (PRGEND)                 ; 7974  2a67f8
 	sbc hl, de                      ; 7977  ed52         end = start?
@@ -11935,7 +12133,7 @@ L7970:
 	ld a, l                         ; 797D  7d
 	cp h                            ; 797E  bc
 	ret nz                          ; 797F  c0
-L7980:
+.empty:
 	ld hl, 0xF879                   ; 7980  2179f8       empty: F879H b6 := 0, a plain CLOAD
 	res 6, (hl)                     ; 7983  cbb6
 	ret                             ; 7985  c9
@@ -11962,22 +12160,22 @@ CSAVEANEXT:
 	ld hl, (0xFB90)                 ; 798D  2a90fb       HL = current line
 	ld a, (0xF1B1)                  ; 7990  3ab1f1
 	bit 1, a                        ; 7993  cb4f         first line of the block (b1 = 0)?
-	jr nz, L79A7                    ; 7995  2010
+	jr nz, .step                    ; 7995  2010
 	set 1, a                        ; 7997  cbcf         b1 := 1
 	ld (0xF1B1), a                  ; 7999  32b1f1
 	xor a                           ; 799C  af
 	cp (hl)                         ; 799D  be           0000H mark?
-	jr nz, L79A5                    ; 799E  2005
+	jr nz, .ret_line                ; 799E  2005
 	inc hl                          ; 79A0  23
 	cp (hl)                         ; 79A1  be
 	dec hl                          ; 79A2  2b
-	jr z, L79F7                     ; 79A3  2852
-L79A5:
+	jr z, .next_block               ; 79A3  2852
+.ret_line:
 	xor a                           ; 79A5  af           no: this line, A = 0
 	ret                             ; 79A6  c9
 
 ; Step to the next line and test the end of the range.
-L79A7:
+.step:
 	inc hl                          ; 79A7  23
 	inc hl                          ; 79A8  23
 	ld c, (hl)                      ; 79A9  4e
@@ -11989,30 +12187,30 @@ L79A7:
 	xor a                           ; 79B3  af
 	sbc hl, bc                      ; 79B4  ed42         below the end address?
 	pop hl                          ; 79B6  e1
-	jr c, L79C3                     ; 79B7  380a         yes: in range
+	jr c, .in_range                 ; 79B7  380a         yes: in range
 	ld a, (0xFB95)                  ; 79B9  3a95fb
 	ld b, a                         ; 79BC  47
 	ld a, (0xFB92)                  ; 79BD  3a92fb
 	cp b                            ; 79C0  b8           end block reached?
-	jr nc, L79DA                    ; 79C1  3017         yes: end, CY
-L79C3:
+	jr nc, .end                     ; 79C1  3017         yes: end, CY
+.in_range:
 	ld a, (hl)                      ; 79C3  7e
 	inc a                           ; 79C4  3c           FFH mark?
-	jr nz, L79E9                    ; 79C5  2022         no
+	jr nz, .check_zero_mark         ; 79C5  2022         no
 	ex de, hl                       ; 79C7  eb
 	ld hl, (0xFB93)                 ; 79C8  2a93fb
 	xor a                           ; 79CB  af
 	sbc hl, de                      ; 79CC  ed52         FFH at the end address
-	jr nz, L79DC                    ; 79CE  200c
+	jr nz, .stray_mark              ; 79CE  200c
 	ld a, (0xFB92)                  ; 79D0  3a92fb
 	ld b, a                         ; 79D3  47
 	ld a, (0xFB95)                  ; 79D4  3a95fb
 	cp b                            ; 79D7  b8           and in the end block?
-	jr nz, L79DC                    ; 79D8  2002
-L79DA:
+	jr nz, .stray_mark              ; 79D8  2002
+.end:
 	scf                             ; 79DA  37           yes: end, CY
 	ret                             ; 79DB  c9
-L79DC:
+.stray_mark:
 	ex de, hl                       ; 79DC  eb
 	inc hl                          ; 79DD  23
 	ld (0xFB90), hl                 ; 79DE  2290fb       FB90H := past the mark
@@ -12021,21 +12219,21 @@ L79DC:
 	xor a                           ; 79E6  af
 	inc a                           ; 79E7  3c           A = 1: the FFH mark
 	ret                             ; 79E8  c9
-L79E9:
+.check_zero_mark:
 	xor a                           ; 79E9  af
 	cp (hl)                         ; 79EA  be           0000H mark?
-	jr nz, L79F2                    ; 79EB  2005
+	jr nz, .set_line                ; 79EB  2005
 	inc hl                          ; 79ED  23
 	cp (hl)                         ; 79EE  be
 	dec hl                          ; 79EF  2b
-	jr z, L79F7                     ; 79F0  2805
-L79F2:
+	jr z, .next_block               ; 79F0  2805
+.set_line:
 	ld (0xFB90), hl                 ; 79F2  2290fb       FB90H := next line, A = 0
 	xor a                           ; 79F5  af
 	ret                             ; 79F6  c9
 
 ; 0000H mark: on at 8000H of the next block, unless that is past the end block.
-L79F7:
+.next_block:
 	ld hl, 0xFB92                   ; 79F7  2192fb
 	inc (hl)                        ; 79FA  34           next block
 	ld a, (0xFB95)                  ; 79FB  3a95fb
@@ -12091,80 +12289,84 @@ CASCMPADDR:
 CASFILE_I:
 	ld a, c                         ; 7A23  79
 	cp 0x0F                         ; 7A24  fe0f         below 0FH?
-	jr c, L7A57                     ; 7A26  382f
+	jr c, .not_supported            ; 7A26  382f
 	cp 0x10                         ; 7A28  fe10         0FH OPEN (CY)?
-	jp c, L7BA2                     ; 7A2A  daa27b
-	jr nz, L7A41                    ; 7A2D  2012         not 10H CLOSE
+	jp c, CASFOPENCREATE            ; 7A2A  daa27b
+	jr nz, .not_close               ; 7A2D  2012         not 10H CLOSE
 	ld hl, 0xF1B0                   ; 7A2F  21b0f1
 	bit 6, (hl)                     ; 7A32  cb76         a file open (b6)?
-	jr z, L7A3C                     ; 7A34  2806
+	jr z, .not_open                 ; 7A34  2806
 	ld a, (hl)                      ; 7A36  7e
 	and 0x80                        ; 7A37  e680
 	ld (hl), a                      ; 7A39  77           CLOSE: clear all but b7, A = 0
 	xor a                           ; 7A3A  af
 	ret                             ; 7A3B  c9
-L7A3C:
+.not_open:
 	ld a, 0x9A                      ; 7A3C  3e9a         no: error 154
-	jp L7C2D                        ; 7A3E  c32d7c
-L7A41:
+	jp CASFERROR                    ; 7A3E  c32d7c
+.not_close:
 	cp 0x13                         ; 7A41  fe13
-	jr nc, L7A48                    ; 7A43  3003         11H / 12H (search)?
+	jr nc, .records                 ; 7A43  3003         11H / 12H (search)?
 	ld a, 0x01                      ; 7A45  3e01         yes: A = 01H
 	ret                             ; 7A47  c9
-L7A48:
+.records:
 	cp 0x14                         ; 7A48  fe14
-	jr c, L7A57                     ; 7A4A  380b         13H: not supported
-	jp z, L7AB7                     ; 7A4C  cab77a       14H: read a record (NC)
+	jr c, .not_supported            ; 7A4A  380b         13H: not supported
+	jp z, CASFOPEN.transfer_record  ; 7A4C  cab77a       14H: read a record (NC)
 	cp 0x16                         ; 7A4F  fe16
-	jp z, L7BA2                     ; 7A51  caa27b       16H CREATE (NC)
-	jp c, L7AB7                     ; 7A54  dab77a       15H: write a record (CY)
-L7A57:
+	jp z, CASFOPENCREATE            ; 7A51  caa27b       16H CREATE (NC)
+	jp c, CASFOPEN.transfer_record  ; 7A54  dab77a       15H: write a record (CY)
+.not_supported:
 	ld a, 0x10                      ; 7A57  3e10         not supported: A = 10H
 	ret                             ; 7A59  c9
 
-; OPEN: read headers until one of type 0 or 4 has the FCB's name and extension.
-L7A5A:
+
+
+;------------------------------------------------------------------------------
+; 7A5AH - OPEN: finds the header of type 0 or 4 with the FCB's name and extension
+;------------------------------------------------------------------------------
+CASFOPEN:
 	ld hl, 0x0009                   ; 7A5A  210900
 	add hl, de                      ; 7A5D  19
 	ld (0xFB90), hl                 ; 7A5E  2290fb       FB90H -> FCB name
-L7A61:
+.next_header:
 	call CMRDHDR                    ; 7A61  cda564       next header -> INBUF
-	jp c, L7B27                     ; 7A64  da277b       tape error / BREAK
+	jp c, .tape_error               ; 7A64  da277b       tape error / BREAK
 	ld hl, INBUF                    ; 7A67  211df2
 	ld a, (hl)                      ; 7A6A  7e
 	and a                           ; 7A6B  a7           type 0?
-	jr z, L7A72                     ; 7A6C  2804
+	jr z, .check_name               ; 7A6C  2804
 	cp 0x04                         ; 7A6E  fe04         or 4?
-	jr nz, L7A61                    ; 7A70  20ef         no: next header
-L7A72:
+	jr nz, .next_header             ; 7A70  20ef         no: next header
+.check_name:
 	inc hl                          ; 7A72  23
 	ld de, (0xFB90)                 ; 7A73  ed5b90fb
 	ld b, 0x08                      ; 7A77  0608         8 characters of the name
-L7A79:
+.name_char:
 	ld a, (de)                      ; 7A79  1a
 	cp 0x20                         ; 7A7A  fe20         FCB blank matches anything: AB opens ABC ***
-	jr z, L7A81                     ; 7A7C  2803
+	jr z, .name_char_ok             ; 7A7C  2803
 	cp (hl)                         ; 7A7E  be
-	jr nz, L7A61                    ; 7A7F  20e0         differs: next header
-L7A81:
+	jr nz, .next_header             ; 7A7F  20e0         differs: next header
+.name_char_ok:
 	inc de                          ; 7A81  13
 	inc hl                          ; 7A82  23
-	djnz L7A79                      ; 7A83  10f4
+	djnz .name_char                 ; 7A83  10f4
 	ld hl, 0xF22B                   ; 7A85  212bf2       extension of the header (INBUF+0EH)
 	ld b, 0x03                      ; 7A88  0603
-L7A8A:
+.ext_char:
 	ld a, (de)                      ; 7A8A  1a
 	cp 0x20                         ; 7A8B  fe20         blank in the FCB?
-	jr z, L7A96                     ; 7A8D  2807
+	jr z, .ext_char_ok              ; 7A8D  2807
 	cp (hl)                         ; 7A8F  be
-	jr z, L7A96                     ; 7A90  2804         equal?
+	jr z, .ext_char_ok              ; 7A90  2804         equal?
 	xor a                           ; 7A92  af
 	cp (hl)                         ; 7A93  be           or 0 on tape?
-	jr nz, L7A61                    ; 7A94  20cb         no: next header
-L7A96:
+	jr nz, .next_header             ; 7A94  20cb         no: next header
+.ext_char_ok:
 	inc de                          ; 7A96  13
 	inc hl                          ; 7A97  23
-	djnz L7A8A                      ; 7A98  10f0
+	djnz .ext_char                  ; 7A98  10f0
 
 ; Found: FCB time and date (+1FH..+22H) from the header.
 	ld hl, 0xF23F                   ; 7A9A  213ff2       header has a date (+22H, date low byte)?
@@ -12173,21 +12375,21 @@ L7A96:
 	ld bc, 0x000B                   ; 7A9F  010b00
 	add hl, bc                      ; 7AA2  09           HL = FCB+1FH
 	and a                           ; 7AA3  a7
-	jr nz, L7AAB                    ; 7AA4  2005
+	jr nz, .copy_date               ; 7AA4  2005
 	call CASDATE                    ; 7AA6  cd437c       no: convert the header's clock
-	jr L7AB3                        ; 7AA9  1808
-L7AAB:
+	jr .opened                      ; 7AA9  1808
+.copy_date:
 	dec de                          ; 7AAB  1b
 	dec de                          ; 7AAC  1b
 	ex de, hl                       ; 7AAD  eb
 	ld bc, 0x0004                   ; 7AAE  010400
 	ldir                            ; 7AB1  edb0         yes: copy header +20H..+23H
-L7AB3:
+.opened:
 	xor a                           ; 7AB3  af           opened: b6
-	jp L7C3D                        ; 7AB4  c33d7c
+	jp CASFOPENED                   ; 7AB4  c33d7c
 
 ; Read / write a record: the block list is the 256 bytes at the DMA address.
-L7AB7:
+.transfer_record:
 	push af                         ; 7AB7  f5
 	push de                         ; 7AB8  d5
 	call CASBLKF400                 ; 7AB9  cdbc78       256 bytes at F400H
@@ -12197,57 +12399,57 @@ L7AB7:
 	ld hl, 0xF1B0                   ; 7AC3  21b0f1
 	pop af                          ; 7AC6  f1
 	bit 2, (hl)                     ; 7AC7  cb56         end already reached (b2)?
-	jr z, L7ACE                     ; 7AC9  2803
+	jr z, .read_record              ; 7AC9  2803
 	ld a, 0x04                      ; 7ACB  3e04         yes: A = 04H
 	ret                             ; 7ACD  c9
-L7ACE:
-	jp c, L7B34                     ; 7ACE  da347b       write (15H)?
+.read_record:
+	jp c, .write_record             ; 7ACE  da347b       write (15H)?
 	res 3, (hl)                     ; 7AD1  cb9e         reading: b3 := 0
 	push hl                         ; 7AD3  e5
 	push de                         ; 7AD4  d5
 	call CMLOADDATA                 ; 7AD5  cd4165       read the record (IOCS 07H)
 	pop de                          ; 7AD8  d1
 	pop hl                          ; 7AD9  e1
-	jr c, L7B27                     ; 7ADA  384b         tape error / BREAK
+	jr c, .tape_error               ; 7ADA  384b         tape error / BREAK
 	bit 1, (hl)                     ; 7ADC  cb4e         first record (b1)?
-	jr z, L7B0E                     ; 7ADE  282e
+	jr z, .not_first                ; 7ADE  282e
 	ld hl, (0xFC46)                 ; 7AE0  2a46fc
 	ld a, (hl)                      ; 7AE3  7e
 	inc a                           ; 7AE4  3c           starts with FFH (binary header)?
-	jr nz, L7B12                    ; 7AE5  202b
+	jr nz, .text_record             ; 7AE5  202b
 	call CASFCBHDR                  ; 7AE7  cd437b       yes: length and count from it
 
 ; Binary file: count the records down; the last one sets b2.
-L7AEA:
+.count_record:
 	ld hl, 0xF1B0                   ; 7AEA  21b0f1
 	ld de, (0xFB91)                 ; 7AED  ed5b91fb
 	ld a, d                         ; 7AF1  7a
 	or e                            ; 7AF2  b3
-	jr nz, L7AF9                    ; 7AF3  2004         count 0?
-L7AF5:
+	jr nz, .count_down              ; 7AF3  2004         count 0?
+.end_reached:
 	set 2, (hl)                     ; 7AF5  cbd6         b2: end, A = 0
 	xor a                           ; 7AF7  af
 	ret                             ; 7AF8  c9
-L7AF9:
+.count_down:
 	res 1, (hl)                     ; 7AF9  cb8e         b1 := 0
 	dec de                          ; 7AFB  1b
 	ld (0xFB91), de                 ; 7AFC  ed5391fb     count - 1
 	ld a, (0xFB90)                  ; 7B00  3a90fb
 	or a                            ; 7B03  b7
-	jr nz, L7B0C                    ; 7B04  2006         bytes in a last record (FB90H)?
+	jr nz, .ret_ok                  ; 7B04  2006         bytes in a last record (FB90H)?
 	or d                            ; 7B06  b2
-	jr nz, L7B0C                    ; 7B07  2003
+	jr nz, .ret_ok                  ; 7B07  2003
 	or e                            ; 7B09  b3
-	jr z, L7AF5                     ; 7B0A  28e9         none and count 0: end now
-L7B0C:
+	jr z, .end_reached              ; 7B0A  28e9         none and count 0: end now
+.ret_ok:
 	xor a                           ; 7B0C  af
 	ret                             ; 7B0D  c9
 
 ; Text file: the record with a 1AH (EOF) is the last.
-L7B0E:
+.not_first:
 	bit 4, (hl)                     ; 7B0E  cb66         length known (b4)?
-	jr nz, L7AEA                    ; 7B10  20d8
-L7B12:
+	jr nz, .count_record            ; 7B10  20d8
+.text_record:
 	ld hl, 0xF1B0                   ; 7B12  21b0f1
 	res 1, (hl)                     ; 7B15  cb8e         b1 := 0
 	push hl                         ; 7B17  e5
@@ -12256,31 +12458,31 @@ L7B12:
 	ld hl, (0xFC46)                 ; 7B1D  2a46fc
 	cpir                            ; 7B20  edb1         1AH in the 256 bytes?
 	pop hl                          ; 7B22  e1
-	jr z, L7AF5                     ; 7B23  28d0         yes: end
+	jr z, .end_reached              ; 7B23  28d0         yes: end
 	xor a                           ; 7B25  af
 	ret                             ; 7B26  c9
 
 ; Tape error exits: BREAK (A = 0) ERL := 0, otherwise error 44.
-L7B27:
+.tape_error:
 	and a                           ; 7B27  a7
-	jr z, L7B31                     ; 7B28  2807         BREAK?
+	jr z, .set_erl                  ; 7B28  2807         BREAK?
 	dec a                           ; 7B2A  3d
 	ld a, 0x2C                      ; 7B2B  3e2c
-	jr z, L7B31                     ; 7B2D  2802         *** both branches give error 44
+	jr z, .set_erl                  ; 7B2D  2802         *** both branches give error 44
 	ld a, 0x2C                      ; 7B2F  3e2c
-L7B31:
-	jp L7C2D                        ; 7B31  c32d7c       ERL := A, A = 08H
+.set_erl:
+	jp CASFERROR                    ; 7B31  c32d7c       ERL := A, A = 08H
 
 ; Write a record: the first one decides binary (FFH header) or text.
-L7B34:
+.write_record:
 	set 3, (hl)                     ; 7B34  cbde         b3: writing
 	bit 1, (hl)                     ; 7B36  cb4e         first record (b1)?
-	jr z, L7B93                     ; 7B38  2859
+	jr z, CASFCBHDR.next_record     ; 7B38  2859
 	res 1, (hl)                     ; 7B3A  cb8e         b1 := 0
 	ld hl, (0xFC46)                 ; 7B3C  2a46fc
 	ld a, (hl)                      ; 7B3F  7e
 	inc a                           ; 7B40  3c           FFH: a binary header?
-	jr nz, L7B97                    ; 7B41  2054         no: text, look for 1AH
+	jr nz, CASFCBHDR.check_text_end ; 7B41  2054         no: text, look for 1AH
 
 
 
@@ -12314,9 +12516,9 @@ CASFCBHDR:
 	inc hl                          ; 7B57  23
 	ld b, (hl)                      ; 7B58  46
 	add a, 0x10                     ; 7B59  c610         length + 16 (the header)
-	jr nc, L7B5E                    ; 7B5B  3001
+	jr nc, .set_length              ; 7B5B  3001
 	inc bc                          ; 7B5D  03
-L7B5E:
+.set_length:
 	ld hl, 0xFB90                   ; 7B5E  2190fb
 	ld (hl), a                      ; 7B61  77           FB90H := low byte
 	inc hl                          ; 7B62  23
@@ -12329,50 +12531,54 @@ L7B5E:
 	ret z                           ; 7B6D  c8           no: return
 
 ; Count the records down; the last one sets b2 (end) before it is written.
-L7B6E:
+.count_record:
 	ld hl, (0xFB91)                 ; 7B6E  2a91fb
 	ld a, h                         ; 7B71  7c
 	or l                            ; 7B72  b5
-	jr nz, L7B7C                    ; 7B73  2007         count 0?
-L7B75:
+	jr nz, .count_down              ; 7B73  2007         count 0?
+.set_end:
 	ld hl, 0xF1B0                   ; 7B75  21b0f1
 	set 2, (hl)                     ; 7B78  cbd6         b2: end
-	jr L7B8C                        ; 7B7A  1810
-L7B7C:
+	jr .write                       ; 7B7A  1810
+.count_down:
 	dec hl                          ; 7B7C  2b
 	ld (0xFB91), hl                 ; 7B7D  2291fb       count - 1
 	ld a, (0xFB90)                  ; 7B80  3a90fb
 	or a                            ; 7B83  b7
-	jr nz, L7B8C                    ; 7B84  2006         bytes in a last record?
+	jr nz, .write                   ; 7B84  2006         bytes in a last record?
 	or h                            ; 7B86  b4
-	jr nz, L7B8C                    ; 7B87  2003
+	jr nz, .write                   ; 7B87  2003
 	or l                            ; 7B89  b5
-	jr z, L7B75                     ; 7B8A  28e9         none and count 0: end now
-L7B8C:
+	jr z, .set_end                  ; 7B8A  28e9         none and count 0: end now
+.write:
 	call CMSAVEDATA                 ; 7B8C  cdfc64       write the record (IOCS 06H)
 	ret nc                          ; 7B8F  d0
-	jp L7C28                        ; 7B90  c3287c       tape error / BREAK
-L7B93:
+	jp CASFOPENCREATE.tape_error    ; 7B90  c3287c       tape error / BREAK
+.next_record:
 	bit 4, (hl)                     ; 7B93  cb66         length known (b4)?
-	jr nz, L7B6E                    ; 7B95  20d7
-L7B97:
+	jr nz, .count_record            ; 7B95  20d7
+.check_text_end:
 	ld a, 0x1A                      ; 7B97  3e1a
 	ld hl, (0xFC46)                 ; 7B99  2a46fc
 	cpir                            ; 7B9C  edb1         1AH in the record (BC = 100H still)?
-	jr nz, L7B8C                    ; 7B9E  20ec         no: write it
-	jr L7B75                        ; 7BA0  18d3         yes: end, write it
+	jr nz, .write                   ; 7B9E  20ec         no: write it
+	jr .set_end                     ; 7BA0  18d3         yes: end, write it
 
-; OPEN / CREATE: refuse mode 3 and a second open file, reset the FCB.
-L7BA2:
+
+
+;------------------------------------------------------------------------------
+; 7BA2H - OPEN / CREATE: refuses mode 3 and a second open file, resets the FCB
+;------------------------------------------------------------------------------
+CASFOPENCREATE:
 	push af                         ; 7BA2  f5           CY: OPEN, NC: CREATE
 	ld hl, 0x0005                   ; 7BA3  210500
 	add hl, de                      ; 7BA6  19
 	ld a, (hl)                      ; 7BA7  7e
 	cp 0x03                         ; 7BA8  fe03         FCB+5 mode 3?
-	jp z, L7C33                     ; 7BAA  ca337c       yes: error 158
+	jp z, CASFERROR.bad_mode        ; 7BAA  ca337c       yes: error 158
 	ld hl, 0xF1B0                   ; 7BAD  21b0f1
 	bit 6, (hl)                     ; 7BB0  cb76         a file open (b6)?
-	jp nz, L7C38                    ; 7BB2  c2387c       yes: error 153
+	jp nz, CASFERROR.already_open   ; 7BB2  c2387c       yes: error 153
 	ld a, (hl)                      ; 7BB5  7e
 	and 0x80                        ; 7BB6  e680
 	or 0x03                         ; 7BB8  f603         F1B0H := b7 + b1 (first record), b0
@@ -12392,7 +12598,7 @@ L7BA2:
 	add hl, de                      ; 7BCE  19
 	ld (hl), 0x01                   ; 7BCF  3601         FCB+37H := 1
 	pop af                          ; 7BD1  f1
-	jp c, L7A5A                     ; 7BD2  da5a7a       OPEN: find the header
+	jp c, CASFOPEN                  ; 7BD2  da5a7a       OPEN: find the header
 
 ; CREATE: build the header in CASHDR and write it.
 	call CASHDRCLR                  ; 7BD5  cd1f79       clear CASHDR
@@ -12400,10 +12606,10 @@ L7BA2:
 	add hl, de                      ; 7BDB  19
 	ld a, (hl)                      ; 7BDC  7e
 	cp 0x41                         ; 7BDD  fe41         FCB+5 = 41H?
-	jr nz, L7BE6                    ; 7BDF  2005
+	jr nz, .fill_header             ; 7BDF  2005
 	ld hl, CASHDR                   ; 7BE1  2160fb
 	ld (hl), 0x04                   ; 7BE4  3604         yes: header type 4 (ASCII?)
-L7BE6:
+.fill_header:
 	ld hl, 0xFB79                   ; 7BE6  2179fb
 	ld c, 0x03                      ; 7BE9  0e03
 	call TIMER                      ; 7BEB  cdd501       clock -> FB79H.. (timer IOCS 03H)
@@ -12425,36 +12631,48 @@ L7BE6:
 	dec hl                          ; 7C0E  2b
 	dec hl                          ; 7C0F  2b
 	and a                           ; 7C10  a7
-	jr z, L7C1D                     ; 7C11  280a         no: make one from the clock
+	jr z, .make_date                ; 7C11  280a         no: make one from the clock
 	ld de, 0xFB80                   ; 7C13  1180fb
 	ld bc, 0x0004                   ; 7C16  010400
 	ldir                            ; 7C19  edb0         yes: FCB+1FH..+22H -> FB80H
-	jr L7C23                        ; 7C1B  1806
-L7C1D:
+	jr .write_header                ; 7C1B  1806
+.make_date:
 	ld de, 0xFB7D                   ; 7C1D  117dfb
 	call CASDATE2                   ; 7C20  cd467c       clock -> FCB+1FH.. time, date
-L7C23:
+.write_header:
 	call CMWRHDR                    ; 7C23  cd7664       write the header (IOCS 04H)
-	jr nc, L7C3D                    ; 7C26  3015         written: open
+	jr nc, CASFOPENED               ; 7C26  3015         written: open
 
 ; Error exits: ERL := code, A = 08H.
-L7C28:
+.tape_error:
 	or a                            ; 7C28  b7
-	jr z, L7C2D                     ; 7C29  2802         BREAK: ERL := 0
+	jr z, CASFERROR                 ; 7C29  2802         BREAK: ERL := 0
 	ld a, 0x2C                      ; 7C2B  3e2c         else error 44
-L7C2D:
+
+
+
+;------------------------------------------------------------------------------
+; 7C2DH - Error exit of the FILE handler: ERL := A, A = 08H
+;------------------------------------------------------------------------------
+CASFERROR:
 	ld (ERL), a                     ; 7C2D  329bf8       ERL := A
 	ld a, 0x08                      ; 7C30  3e08         A = 08H: error
 	ret                             ; 7C32  c9
-L7C33:
+.bad_mode:
 	pop af                          ; 7C33  f1
 	ld a, 0x9E                      ; 7C34  3e9e         error 158
-	jr L7C2D                        ; 7C36  18f5
-L7C38:
+	jr CASFERROR                    ; 7C36  18f5
+.already_open:
 	pop af                          ; 7C38  f1
 	ld a, 0x99                      ; 7C39  3e99         error 153
-	jr L7C2D                        ; 7C3B  18f0
-L7C3D:
+	jr CASFERROR                    ; 7C3B  18f0
+
+
+
+;------------------------------------------------------------------------------
+; 7C3DH - Marks the tape file as open (F1B0H b6)
+;------------------------------------------------------------------------------
+CASFOPENED:
 	ld hl, 0xF1B0                   ; 7C3D  21b0f1
 	set 6, (hl)                     ; 7C40  cbf6         F1B0H b6: open
 	ret                             ; 7C42  c9
@@ -12525,13 +12743,13 @@ CASNIBBLE:
 	ld c, a                         ; 7C6D  4f
 	and 0x0F                        ; 7C6E  e60f         units
 	bit 6, c                        ; 7C70  cb71
-	jr z, L7C76                     ; 7C72  2802
+	jr z, .check_20                 ; 7C72  2802
 	add a, 0x28                     ; 7C74  c628         +40
-L7C76:
+.check_20:
 	bit 5, c                        ; 7C76  cb69
-	jr z, L7C7C                     ; 7C78  2802
+	jr z, .check_10                 ; 7C78  2802
 	add a, 0x14                     ; 7C7A  c614         +20
-L7C7C:
+.check_10:
 	bit 4, c                        ; 7C7C  cb61
 	ret z                           ; 7C7E  c8
 	add a, 0x0A                     ; 7C7F  c60a         +10
