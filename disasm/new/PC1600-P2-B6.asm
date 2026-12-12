@@ -1014,16 +1014,17 @@ ISLCDWK1B2:
 
 
 ;------------------------------------------------------------------------------
-; 8341H - (010FH) Set 26 / 40 columns: A b0 = 1 for 40 (LWIDTH)
-; LCDWK1 b1 := A b0; cursor off and home. The screen is not cleared, no DSPVEC
+; 8341H - (010FH) Set 26 / 40 columns: meant to take A b0 = 1 for 40 (LWIDTH)
+; *** Always sets 26: CRSRHOME6 returns A = 0 before A b0 is tested, so LCDWK1
+; b1 is always cleared. Cursor off and home. The screen is not cleared, no DSPVEC
 ; hook.
 ; Modified registers: AF
 ;------------------------------------------------------------------------------
 LWIDTH_B6:
 	call CRSROFF                    ; 8341  cd2489       cursor off
-	call CRSRHOME6                  ; 8344  cd2183       cursor to 0,0
+	call CRSRHOME6                  ; 8344  cd2183       cursor to 0,0; *** A := 0
 	push bc                         ; 8347  c5
-	and 0x01                        ; 8348  e601         A b0 -> b1 (and clears CY)
+	and 0x01                        ; 8348  e601         A b0 -> b1 (and clears CY); always 0 here
 	rla                             ; 834A  17
 	ld b, a                         ; 834B  47
 	ld a, (LCDWK1)                  ; 834C  3a5df0
@@ -2201,18 +2202,20 @@ CGMODE_B6:
 
 
 ;------------------------------------------------------------------------------
-; 898AH - (0136H) User CG for 80H..FFH at DE (bank A) (CGSET80)
+; 898AH - (0136H) User CG for 80H..FFH at DE (CGSET80)
 ; Stores the pattern table address and bank for the codes 80H-FFH (used by FONTADR).
+; *** The bank in A is lost: the test DE = 0 loads A, so UPACGB := D OR E. A caller
+; has to write UPACGB (F066H) itself afterwards.
 ; DE = 0: back to the ROM font CGHIGH, but with bank byte 0, while CGNORM80 sets
 ; bank 6 (this ROM); bank 3 FONTMAP would then map page 2 bank 0 ***?. No display
 ; hook, the screen is not redrawn.
 ;
-;   Entry parameters: DE = table address (0 = ROM font), A = its bank
+;   Entry parameters: DE = table address (0 = ROM font), A = its bank (lost)
 ; Modified registers: A, F, DE (when DE = 0)
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 CGSET80_B6:
-	ld a, d                         ; 898A  7a           DE = 0?
+	ld a, d                         ; 898A  7a           DE = 0? *** destroys the bank in A
 	or e                            ; 898B  b3
 	jr nz, L8992                    ; 898C  2004
 	ld de, CGHIGH                   ; 898E  11e4af       yes: CGHIGH, bank 0 (CGNORM80: 6) ***?

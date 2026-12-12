@@ -1,8 +1,14 @@
 {
   "format": "calcu-asm-debug",
   "version": 1,
-  "tool": "cuasm 0.6.0",
+  "tool": "cuasm 0.9.2",
   "cpu": "lh5803",
+  "machines": [],
+  "mem": {},
+  "entry": null,
+  "entry_bank": null,
+  "usage": [],
+  "breakpoints": [],
   "sources": [
     {"id": 0, "path": "PC1600-LH5803-C000-FFFF.asm", "md5": "ed33c836dd8fe0db2f3a2bf20f646947"}
   ],

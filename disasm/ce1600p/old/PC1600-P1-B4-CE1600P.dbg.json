@@ -1,8 +1,14 @@
 {
   "format": "calcu-asm-debug",
   "version": 1,
-  "tool": "cuasm 0.6.0",
+  "tool": "cuasm 0.9.2",
   "cpu": "z80",
+  "machines": [],
+  "mem": {},
+  "entry": null,
+  "entry_bank": null,
+  "usage": [],
+  "breakpoints": [],
   "sources": [
     {"id": 0, "path": "PC1600-P1-B4-CE1600P.asm", "md5": "2549450ab9480237e38f40d71b5092cf"}
   ],
