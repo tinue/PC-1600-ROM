@@ -144,8 +144,8 @@ These are derived from the code and have not yet been run on hardware.
 ## Assembling back into .BIN
 
 Assembler: **cuasm** ([Calc-U-Asm](https://github.com/tinue/Calc-U-Asm)), for the 14 Z-80
-banks and the 2 LH5803 ROMs alike, the same assembler as for the dumper (see the top-level
-[README](../README.md#1-assemble-dumperpc1600-rom-dumperasm)).
+banks and the 2 LH5803 ROMs alike, the same assembler as for the original dumper (see the top-level
+[README](../README.md#build-the-dumper)).
 
 Each source places itself at its address with `.org`, and cuasm writes the bytes from there to
 the last one, so the output is the ROM image (16 KB each):

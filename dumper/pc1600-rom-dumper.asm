@@ -170,7 +170,7 @@ p1_loop:
         call run_page1_entry
         push ix
         pop  hl
-        ld   de, 5      ; page1_table record size: bank,port3d,mode,lbl_lo,lbl_hi
+        ld   de, 4      ; page1_table record size: bank,port3d,lbl_lo,lbl_hi
         add  hl, de
         push hl
         pop  ix
@@ -649,9 +649,9 @@ lh5803_unstable:
         ret
 
 ; ============================================================================
-; run_page1_entry: (ix) = { bank, port3d, mode, lo(label), hi(label) }
-;   mode: 0 = samples at 4000H/6000H (the two module-header offsets the
-;   reset scan checks), 1 = bank-5 style, samples at 5000H/6000H
+; run_page1_entry: (ix) = { bank, port3d, lo(label), hi(label) }
+;   samples at 4000H/6000H, the two module-header offsets the reset scan
+;   checks
 run_page1_entry:
         ld   a, (ix+0)             ; bank number
         ld   b, 1                  ; page 1 = 4000-7FFF
@@ -661,11 +661,6 @@ run_page1_entry:
         call SET_PORT3D
 
         ld   hl, 0x4000
-        ld   a, (ix+2)             ; mode
-        cp   1
-        jr   nz, p1_first_read
-        ld   hl, 0x5000
-p1_first_read:
         ld   de, line_buf
         call BUILD_HEX_LINE
         ld   hl, 0x6000
@@ -673,8 +668,8 @@ p1_first_read:
         call BUILD_HEX_LINE
 
         call CLS
-        ld   l, (ix+3)
-        ld   h, (ix+4)
+        ld   l, (ix+2)
+        ld   h, (ix+3)
         call show_label
 
         ld   a, (ix+0)
@@ -896,17 +891,17 @@ wait_key:
         ret
 
 ; ============================================================================
-; Page-1 sweep table: { bank, port3d, mode, label_lo, label_hi }, 0xFF ends it
+; Page-1 sweep table: { bank, port3d, label_lo, label_hi }, 0xFF ends it
 page1_table:
-        .db 0, 0x04, 0, lo(lbl_p1_b0), hi(lbl_p1_b0)
-        .db 1, 0x04, 0, lo(lbl_p1_b1), hi(lbl_p1_b1)
-        .db 2, 0x04, 0, lo(lbl_p1_b2), hi(lbl_p1_b2)
-        .db 3, 0x04, 0, lo(lbl_p1_b3), hi(lbl_p1_b3)
-        .db 3, 0x00, 0, lo(lbl_p1_b3b), hi(lbl_p1_b3b)
-        .db 4, 0x04, 0, lo(lbl_p1_b4), hi(lbl_p1_b4)
-        .db 5, 0x04, 1, lo(lbl_p1_b5), hi(lbl_p1_b5)
-        .db 6, 0x04, 0, lo(lbl_p1_b6), hi(lbl_p1_b6)
-        .db 7, 0x04, 0, lo(lbl_p1_b7), hi(lbl_p1_b7)
+        .db 0, 0x04, lo(lbl_p1_b0), hi(lbl_p1_b0)
+        .db 1, 0x04, lo(lbl_p1_b1), hi(lbl_p1_b1)
+        .db 2, 0x04, lo(lbl_p1_b2), hi(lbl_p1_b2)
+        .db 3, 0x04, lo(lbl_p1_b3), hi(lbl_p1_b3)
+        .db 3, 0x00, lo(lbl_p1_b3b), hi(lbl_p1_b3b)
+        .db 4, 0x04, lo(lbl_p1_b4), hi(lbl_p1_b4)
+        .db 5, 0x04, lo(lbl_p1_b5), hi(lbl_p1_b5)
+        .db 6, 0x04, lo(lbl_p1_b6), hi(lbl_p1_b6)
+        .db 7, 0x04, lo(lbl_p1_b7), hi(lbl_p1_b7)
         .db 0xFF
 
 ; Page-2 sweep table: { bank, port3d, label_lo, label_hi }, 0xFF ends it
