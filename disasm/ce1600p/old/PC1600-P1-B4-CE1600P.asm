@@ -48,11 +48,32 @@ P_CL1       = 0x36    ; read ADRS / write CL1
 P_CGC       = 0x37    ; read: keyboard / write: CGC (b4 LCD clock CK0; 11H = PCTRL power-off step)
 P_CPUSW     = 0x38    ; CPU switch trigger (-> LH-5803)
 P_IVEC      = 0x39    ; IM2 vector low byte
+P_KA        = 0x3A    ; KA of the SC-7852: not used
+P_KS        = 0x3B    ; KS of the SC-7852: not used
 P_SLOT      = 0x3C    ; slot map (b6 LHS remap), mirror F08DH
 P_ROMSEL    = 0x3D    ; b2=1 bank 3 normal, 0 = hidden bank 3b; b0-2 latched to A14A-A16A (mirror F07DH)
-P_LCD1C     = 0x50    ; HD61202 command port (both drivers via A2-A5)
-P_LCD1S     = 0x55    ; HD61202 (IC2) status, b7 busy
-P_LCD2S     = 0x59    ; HD61202 (IC3) status, b7 busy
+P_LCD12_CMD = 0x50    ; LCD drivers I and II together, write: command
+P_LCD12_DATA= 0x52    ; LCD drivers I and II together, write: display data
+P_LCD2_CMD  = 0x54    ; LCD driver II (IC3: x 64-127, status symbols), write: command
+P_LCD2_STAT = 0x55    ; LCD driver II (IC3), read: status, b7 busy
+P_LCD2_DATA = 0x56    ; LCD driver II (IC3), write: display data
+P_LCD2_RDATA= 0x57    ; LCD driver II (IC3), read: display data (one dummy read after a command)
+P_LCD1_CMD  = 0x58    ; LCD driver I (IC2: x 0-63, 128-155), write: command
+P_LCD1_STAT = 0x59    ; LCD driver I (IC2), read: status, b7 busy
+P_LCD1_DATA = 0x5A    ; LCD driver I (IC2), write: display data
+P_LCD1_RDATA= 0x5B    ; LCD driver I (IC2), read: display data (one dummy read after a command)
+P_FDD2_CMD  = 0x70    ; floppy Y:, write: command / read: status, as P_FDD1_CMD
+P_FDD2_SECT = 0x71    ; floppy Y:, sector register
+P_FDD2_MOTOR= 0x72    ; floppy Y:, write: motor / read: status, as P_FDD1_MOTOR
+P_FDD2_DATA = 0x73    ; floppy Y:, data
+P_FDD1_CMD  = 0x78    ; floppy X:, write: command (40H read, 60H write, A0H format) / read: b7 not up to speed, b6 not write-protected, b3 disk in
+P_FDD1_SECT = 0x79    ; floppy X:, sector register
+P_FDD1_MOTOR= 0x7A    ; floppy X:, write: b7 motor on / read: b6 disk changed, b1 ready, b0 = 0 command ended
+P_FDD1_DATA = 0x7B    ; floppy X:, data
+P_CE1600P_MASK= 0x80    ; CE-1600P interrupt enables
+P_CE1600P_STAT= 0x81    ; CE-1600P, read: interrupt causes, keys and switches / write: b0 = 0 resets the floppy
+P_CE1600P_CTRL= 0x82    ; CE-1600P pen (Z) motor, remote, cassette input
+P_CE1600P_MOTOR= 0x83    ; CE-1600P motor coils: b7-b4 Y, b3-b0 X
 
 ; ---- RAM work area and out-of-bank addresses ----
 LHMODE      = 0xF002  ; CALLH: LH-5803 call mode (20H no params, 30H pass regs, 40H ...)
@@ -65,21 +86,41 @@ LHPV        = 0xF00E  ; CALLH: b0 = PV bank
 S1DESC      = 0xF015  ; slot S1 descriptor (page byte of program-area base)
 S1MTB       = 0xF016  ; first ADTBL index of S1 (program module)
 S1MBB       = 0xF018  ; last ADTBL index of S1
+S1BASSTART  = 0xF019  ; S1 program start (lo, hi), F01BH bank
+S1BASEND    = 0xF01C  ; S1 program end (lo, hi), F01EH bank
 S2DESC      = 0xF01F  ; slot S2 descriptor
 S2MTB       = 0xF020  ; first ADTBL index of S2
 S2MBB       = 0xF022  ; last ADTBL index of S2
+S2BASSTART  = 0xF023  ; S2 program start (lo, hi), F025H bank
+S2BASEND    = 0xF026  ; S2 program end (lo, hi), F028H bank
 S0DESC      = 0xF029  ; S0 program-area base page (b6-0), b7 flag
 S0MTB       = 0xF02A  ; ADTBL index where S0 bank list starts
 PRGBANKS    = 0xF02B  ; bank index of BASIC program start
 PRGBANKE    = 0xF02C  ; bank index of BASIC program end
 FBNO        = 0xF02D  ; MAXFILES value
-PTRTAB      = 0xF02E  ; PTR1..PTRG pointer table (17 words)
+PTRTAB      = 0xF02E  ; area pointer table, 17 words: entry 0, then PTR1 (F030H) .. PTRG (F04EH)
+PTR1        = 0xF030  ; start of the EXROM1 work area
+PTR2        = 0xF032  ; start of the EXROM2 work area
+PTR3        = 0xF034  ; start of the EXROM3 work area (CE-1F01A)
+PTR4        = 0xF036  ; start of the EXROM4 work area
+PTR5        = 0xF038  ; start of the EXROM5 work area (CE-1600F floppy)
+PTR6        = 0xF03A  ; start of the EXROM6 work area
+PTR7        = 0xF03C  ; start of the EXROM7 work area
+PTR8        = 0xF03E  ; start of the EXROM8 work area
+PTR9        = 0xF040  ; start of the EXROM9 work area
+PTRA        = 0xF042  ; start of the EXROMA work area
+PTRB        = 0xF044  ; start of the EXROMB work area
+PTRC        = 0xF046  ; start of the EXROMC work area
+PTRD        = 0xF048  ; start of the EXROMD work area
+PTRE        = 0xF04A  ; start of the EXROME work area = end of the communication buffer
 FBBP        = 0xF04C  ; communication-buffer start address
 FCBPTR      = 0xF04E  ; FCB (file) buffer start address
 S1EPROM     = 0xF050  ; S1: EPROM / write-protected area
 S1RAM       = 0xF054  ; S1: RAM only
+S1RAMSIZ    = 0xF055  ; S1: RAM size in 2 KB units
 S2EPROM     = 0xF056  ; S2: EPROM / write-protected area
 S2RAM       = 0xF05A  ; S2: RAM only
+S2RAMSIZ    = 0xF05B  ; S2: RAM size in 2 KB units
 DSPLPTR     = 0xF05C  ; LCD display start line
 LCDWK1      = 0xF05D  ; LCD work 1 (b2 CG mode 1500, b3 ctrl-char display, b4 blink speed)
 LCDWK2      = 0xF05E  ; LCD work 2 (b0 cursor visible, b1 suppress LCD access in ISR)
@@ -140,7 +181,8 @@ SAVESP      = 0xF0DA  ; SP saved at auto power off
 BOOTBK      = 0xF0DC  ; boot bank
 BOOTAD      = 0xF0DD  ; boot address
 KEYBUF      = 0xF0DF  ; keyboard buffer (64 bytes)
-KTNORM      = 0xF11F  ; bank/address of normal key-code table
+KTNORM      = 0xF11F  ; normal key-code table: bank, then the address (KEYCDA)
+KEYCDA      = 0xF120  ; address of the normal key-code table
 MODCFG      = 0xF122  ; coded module configuration (F122-F126)
 MODCFG1     = 0xF123  ; module config words, compared at reset
 MODCFG2     = 0xF125
@@ -168,7 +210,9 @@ CMDTOK      = 0xF35F  ; command token
 LROMBIT     = 0xF3BF  ; last ROM-bit (for reset)
 COMVEC      = 0xF3C1  ; COM-command entry point
 STAT2       = 0xF3C6  ; status-symbol byte 2 image: b7 KBII, b3 S, b2, b1 CTRL, b0 BATT
+DEFAULT_FCB = 0xF3C7  ; default FCB (LOAD, SAVE, BLOAD, BSAVE), 313 bytes
 LINEINFO    = 0xF3C8  ; editor: line segment records
+S0OLD       = 0xF424  ; INIT: S0DESC / S0MTB before the change
 ROWTAB      = 0xF449  ; editor: 3 bytes per display row (line start / flags), 4 rows
 SYMB0       = 0xF64E  ; status-symbol byte 0 image: b7 DEF, b6-b4 RESERVE set I/II/III, b2 SML, b1 SHIFT
 SYMB1       = 0xF64F  ; status-symbol byte 1 image: b6 RUN, b5 PRO, b4 RESERVE mode
@@ -176,6 +220,7 @@ VARPTRL     = 0xF864
 PRGSTART    = 0xF865  ; BASIC program start (H,L)
 PRGEND      = 0xF867  ; BASIC program end (H,L)
 EDITHEAD    = 0xF869  ; edit/merge head (H,L)
+MODEF       = 0xF86B  ; b7 RMT OFF (remote relay held on), b0 BEEP OFF
 EDFLG       = 0xF880  ; editor mode flags (b0, b2, b4 insert-line, b6 no-echo / program input)
 ELEMKIND    = 0xF881  ; evaluator: kind of the last element / type of the last value
 INTFLG      = 0xF88A
@@ -218,7 +263,9 @@ RNDSEED     = 0xFB00  ; random-number state
 CASHDR      = 0xFB60  ; cassette header buffer
 LISTBUF     = 0xFBB0  ; tokenized line / listing work buffer
 RDSKS1      = 0xFC00  ; RAM-disk S1 work
+S1RDBASE    = 0xFC06  ; RAM-disk S1: 16 KB bank offset of the header, b7 = write-protected
 RDSKS2      = 0xFC08  ; RAM-disk S2 work
+S2RDBASE    = 0xFC0E  ; RAM-disk S2: as S1RDBASE
 DEVNAME     = 0xFC16  ; device code for file ops
 EDMARK2     = 0xFDF7  ; editor: second mark (FFH = none)
 PROCPTR     = 0xFE00  ; interpreter processing pointer (next byte of the program/line)
@@ -982,10 +1029,10 @@ PIOCSDISP:
 	push bc                         ; 506E  c5
 	push af                         ; 506F  f5
 	push af                         ; 5070  f5
-	in a, (0x80)                    ; 5071  db80         save port 80H in F193H
+	in a, (P_CE1600P_MASK)          ; 5071  db80         save port 80H in F193H
 	ld (0xF193), a                  ; 5073  3293f1
 	and 0xF8                        ; 5076  e6f8         key interrupts b0-2 off (CC / PF / rev. PF)
-	out (0x80), a                   ; 5078  d380
+	out (P_CE1600P_MASK), a         ; 5078  d380
 	ld a, (0xF9EE)                  ; 507A  3aeef9       b5: load / modify / store (new: SET 5,(HL))
 	set 5, a                        ; 507D  cbef         F9EEH b5: inside an IOCS call
 	ld (0xF9EE), a                  ; 507F  32eef9
@@ -1010,7 +1057,7 @@ PIOCSDISP:
 	call 0xF18A                     ; 509E  cd8af1       run the handler
 	push af                         ; 50A1  f5
 	ld a, (0xF193)                  ; 50A2  3a93f1
-	out (0x80), a                   ; 50A5  d380         restore port 80H
+	out (P_CE1600P_MASK), a         ; 50A5  d380         restore port 80H
 	ld a, (0xF9EE)                  ; 50A7  3aeef9       (the new version: RES 5,(HL), A untouched)
 	res 5, a                        ; 50AA  cbaf
 	ld (0xF9EE), a                  ; 50AC  32eef9       IOCS call finished
@@ -1548,7 +1595,7 @@ XPHASEFWD:
 .keep_y_pattern:
 	rrd                             ; 536A  ed67
 	ld hl, 0xF9F2                   ; 536C  21f2f9
-	in a, (0x83)                    ; 536F  db83         current Y pattern (port 83H high)
+	in a, (P_CE1600P_MOTOR)         ; 536F  db83         current Y pattern (port 83H high)
 	call HINIBBLE                   ; 5371  cd6b64
 .merge_y_pattern:
 	rrd                             ; 5374  ed67         F9F2H := Y pattern high, X pattern low
@@ -1578,7 +1625,7 @@ XPHASEFWD:
 .write_coils:
 	pop hl                          ; 5398  e1
 	ld a, (0xF9F2)                  ; 5399  3af2f9
-	out (0x83), a                   ; 539C  d383         coil patterns to port 83H
+	out (P_CE1600P_MOTOR), a        ; 539C  d383         coil patterns to port 83H
 	ld hl, 0xF9EE                   ; 539E  21eef9
 	res 4, (hl)                     ; 53A1  cba6         F9EEH b4 := 0 (meaning ?)
 .ret_ok:
@@ -1611,7 +1658,7 @@ PERR46:
 ; 53B2H - Motor delay C, skipped while no X / Y coil is on (port 83H = 0)
 ;------------------------------------------------------------------------------
 MOTORDLY0:
-	in a, (0x83)                    ; 53B2  db83         X / Y coil outputs
+	in a, (P_CE1600P_MOTOR)         ; 53B2  db83         X / Y coil outputs
 	cp 0x00                         ; 53B4  fe00
 	ret z                           ; 53B6  c8           all off: no delay
 
@@ -1740,10 +1787,10 @@ COLORBACK:
 	ld a, 0x03                      ; 5412  3e03
 .write_pattern:
 	ld c, a                         ; 5414  4f
-	in a, (0x82)                    ; 5415  db82
+	in a, (P_CE1600P_CTRL)          ; 5415  db82
 	and 0xF0                        ; 5417  e6f0
 	or c                            ; 5419  b1           into port 82H b0-3
-	out (0x82), a                   ; 541A  d382
+	out (P_CE1600P_CTRL), a         ; 541A  d382
 	ld a, (0xF9F3)                  ; 541C  3af3f9
 	and 0x0F                        ; 541F  e60f
 	or 0x60                         ; 5421  f660         pen motor hold counter := 6, NC
@@ -1860,9 +1907,9 @@ MOTORSOFF:
 ; Modified registers: AF
 ;------------------------------------------------------------------------------
 MOTORSOFF2:
-	in a, (0x82)                    ; 5494  db82
+	in a, (P_CE1600P_CTRL)          ; 5494  db82
 	and 0xF0                        ; 5496  e6f0         pen motor coils off
-	out (0x82), a                   ; 5498  d382
+	out (P_CE1600P_CTRL), a         ; 5498  d382
 	xor a                           ; 549A  af           no effect: A reloaded
 	ld a, (0xF9F3)                  ; 549B  3af3f9
 	and 0x0F                        ; 549E  e60f         hold counter := 0, keep the phase
@@ -2043,11 +2090,11 @@ PINIT:
 ;------------------------------------------------------------------------------
 PHWINIT:
 	xor a                           ; 5546  af
-	out (0x80), a                   ; 5547  d380         all printer interrupt enables off
-	out (0x82), a                   ; 5549  d382         pen motor, remote and CMT bits off
-	in a, (0x83)                    ; 554B  db83
+	out (P_CE1600P_MASK), a         ; 5547  d380         all printer interrupt enables off
+	out (P_CE1600P_CTRL), a         ; 5549  d382         pen motor, remote and CMT bits off
+	in a, (P_CE1600P_MOTOR)         ; 554B  db83
 	and 0xF8                        ; 554D  e6f8         b0-2 := 0; X coil b3, Y coils kept ***
-	out (0x83), a                   ; 554F  d383
+	out (P_CE1600P_MOTOR), a        ; 554F  d383
 	xor a                           ; 5551  af
 	ld (0xF9F1), a                  ; 5552  32f1f9       X / Y phases := 0
 	ld (0xF9F3), a                  ; 5555  32f3f9       pen motor phase and hold := 0
@@ -2229,7 +2276,7 @@ PRET2:
 .stop_found:
 	call MOTORSOFF                  ; 5639  cd8a54       motors off (the new version: NOPs)
 	xor a                           ; 563C  af           port 83H := 0
-	out (0x83), a                   ; 563D  d383
+	out (P_CE1600P_MOTOR), a        ; 563D  d383
 	call PBATTCHK                   ; 563F  cd3d57
 	jr c, .error                    ; 5642  38f2         battery low: error 80
 	ld b, 0x20                      ; 5644  0620         32 COLORSTEP cycles
@@ -2268,7 +2315,7 @@ PRET2:
 	ld (hl), a                      ; 567A  77
 	call MOTORSOFF                  ; 567B  cd8a54       pen motor off
 	xor a                           ; 567E  af
-	out (0x83), a                   ; 567F  d383         X / Y coils off
+	out (P_CE1600P_MOTOR), a        ; 567F  d383         X / Y coils off
 	call PBATTCHK                   ; 5681  cd3d57
 	jr c, PRET3.error_exit          ; 5684  383f         battery low: error 80
 	ld b, 0x07                      ; 5686  0607         7 phases back (F0H)
@@ -2300,9 +2347,9 @@ PRET2:
 	call MOTORSOFF                  ; 56B4  cd8a54       pen motor off
 	ld hl, 0xF0B2                   ; 56B7  21b2f0
 	set 3, (hl)                     ; 56BA  cbde         F0B2H b3 := 1 (?)
-	in a, (0x80)                    ; 56BC  db80
+	in a, (P_CE1600P_MASK)          ; 56BC  db80
 	or 0x07                         ; 56BE  f607         key interrupts on (CC / PF / rev. PF keys)
-	out (0x80), a                   ; 56C0  d380
+	out (P_CE1600P_MASK), a         ; 56C0  d380
 	and a                           ; 56C2  a7           NC: done
 	ret                             ; 56C3  c9
 
@@ -2357,7 +2404,7 @@ ALLOFF:
 	push af                         ; 56E0  f5
 	call MOTORSOFF                  ; 56E1  cd8a54       pen motor off after the delay
 	xor a                           ; 56E4  af
-	out (0x83), a                   ; 56E5  d383         X / Y coils off
+	out (P_CE1600P_MOTOR), a        ; 56E5  d383         X / Y coils off
 	pop af                          ; 56E7  f1
 	ret                             ; 56E8  c9
 
@@ -2434,7 +2481,7 @@ LIMITSW:
 	ld b, 0x03                      ; 572B  0603
 	ld c, 0x00                      ; 572D  0e00
 .read_switch:
-	in a, (0x81)                    ; 572F  db81         limit / paper switches
+	in a, (P_CE1600P_STAT)          ; 572F  db81         limit / paper switches
 	and d                           ; 5731  a2
 	jr z, .next_reading             ; 5732  2801
 	inc c                           ; 5734  0c           count the set readings
@@ -2886,13 +2933,13 @@ PGUP:
 ; In graphics mode (F9EFH b0) a dot that ends outside the clip area (Y overrun F9E4H
 ; not 0) is undone by one dot down and the move ends there. Only the low byte of the
 ; overrun is tested, and if the pen already was outside before the move, the undo
-; dot is outside too and MOVEDOWN undoes it again (endless PGUP / PGDOWN calls?) ***?
+; dot is outside too and PMOVEDOWN undoes it again (endless PGUP / PGDOWN calls?) ***?
 ;
 ;   Entry parameters: HL = dot count (not 0)
 ; Modified registers: all
 ;   Error conditions: CY and A = 46H (error 70, XSTEP) or 0 (BREAK)
 ;------------------------------------------------------------------------------
-MOVEUP:
+PMOVEUP:
 	push hl                         ; 5914  e5
 	ld c, 0x30                      ; 5915  0e30         30H: Y up
 	call XSTEP2                     ; 5917  cddc59       one dot
@@ -2917,7 +2964,7 @@ MOVEUP:
 	ret c                           ; 5937  d8
 	ld a, l                         ; 5938  7d           all dots done?
 	or h                            ; 5939  b4
-	jr nz, MOVEUP                   ; 593A  20d8
+	jr nz, PMOVEUP                  ; 593A  20d8
 	jr MOVE_RET_NC                  ; 593C  182d         yes: NC
 
 
@@ -2938,10 +2985,10 @@ PGDOWN:
 
 
 ;------------------------------------------------------------------------------
-; 5943H - Move the pen down HL dots (2 steps each), as MOVEUP
+; 5943H - Move the pen down HL dots (2 steps each), as PMOVEUP
 ; A dot outside the clip area in graphics mode is undone by one dot up.
 ;------------------------------------------------------------------------------
-MOVEDOWN:
+PMOVEDOWN:
 	push hl                         ; 5943  e5
 	ld c, 0x10                      ; 5944  0e10         10H: Y down
 	call XSTEP2                     ; 5946  cddc59       one dot
@@ -2966,7 +3013,7 @@ MOVEDOWN:
 	ret c                           ; 5966  d8
 	ld a, l                         ; 5967  7d           all dots done?
 	or h                            ; 5968  b4
-	jr nz, MOVEDOWN                 ; 5969  20d8
+	jr nz, PMOVEDOWN                ; 5969  20d8
 
 
 
@@ -2996,10 +3043,10 @@ PGLEFT:
 
 
 ;------------------------------------------------------------------------------
-; 5973H - Move the pen left HL dots (2 steps each), as MOVEUP
+; 5973H - Move the pen left HL dots (2 steps each), as PMOVEUP
 ; A dot outside the clip area in graphics mode (X overrun F9E2H) is undone by one dot right.
 ;------------------------------------------------------------------------------
-MOVELEFT:
+PMOVELEFT:
 	push hl                         ; 5973  e5
 	ld c, 0x01                      ; 5974  0e01         01H: X left
 	call XSTEP2                     ; 5976  cddc59       one dot
@@ -3024,7 +3071,7 @@ MOVELEFT:
 	ret c                           ; 5996  d8
 	ld a, l                         ; 5997  7d           all dots done?
 	or h                            ; 5998  b4
-	jr nz, MOVELEFT                 ; 5999  20d8
+	jr nz, PMOVELEFT                ; 5999  20d8
 	jr MOVE_RET_NC                  ; 599B  18ce         yes: NC
 
 
@@ -3045,10 +3092,10 @@ PGRIGHT:
 
 
 ;------------------------------------------------------------------------------
-; 59A2H - Move the pen right HL dots (2 steps each), as MOVEUP
+; 59A2H - Move the pen right HL dots (2 steps each), as PMOVEUP
 ; A dot outside the clip area in graphics mode (X overrun F9E2H) is undone by one dot left.
 ;------------------------------------------------------------------------------
-MOVERIGHT:
+PMOVERIGHT:
 	push hl                         ; 59A2  e5
 	ld c, 0x03                      ; 59A3  0e03         03H: X right
 	call XSTEP2                     ; 59A5  cddc59       one dot
@@ -3073,7 +3120,7 @@ MOVERIGHT:
 	ret c                           ; 59C5  d8
 	ld a, l                         ; 59C6  7d           all dots done?
 	or h                            ; 59C7  b4
-	jr nz, MOVERIGHT                ; 59C8  20d8
+	jr nz, PMOVERIGHT               ; 59C8  20d8
 	jr MOVE_RET_NC                  ; 59CA  189f         yes: NC
 
 
@@ -6160,7 +6207,7 @@ PREADY2:
 ;------------------------------------------------------------------------------
 PPOWERON:
 	push af                         ; 6777  f5
-	in a, (0x80)                    ; 6778  db80
+	in a, (P_CE1600P_MASK)          ; 6778  db80
 	or 0x07                         ; 677A  f607         b0-2 := 1
 	jr PPOWERCHK.set_port           ; 677C  1805
 
@@ -6179,10 +6226,10 @@ PPOWERON:
 ;------------------------------------------------------------------------------
 PPOWERCHK:
 	push af                         ; 677E  f5
-	in a, (0x80)                    ; 677F  db80
+	in a, (P_CE1600P_MASK)          ; 677F  db80
 	and 0xF8                        ; 6781  e6f8         b0-2 := 0
 .set_port:
-	out (0x80), a                   ; 6783  d380
+	out (P_CE1600P_MASK), a         ; 6783  d380
 	push hl                         ; 6785  e5
 	ld hl, 0xF9F8                   ; 6786  21f8f9       F9F8H b2: leave the mask alone?
 	bit 2, (hl)                     ; 6789  cb56
@@ -7818,16 +7865,16 @@ TESTBOX:
 	call PENDOWNCMD                 ; 6DE9  cdf669       pen down
 	ret c                           ; 6DEC  d8
 	ld hl, 0x0019                   ; 6DED  211900       25 dots right
-	call MOVERIGHT                  ; 6DF0  cda259
+	call PMOVERIGHT                 ; 6DF0  cda259
 	ret c                           ; 6DF3  d8
 	ld hl, 0x0019                   ; 6DF4  211900       up
-	call MOVEUP                     ; 6DF7  cd1459
+	call PMOVEUP                    ; 6DF7  cd1459
 	ret c                           ; 6DFA  d8
 	ld hl, 0x0019                   ; 6DFB  211900       left
-	call MOVELEFT                   ; 6DFE  cd7359
+	call PMOVELEFT                  ; 6DFE  cd7359
 	ret c                           ; 6E01  d8
 	ld hl, 0x0019                   ; 6E02  211900       down
-	call MOVEDOWN                   ; 6E05  cd4359
+	call PMOVEDOWN                  ; 6E05  cd4359
 	ret c                           ; 6E08  d8
 	call PENUPCMD                   ; 6E09  cdfd69       pen up
 	ret                             ; 6E0C  c9
@@ -10342,11 +10389,11 @@ K_LLIST4:
 	ld a, (PRGBANKS)                ; 7934  3a2bf0
 	jr .store_start                 ; 7937  180e
 .start_slot_1:
-	ld hl, (0xF019)                 ; 7939  2a19f0
+	ld hl, (S1BASSTART)             ; 7939  2a19f0
 	ld a, (0xF01B)                  ; 793C  3a1bf0
 	jr .store_start                 ; 793F  1806
 .start_slot_2:
-	ld hl, (0xF023)                 ; 7941  2a23f0
+	ld hl, (S2BASSTART)             ; 7941  2a23f0
 	ld a, (0xF025)                  ; 7944  3a25f0
 .store_start:
 	ld (0xFB68), a                  ; 7947  3268fb       FB68H := start block
@@ -10363,11 +10410,11 @@ K_LLIST4:
 	ld a, (PRGBANKE)                ; 795E  3a2cf0
 	jr .store_end                   ; 7961  180e
 .end_slot_1:
-	ld hl, (0xF01C)                 ; 7963  2a1cf0
+	ld hl, (S1BASEND)               ; 7963  2a1cf0
 	ld a, (0xF01E)                  ; 7966  3a1ef0
 	jr .store_end                   ; 7969  1806
 .end_slot_2:
-	ld hl, (0xF026)                 ; 796B  2a26f0
+	ld hl, (S2BASEND)               ; 796B  2a26f0
 	ld a, (0xF028)                  ; 796E  3a28f0
 .store_end:
 	ld (0xFB6B), a                  ; 7971  326bfb       FB6BH := end block
@@ -11072,16 +11119,16 @@ B4INTFN:
 
 ; A = 0AH: keep port 80H in F193H, then port 80H := FFH.
 .save_port_80:
-	in a, (0x80)                    ; 7C9C  db80
+	in a, (P_CE1600P_MASK)          ; 7C9C  db80
 	ld (0xF193), a                  ; 7C9E  3293f1
 	ld a, 0xFF                      ; 7CA1  3eff
-	out (0x80), a                   ; 7CA3  d380
+	out (P_CE1600P_MASK), a         ; 7CA3  d380
 	ret                             ; 7CA5  c9
 
 ; A = 0BH: port 80H back from F193H.
 .restore_port_80:
 	ld a, (0xF193)                  ; 7CA6  3a93f1
-	out (0x80), a                   ; 7CA9  d380
+	out (P_CE1600P_MASK), a         ; 7CA9  d380
 	ret                             ; 7CAB  c9
 
 ; A = 0: panel key. The key interrupts (port 80H b0-2) are off meanwhile.
@@ -11096,7 +11143,7 @@ B4INTFN:
 	ld d, 0x07                      ; 7CB3  1607         panel keys b0-b2 of port 81H
 	call LIMITSW                    ; 7CB5  cd2957       key down (2 of 3 readings)?
 	jp nc, PKEY_END                 ; 7CB8  d26c7e       no: done
-	in a, (0x81)                    ; 7CBB  db81         B = key bits
+	in a, (P_CE1600P_STAT)          ; 7CBB  db81         B = key bits
 	ld b, a                         ; 7CBD  47
 	push bc                         ; 7CBE  c5
 	ld a, (0xF9EF)                  ; 7CBF  3aeff9
@@ -11701,9 +11748,9 @@ B4RESETFN:
 	jr c, .hardware_error           ; 7F4F  380a         yes: FA23H b3
 	jr .init_hardware               ; 7F51  18e8
 .keys_on:
-	in a, (0x80)                    ; 7F53  db80
+	in a, (P_CE1600P_MASK)          ; 7F53  db80
 	or 0x07                         ; 7F55  f607         key interrupts on (port 80H b0-2 := 1)
-	out (0x80), a                   ; 7F57  d380
+	out (P_CE1600P_MASK), a         ; 7F57  d380
 	jr .motors_off                  ; 7F59  18d8
 .hardware_error:
 	ld hl, 0xFA23                   ; 7F5B  2123fa

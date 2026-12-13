@@ -52,11 +52,32 @@ P_CL1       = 0x36    ; read ADRS / write CL1
 P_CGC       = 0x37    ; read: keyboard / write: CGC (b4 LCD clock CK0; 11H = PCTRL power-off step)
 P_CPUSW     = 0x38    ; CPU switch trigger (-> LH-5803)
 P_IVEC      = 0x39    ; IM2 vector low byte
+P_KA        = 0x3A    ; KA of the SC-7852: not used
+P_KS        = 0x3B    ; KS of the SC-7852: not used
 P_SLOT      = 0x3C    ; slot map (b6 LHS remap), mirror F08DH
 P_ROMSEL    = 0x3D    ; b2=1 bank 3 normal, 0 = hidden bank 3b; b0-2 latched to A14A-A16A (mirror F07DH)
-P_LCD1C     = 0x50    ; HD61202 command port (both drivers via A2-A5)
-P_LCD1S     = 0x55    ; HD61202 (IC2) status, b7 busy
-P_LCD2S     = 0x59    ; HD61202 (IC3) status, b7 busy
+P_LCD12_CMD = 0x50    ; LCD drivers I and II together, write: command
+P_LCD12_DATA= 0x52    ; LCD drivers I and II together, write: display data
+P_LCD2_CMD  = 0x54    ; LCD driver II (IC3: x 64-127, status symbols), write: command
+P_LCD2_STAT = 0x55    ; LCD driver II (IC3), read: status, b7 busy
+P_LCD2_DATA = 0x56    ; LCD driver II (IC3), write: display data
+P_LCD2_RDATA= 0x57    ; LCD driver II (IC3), read: display data (one dummy read after a command)
+P_LCD1_CMD  = 0x58    ; LCD driver I (IC2: x 0-63, 128-155), write: command
+P_LCD1_STAT = 0x59    ; LCD driver I (IC2), read: status, b7 busy
+P_LCD1_DATA = 0x5A    ; LCD driver I (IC2), write: display data
+P_LCD1_RDATA= 0x5B    ; LCD driver I (IC2), read: display data (one dummy read after a command)
+P_FDD2_CMD  = 0x70    ; floppy Y:, write: command / read: status, as P_FDD1_CMD
+P_FDD2_SECT = 0x71    ; floppy Y:, sector register
+P_FDD2_MOTOR= 0x72    ; floppy Y:, write: motor / read: status, as P_FDD1_MOTOR
+P_FDD2_DATA = 0x73    ; floppy Y:, data
+P_FDD1_CMD  = 0x78    ; floppy X:, write: command (40H read, 60H write, A0H format) / read: b7 not up to speed, b6 not write-protected, b3 disk in
+P_FDD1_SECT = 0x79    ; floppy X:, sector register
+P_FDD1_MOTOR= 0x7A    ; floppy X:, write: b7 motor on / read: b6 disk changed, b1 ready, b0 = 0 command ended
+P_FDD1_DATA = 0x7B    ; floppy X:, data
+P_CE1600P_MASK= 0x80    ; CE-1600P interrupt enables
+P_CE1600P_STAT= 0x81    ; CE-1600P, read: interrupt causes, keys and switches / write: b0 = 0 resets the floppy
+P_CE1600P_CTRL= 0x82    ; CE-1600P pen (Z) motor, remote, cassette input
+P_CE1600P_MOTOR= 0x83    ; CE-1600P motor coils: b7-b4 Y, b3-b0 X
 
 ; ---- RAM work area and out-of-bank addresses ----
 LHMODE      = 0xF002  ; CALLH: LH-5803 call mode (20H no params, 30H pass regs, 40H ...)
@@ -69,21 +90,41 @@ LHPV        = 0xF00E  ; CALLH: b0 = PV bank
 S1DESC      = 0xF015  ; slot S1 descriptor (page byte of program-area base)
 S1MTB       = 0xF016  ; first ADTBL index of S1 (program module)
 S1MBB       = 0xF018  ; last ADTBL index of S1
+S1BASSTART  = 0xF019  ; S1 program start (lo, hi), F01BH bank
+S1BASEND    = 0xF01C  ; S1 program end (lo, hi), F01EH bank
 S2DESC      = 0xF01F  ; slot S2 descriptor
 S2MTB       = 0xF020  ; first ADTBL index of S2
 S2MBB       = 0xF022  ; last ADTBL index of S2
+S2BASSTART  = 0xF023  ; S2 program start (lo, hi), F025H bank
+S2BASEND    = 0xF026  ; S2 program end (lo, hi), F028H bank
 S0DESC      = 0xF029  ; S0 program-area base page (b6-0), b7 flag
 S0MTB       = 0xF02A  ; ADTBL index where S0 bank list starts
 PRGBANKS    = 0xF02B  ; bank index of BASIC program start
 PRGBANKE    = 0xF02C  ; bank index of BASIC program end
 FBNO        = 0xF02D  ; MAXFILES value
-PTRTAB      = 0xF02E  ; PTR1..PTRG pointer table (17 words)
+PTRTAB      = 0xF02E  ; area pointer table, 17 words: entry 0, then PTR1 (F030H) .. PTRG (F04EH)
+PTR1        = 0xF030  ; start of the EXROM1 work area
+PTR2        = 0xF032  ; start of the EXROM2 work area
+PTR3        = 0xF034  ; start of the EXROM3 work area (CE-1F01A)
+PTR4        = 0xF036  ; start of the EXROM4 work area
+PTR5        = 0xF038  ; start of the EXROM5 work area (CE-1600F floppy)
+PTR6        = 0xF03A  ; start of the EXROM6 work area
+PTR7        = 0xF03C  ; start of the EXROM7 work area
+PTR8        = 0xF03E  ; start of the EXROM8 work area
+PTR9        = 0xF040  ; start of the EXROM9 work area
+PTRA        = 0xF042  ; start of the EXROMA work area
+PTRB        = 0xF044  ; start of the EXROMB work area
+PTRC        = 0xF046  ; start of the EXROMC work area
+PTRD        = 0xF048  ; start of the EXROMD work area
+PTRE        = 0xF04A  ; start of the EXROME work area = end of the communication buffer
 FBBP        = 0xF04C  ; communication-buffer start address
 FCBPTR      = 0xF04E  ; FCB (file) buffer start address
 S1EPROM     = 0xF050  ; S1: EPROM / write-protected area
 S1RAM       = 0xF054  ; S1: RAM only
+S1RAMSIZ    = 0xF055  ; S1: RAM size in 2 KB units
 S2EPROM     = 0xF056  ; S2: EPROM / write-protected area
 S2RAM       = 0xF05A  ; S2: RAM only
+S2RAMSIZ    = 0xF05B  ; S2: RAM size in 2 KB units
 DSPLPTR     = 0xF05C  ; LCD display start line
 LCDWK1      = 0xF05D  ; LCD work 1 (b2 CG mode 1500, b3 ctrl-char display, b4 blink speed)
 LCDWK2      = 0xF05E  ; LCD work 2 (b0 cursor visible, b1 suppress LCD access in ISR)
@@ -144,7 +185,8 @@ SAVESP      = 0xF0DA  ; SP saved at auto power off
 BOOTBK      = 0xF0DC  ; boot bank
 BOOTAD      = 0xF0DD  ; boot address
 KEYBUF      = 0xF0DF  ; keyboard buffer (64 bytes)
-KTNORM      = 0xF11F  ; bank/address of normal key-code table
+KTNORM      = 0xF11F  ; normal key-code table: bank, then the address (KEYCDA)
+KEYCDA      = 0xF120  ; address of the normal key-code table
 MODCFG      = 0xF122  ; coded module configuration (F122-F126)
 MODCFG1     = 0xF123  ; module config words, compared at reset
 MODCFG2     = 0xF125
@@ -172,7 +214,9 @@ CMDTOK      = 0xF35F  ; command token
 LROMBIT     = 0xF3BF  ; last ROM-bit (for reset)
 COMVEC      = 0xF3C1  ; COM-command entry point
 STAT2       = 0xF3C6  ; status-symbol byte 2 image: b7 KBII, b3 S, b2, b1 CTRL, b0 BATT
+DEFAULT_FCB = 0xF3C7  ; default FCB (LOAD, SAVE, BLOAD, BSAVE), 313 bytes
 LINEINFO    = 0xF3C8  ; editor: line segment records
+S0OLD       = 0xF424  ; INIT: S0DESC / S0MTB before the change
 ROWTAB      = 0xF449  ; editor: 3 bytes per display row (line start / flags), 4 rows
 SYMB0       = 0xF64E  ; status-symbol byte 0 image: b7 DEF, b6-b4 RESERVE set I/II/III, b2 SML, b1 SHIFT
 SYMB1       = 0xF64F  ; status-symbol byte 1 image: b6 RUN, b5 PRO, b4 RESERVE mode
@@ -180,6 +224,7 @@ VARPTRL     = 0xF864
 PRGSTART    = 0xF865  ; BASIC program start (H,L)
 PRGEND      = 0xF867  ; BASIC program end (H,L)
 EDITHEAD    = 0xF869  ; edit/merge head (H,L)
+MODEF       = 0xF86B  ; b7 RMT OFF (remote relay held on), b0 BEEP OFF
 EDFLG       = 0xF880  ; editor mode flags (b0, b2, b4 insert-line, b6 no-echo / program input)
 ELEMKIND    = 0xF881  ; evaluator: kind of the last element / type of the last value
 INTFLG      = 0xF88A
@@ -222,7 +267,9 @@ RNDSEED     = 0xFB00  ; random-number state
 CASHDR      = 0xFB60  ; cassette header buffer
 LISTBUF     = 0xFBB0  ; tokenized line / listing work buffer
 RDSKS1      = 0xFC00  ; RAM-disk S1 work
+S1RDBASE    = 0xFC06  ; RAM-disk S1: 16 KB bank offset of the header, b7 = write-protected
 RDSKS2      = 0xFC08  ; RAM-disk S2 work
+S2RDBASE    = 0xFC0E  ; RAM-disk S2: as S1RDBASE
 DEVNAME     = 0xFC16  ; device code for file ops
 EDMARK2     = 0xFDF7  ; editor: second mark (FFH = none)
 PROCPTR     = 0xFE00  ; interpreter processing pointer (next byte of the program/line)
@@ -1298,16 +1345,16 @@ NEWS1:
 	jr nz, NEWS2                    ; 44EB  2028         no: S2
 	call CMPHLDE                    ; 44ED  cd4319       start 0: keep the old one
 	jr z, .keep_start               ; 44F0  2812
-	ld (0xF019), hl                 ; 44F2  2219f0       S1 program start
-	ld (0xF01C), hl                 ; 44F5  221cf0       S1 program end
+	ld (S1BASSTART), hl             ; 44F2  2219f0       S1 program start
+	ld (S1BASEND), hl               ; 44F5  221cf0       S1 program end
 	ld a, (S1MTB)                   ; 44F8  3a16f0       dead load (A overwritten)
 	ld a, b                         ; 44FB  78           bank
 	ld (0xF01B), a                  ; 44FC  321bf0       start bank
 	ld (0xF01E), a                  ; 44FF  321ef0       end bank
 	jr NEWMODHDR                    ; 4502  1837
 .keep_start:
-	ld hl, (0xF019)                 ; 4504  2a19f0       keep the start, end := start
-	ld (0xF01C), hl                 ; 4507  221cf0
+	ld hl, (S1BASSTART)             ; 4504  2a19f0       keep the start, end := start
+	ld (S1BASEND), hl               ; 4507  221cf0
 	ld a, (S1MTB)                   ; 450A  3a16f0       dead load (A overwritten)
 	ld a, (0xF01B)                  ; 450D  3a1bf0
 	ld (0xF01E), a                  ; 4510  321ef0
@@ -1315,16 +1362,16 @@ NEWS1:
 NEWS2:
 	call CMPHLDE                    ; 4515  cd4319       S2?: start 0: keep the old one
 	jr z, .keep_start               ; 4518  2812
-	ld (0xF023), hl                 ; 451A  2223f0       S2 program start
-	ld (0xF026), hl                 ; 451D  2226f0       S2 program end
+	ld (S2BASSTART), hl             ; 451A  2223f0       S2 program start
+	ld (S2BASEND), hl               ; 451D  2226f0       S2 program end
 	ld a, (S2MTB)                   ; 4520  3a20f0       dead load (A overwritten)
 	ld a, b                         ; 4523  78
 	ld (0xF025), a                  ; 4524  3225f0       start bank
 	ld (0xF028), a                  ; 4527  3228f0       end bank
 	jr NEWMODHDR                    ; 452A  180f
 .keep_start:
-	ld hl, (0xF023)                 ; 452C  2a23f0       keep the start, end := start
-	ld (0xF026), hl                 ; 452F  2226f0
+	ld hl, (S2BASSTART)             ; 452C  2a23f0       keep the start, end := start
+	ld (S2BASEND), hl               ; 452F  2226f0
 	ld a, (S2MTB)                   ; 4532  3a20f0       dead load (A overwritten)
 	ld a, (0xF025)                  ; 4535  3a25f0
 	ld (0xF028), a                  ; 4538  3228f0
@@ -3318,17 +3365,17 @@ K_BEEP:
 	ld a, 0x9E                      ; 4FFC  3e9e         OFF (9EH)?
 	cp e                            ; 4FFE  bb
 	jr nz, .check_on                ; 4FFF  2007
-	ld a, (0xF86B)                  ; 5001  3a6bf8       beep flags
+	ld a, (MODEF)                   ; 5001  3a6bf8       beep flags
 	set 0, a                        ; 5004  cbc7         b0 := 1: silent
 	jr .store_flags                 ; 5006  180a
 .check_on:
 	ld a, 0x9C                      ; 5008  3e9c         ON (9CH)?
 	cp e                            ; 500A  bb
 	jr nz, .sound                   ; 500B  2010
-	ld a, (0xF86B)                  ; 500D  3a6bf8       beep flags
+	ld a, (MODEF)                   ; 500D  3a6bf8       beep flags
 	res 0, a                        ; 5010  cb87         b0 := 0
 .store_flags:
-	ld (0xF86B), a                  ; 5012  326bf8       store them
+	ld (MODEF), a                   ; 5012  326bf8       store them
 	call BONOFF                     ; 5015  cdbd01       tell the sub-CPU
 	inc hl                          ; 5018  23           past the 2 token bytes
 	inc hl                          ; 5019  23
@@ -3338,7 +3385,7 @@ K_BEEP:
 	ld (0xFE2C), a                  ; 501F  322cfe
 	ld bc, 0x00A0                   ; 5022  01a000       duration := 00A0H
 	ld (0xFE2D), bc                 ; 5025  ed432dfe
-	ld a, (0xF86B)                  ; 5029  3a6bf8       BEEP OFF?
+	ld a, (MODEF)                   ; 5029  3a6bf8       BEEP OFF?
 	bit 0, a                        ; 502C  cb47
 	jr z, .get_count                ; 502E  2804
 	call DATSKP_I                   ; 5030  cdab1c       yes: skip the statement
@@ -6725,7 +6772,7 @@ INITSLOT:
 .update_s0:
 	jr c, .error_103                ; 6254  3825         error
 	ld hl, (S0DESC)                 ; 6256  2a29f0       S0DESC
-	ld (0xF424), hl                 ; 6259  2224f4       F424H := it
+	ld (S0OLD), hl                  ; 6259  2224f4       F424H := it
 	ld a, h                         ; 625C  7c
 	push hl                         ; 625D  e5
 	call SELPRGBANK                 ; 625E  cdb57b       map the program area (block H)
@@ -6898,9 +6945,9 @@ INITPM:
 	pop af                          ; 636B  f1           slot
 	ld b, a                         ; 636C  47
 	dec a                           ; 636D  3d
-	ld a, (0xF055)                  ; 636E  3a55f0       RAM size of S1
+	ld a, (S1RAMSIZ)                ; 636E  3a55f0       RAM size of S1
 	jr z, .count_banks              ; 6371  2803
-	ld a, (0xF05B)                  ; 6373  3a5bf0       or of S2
+	ld a, (S2RAMSIZ)                ; 6373  3a5bf0       or of S2
 .count_banks:
 	ld c, 0x01                      ; 6376  0e01         1 or 2 banks
 	cp 0x09                         ; 6378  fe09
@@ -6929,9 +6976,9 @@ INITPM:
 .mode_p:
 	ld a, (0xF420)                  ; 63A2  3a20f4       mode "P": slot
 	dec a                           ; 63A5  3d
-	ld a, (0xF055)                  ; 63A6  3a55f0       RAM size of S1
+	ld a, (S1RAMSIZ)                ; 63A6  3a55f0       RAM size of S1
 	jr z, .check_size               ; 63A9  2803
-	ld a, (0xF05B)                  ; 63AB  3a5bf0       or of S2
+	ld a, (S2RAMSIZ)                ; 63AB  3a5bf0       or of S2
 .check_size:
 	ld b, a                         ; 63AE  47
 	ld a, (0xF423)                  ; 63AF  3a23f4       requested size (FFH = all)
@@ -7067,11 +7114,11 @@ SLOTUNPROT:
 ; 6452H - Test whether the INIT slot's program area is empty (start = end): Z = yes
 ;------------------------------------------------------------------------------
 SLOTISBAS:
-	ld de, 0xF019                   ; 6452  1119f0       S1 program start
+	ld de, S1BASSTART               ; 6452  1119f0       S1 program start
 	ld a, (0xF420)                  ; 6455  3a20f4
 	dec a                           ; 6458  3d           slot 1?
 	jr z, .compare                  ; 6459  2803
-	ld de, 0xF023                   ; 645B  1123f0       no: S2
+	ld de, S2BASSTART               ; 645B  1123f0       no: S2
 .compare:
 	ld hl, 0x0003                   ; 645E  210300       the end that follows it
 	add hl, de                      ; 6461  19
@@ -7141,9 +7188,9 @@ SLOTSIZECHK:
 	ld b, a                         ; 649E  47           / 8
 	pop af                          ; 649F  f1
 	dec a                           ; 64A0  3d
-	ld a, (0xF055)                  ; 64A1  3a55f0       RAM size of S1
+	ld a, (S1RAMSIZ)                ; 64A1  3a55f0       RAM size of S1
 	jr z, .compare_size             ; 64A4  2803
-	ld a, (0xF05B)                  ; 64A6  3a5bf0       or of S2
+	ld a, (S2RAMSIZ)                ; 64A6  3a5bf0       or of S2
 .compare_size:
 	cp b                            ; 64A9  b8           same?
 	ret z                           ; 64AA  c8
@@ -7160,7 +7207,7 @@ SLOTSIZECHK:
 ;------------------------------------------------------------------------------
 PRGMOVED:
 	ld de, (S0DESC)                 ; 64AD  ed5b29f0     S0DESC now
-	ld hl, (0xF424)                 ; 64B1  2a24f4       saved value
+	ld hl, (S0OLD)                  ; 64B1  2a24f4       saved value
 	or a                            ; 64B4  b7
 	sbc hl, de                      ; 64B5  ed52         unchanged?
 	ret z                           ; 64B7  c8
@@ -8052,11 +8099,11 @@ K_KILL:
 	ret c                           ; 6956  d8
 	call EOCHK3_I                   ; 6957  cdee24       nothing may follow
 	ret c                           ; 695A  d8
-	ld ix, 0xF3C7                   ; 695B  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 695B  dd21c7f3
 	call FILEOPEN                   ; 695F  cd2076       open in an FCB?
 	ld a, 0x9A                      ; 6962  3e9a
 	jr c, .error_at_pos             ; 6964  3812         yes: error 154
-	ld de, 0xF3C7                   ; 6966  11c7f3
+	ld de, DEFAULT_FCB              ; 6966  11c7f3
 	ld c, 0x13                      ; 6969  0e13         FILE 13H: delete
 	call FILE                       ; 696B  cdde01
 	or a                            ; 696E  b7
@@ -8098,7 +8145,7 @@ K_FILES:
 	ld de, 0xF400                   ; 6988  1100f4
 	ld c, 0x1A                      ; 698B  0e1a         FILE 1AH: entry buffer := F400H
 	call FILE                       ; 698D  cdde01
-	ld de, 0xF3C7                   ; 6990  11c7f3
+	ld de, DEFAULT_FCB              ; 6990  11c7f3
 	ld c, 0x11                      ; 6993  0e11         FILE 11H: find the first match
 	call FILE                       ; 6995  cdde01
 	pop hl                          ; 6998  e1
@@ -8230,7 +8277,7 @@ K_LFILES:
 	ld de, 0xF400                   ; 6A47  1100f4
 	ld c, 0x1A                      ; 6A4A  0e1a         FILE 1AH: entry buffer := F400H
 	call FILE                       ; 6A4C  cdde01
-	ld de, 0xF3C7                   ; 6A4F  11c7f3
+	ld de, DEFAULT_FCB              ; 6A4F  11c7f3
 	ld c, 0x11                      ; 6A52  0e11         FILE 11H: find the first match
 	call FILE                       ; 6A54  cdde01
 	pop hl                          ; 6A57  e1
@@ -8481,7 +8528,7 @@ K_SAVE:
 	call FCREATE0                   ; 6BAD  cdb379       create the file
 	jr nz, SAVEERR                  ; 6BB0  2047         failed: error A
 	ld a, (0xF3CC)                  ; 6BB2  3accf3
-	ld (0xF3C7), a                  ; 6BB5  32c7f3       F3C7H := mode
+	ld (DEFAULT_FCB), a             ; 6BB5  32c7f3       F3C7H := mode
 	ld a, 0x02                      ; 6BB8  3e02
 	ld (0xF3CC), a                  ; 6BBA  32ccf3       F3CCH := 2: open for OUTPUT
 	call PRGRANGE                   ; 6BBD  cd9870       FA00H..FA05H := program range
@@ -8493,19 +8540,19 @@ K_SAVE:
 	jr z, SAVEDONE                  ; 6BC6  2821
 	call SAVESTAR                   ; 6BC8  cdee6c       SAVE *: not a ' line?
 	jr z, .next_line                ; 6BCB  28f6         yes: skip it
-	ld ix, 0xF3C7                   ; 6BCD  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 6BCD  dd21c7f3
 	call FWRITEN                    ; 6BD1  cde17a       B bytes -> file
 	jr c, SAVEERR                   ; 6BD4  3823
-	ld a, (0xF3C7)                  ; 6BD6  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6BD6  3ac7f3
 	rlca                            ; 6BD9  07           binary?
 	jr c, .next_line                ; 6BDA  38e7         yes: no LF
 	ld a, 0x0A                      ; 6BDC  3e0a         LF after the CR of the line
-	ld ix, 0xF3C7                   ; 6BDE  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 6BDE  dd21c7f3
 	call FPUTC                      ; 6BE2  cdf27a
 	jr c, SAVEERR                   ; 6BE5  3812
 	jr .next_line                   ; 6BE7  18da
 SAVEDONE:
-	ld hl, 0xF3C7                   ; 6BE9  21c7f3
+	ld hl, DEFAULT_FCB              ; 6BE9  21c7f3
 
 ; End of the program: close the file (flushes, 1AH end mark unless binary).
 	call CLOSEFCB                   ; 6BEC  cd6879
@@ -8524,12 +8571,12 @@ SAVEERR:
 	push hl                         ; 6BFC  e5
 	push af                         ; 6BFD  f5
 	call RESTBANK                   ; 6BFE  cd2425
-	ld a, (0xF3C7)                  ; 6C01  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6C01  3ac7f3
 	or a                            ; 6C04  b7           file created?
 	jr z, .to_exit                  ; 6C05  2807
 	call FCLOSE0                    ; 6C07  cdba79       yes: close it
 	xor a                           ; 6C0A  af
-	ld (0xF3C7), a                  ; 6C0B  32c7f3       F3C7H := 0
+	ld (DEFAULT_FCB), a             ; 6C0B  32c7f3       F3C7H := 0
 .to_exit:
 	pop af                          ; 6C0E  f1
 	pop hl                          ; 6C0F  e1
@@ -8541,7 +8588,7 @@ SAVEERR:
 ; 6C13H - Binary SAVE: count the program length and write the 16-byte header first
 ;------------------------------------------------------------------------------
 SAVEHDR:
-	ld a, (0xF3C7)                  ; 6C13  3ac7f3       binary SAVE only
+	ld a, (DEFAULT_FCB)             ; 6C13  3ac7f3       binary SAVE only
 	cp 0x80                         ; 6C16  fe80
 	ret nz                          ; 6C18  c0
 
@@ -8636,7 +8683,7 @@ SAVENEXTLN:
 	add hl, bc                      ; 6CA0  09
 	ld (XX), hl                     ; 6CA1  2200fa       XX -> next line
 	ld b, c                         ; 6CA4  41
-	ld a, (0xF3C7)                  ; 6CA5  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6CA5  3ac7f3
 	cp 0x41                         ; 6CA8  fe41         ASCII?
 	ret nz                          ; 6CAA  c0           no: the raw line, NZ
 	ex de, hl                       ; 6CAB  eb
@@ -8663,7 +8710,7 @@ SAVENEXTLN:
 	ld (0xFA0B), a                  ; 6CCE  320bfa       FA0BH := 1: end text sent now
 	ld de, SAVEEND                  ; 6CD1  11e56c       FF 00 00, 3 bytes
 	ld b, 0x03                      ; 6CD4  0603
-	ld a, (0xF3C7)                  ; 6CD6  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6CD6  3ac7f3
 	cp 0x2A                         ; 6CD9  fe2a         SAVE *: no end text
 	jr z, SAVENEXTLN                ; 6CDB  2881
 	rlca                            ; 6CDD  07
@@ -8685,7 +8732,7 @@ SAVEEND:
 ; Modified registers: DE -> text after the apostrophe, B -= 4 (NZ); A, HL
 ;------------------------------------------------------------------------------
 SAVESTAR:
-	ld a, (0xF3C7)                  ; 6CEE  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6CEE  3ac7f3
 	cp 0x2A                         ; 6CF1  fe2a         SAVE *?
 	ret nz                          ; 6CF3  c0           no: write the line, NZ
 	ld hl, 0x0003                   ; 6CF4  210300
@@ -8771,7 +8818,7 @@ K_LOAD:
 	call FOPENRD0                   ; 6D58  cdac79       open the file for reading
 	jr nz, LOADERR                  ; 6D5B  2023         failed: error A
 	ld a, (0xF3CC)                  ; 6D5D  3accf3
-	ld (0xF3C7), a                  ; 6D60  32c7f3       F3C7H := mode
+	ld (DEFAULT_FCB), a             ; 6D60  32c7f3       F3C7H := mode
 	ld a, 0x01                      ; 6D63  3e01
 	ld (0xF3CC), a                  ; 6D65  32ccf3       F3CCH := 1: open for INPUT
 	ld a, (0xF3DB)                  ; 6D68  3adbf3       attribute (descriptor+14H)
@@ -8798,11 +8845,11 @@ LOADERR:
 	inc a                           ; 6D88  3c           program area changed?
 	call nz, LOADEND                ; 6D89  c4c66f       yes: end mark and pointers
 	call RESTBANK                   ; 6D8C  cd2425       bank back
-	ld a, (0xF3C7)                  ; 6D8F  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6D8F  3ac7f3
 	or a                            ; 6D92  b7           file open?
 	call nz, FCLOSE0                ; 6D93  c4ba79       yes: close it
 	xor a                           ; 6D96  af
-	ld (0xF3C7), a                  ; 6D97  32c7f3       F3C7H := 0
+	ld (DEFAULT_FCB), a             ; 6D97  32c7f3       F3C7H := 0
 	ld h, a                         ; 6D9A  67
 	ld l, a                         ; 6D9B  6f
 	ld (CURLINE), hl                ; 6D9C  229cf8       CURLINE := 0
@@ -8813,9 +8860,9 @@ LOADGO:
 	call LOADFMT                    ; 6DA4  cd096e       binary (A = 80H) or text (0)?
 	jr c, LOADERR                   ; 6DA7  38d7         error
 	ld b, a                         ; 6DA9  47
-	ld a, (0xF3C7)                  ; 6DAA  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6DAA  3ac7f3
 	or b                            ; 6DAD  b0
-	ld (0xF3C7), a                  ; 6DAE  32c7f3       F3C7H b7 := binary
+	ld (DEFAULT_FCB), a             ; 6DAE  32c7f3       F3C7H b7 := binary
 	call LOADRANGE                  ; 6DB1  cde570       range, length and line numbering
 
 ; One line per pass: read it, add "n '" for LOAD *, store it.
@@ -8831,7 +8878,7 @@ LOADDONE:
 	call LOADEND                    ; 6DC5  cdc66f       end mark and BASIC pointers
 
 ; Loaded: close the file, then ",R" runs the area from its start, else ENDPRG.
-	ld hl, 0xF3C7                   ; 6DC8  21c7f3
+	ld hl, DEFAULT_FCB              ; 6DC8  21c7f3
 	ld a, (hl)                      ; 6DCB  7e
 	ld (0xFA03), a                  ; 6DCC  3203fa       FA03H := mode, for after the close
 	call CLOSEFCB                   ; 6DCF  cd6879       close the file
@@ -8852,10 +8899,10 @@ LOADDONE:
 	ld a, (PRGBANKS)                ; 6DF0  3a2bf0       block PRGBANKS
 	jr .run                         ; 6DF3  180e
 .module_start:
-	ld hl, (0xF019)                 ; 6DF5  2a19f0       TITLE 1: start from F019H..F01BH
+	ld hl, (S1BASSTART)             ; 6DF5  2a19f0       TITLE 1: start from F019H..F01BH
 	ld a, (0xF01B)                  ; 6DF8  3a1bf0
 	jr z, .run                      ; 6DFB  2806
-	ld hl, (0xF023)                 ; 6DFD  2a23f0       TITLE 2: start from F023H..F025H
+	ld hl, (S2BASSTART)             ; 6DFD  2a23f0       TITLE 2: start from F023H..F025H
 	ld a, (0xF025)                  ; 6E00  3a25f0
 .run:
 	ex de, hl                       ; 6E03  eb           DE = start, A = block
@@ -8875,13 +8922,13 @@ LOADDONE:
 ;                     CY: read error
 ;------------------------------------------------------------------------------
 LOADFMT:
-	ld ix, 0xF3C7                   ; 6E09  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 6E09  dd21c7f3
 	call FGETC                      ; 6E0D  cd457a       first byte -> C
 	ret c                           ; 6E10  d8
 	ld a, c                         ; 6E11  79
 	inc a                           ; 6E12  3c           FFH: binary?
 	jr nz, .text_file               ; 6E13  2032         no: text
-	ld a, (0xF3C7)                  ; 6E15  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6E15  3ac7f3
 	cp 0x2A                         ; 6E18  fe2a         LOAD * of a binary file?
 	jr nz, .check_header            ; 6E1A  2004
 .bad_format:
@@ -8938,7 +8985,7 @@ LOADBADFMT:
 ;   Error conditions: CY and A = error code
 ;------------------------------------------------------------------------------
 LOADLINE:
-	ld a, (0xF3C7)                  ; 6E55  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6E55  3ac7f3
 	rlca                            ; 6E58  07           text file?
 	jp nc, LOADTXTLN                ; 6E59  d2a56e
 	ld hl, (0xFA06)                 ; 6E5C  2a06fa
@@ -8948,7 +8995,7 @@ LOADLINE:
 	ret z                           ; 6E64  c8           yes: Z, done
 	ld hl, INBUF                    ; 6E65  211df2
 	ld b, 0x03                      ; 6E68  0603         line number and length, 3 bytes
-	ld ix, 0xF3C7                   ; 6E6A  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 6E6A  dd21c7f3
 	call FREADN                     ; 6E6E  cd377a
 	ret c                           ; 6E71  d8
 	dec hl                          ; 6E72  2b
@@ -8997,7 +9044,7 @@ LOADTXTLN:
 ; on past F31CH (the new version: error 112).
 .next_char:
 	push hl                         ; 6EA8  e5
-	ld ix, 0xF3C7                   ; 6EA9  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 6EA9  dd21c7f3
 	call FGETC                      ; 6EAD  cd457a
 	pop hl                          ; 6EB0  e1
 	ret c                           ; 6EB1  d8           read error / end of file
@@ -9021,7 +9068,7 @@ LOADTXTCH:
 	ld a, c                         ; 6EC1  79
 	cp 0x0D                         ; 6EC2  fe0d         up to CR
 	jr nz, LOADTXTLN.next_char      ; 6EC4  20e2
-	ld ix, 0xF3C7                   ; 6EC6  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 6EC6  dd21c7f3
 	push hl                         ; 6ECA  e5
 	call FGETC                      ; 6ECB  cd457a       the byte after CR
 	pop hl                          ; 6ECE  e1
@@ -9029,7 +9076,7 @@ LOADTXTCH:
 	ld a, c                         ; 6ED0  79
 	cp 0x0A                         ; 6ED1  fe0a         must be LF
 	jr nz, LOADFMTERR               ; 6ED3  204a         else error 157
-	ld a, (0xF3C7)                  ; 6ED5  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6ED5  3ac7f3
 	cp 0x2A                         ; 6ED8  fe2a         LOAD *: the text as it is
 	jr z, .plain_text               ; 6EDA  2837
 	ld hl, INBUF                    ; 6EDC  211df2
@@ -9081,7 +9128,7 @@ LOADFMTERR:
 ;------------------------------------------------------------------------------
 LOADSTAR:
 	ld c, a                         ; 6F23  4f
-	ld a, (0xF3C7)                  ; 6F24  3ac7f3
+	ld a, (DEFAULT_FCB)             ; 6F24  3ac7f3
 	and 0x7F                        ; 6F27  e67f
 	cp 0x2A                         ; 6F29  fe2a         LOAD *?
 	ld a, c                         ; 6F2B  79
@@ -9238,9 +9285,9 @@ LOADEND:
 ; RAM module (TITLE 1: F01CH, TITLE 2: F026H): the end into the module entry,
 ; the length into the program header in the module.
 .ram_module:
-	ld de, 0xF01C                   ; 6FFB  111cf0       TITLE 1
+	ld de, S1BASEND                 ; 6FFB  111cf0       TITLE 1
 	jr z, .store_end                ; 6FFE  2803
-	ld de, 0xF026                   ; 7000  1126f0       TITLE 2
+	ld de, S2BASEND                 ; 7000  1126f0       TITLE 2
 .store_end:
 	push de                         ; 7003  d5
 	ld hl, XX                       ; 7004  2100fa
@@ -9390,9 +9437,9 @@ PRGRANGE:
 
 ; RAM module: the 6 bytes of its entry (start, block, end, block) as they are.
 .ram_module:
-	ld hl, 0xF019                   ; 70C7  2119f0       TITLE 1: entry at F019H
+	ld hl, S1BASSTART               ; 70C7  2119f0       TITLE 1: entry at F019H
 	jr z, .copy_entry               ; 70CA  2803
-	ld hl, 0xF023                   ; 70CC  2123f0       TITLE 2 (or more): F023H
+	ld hl, S2BASSTART               ; 70CC  2123f0       TITLE 2 (or more): F023H
 .copy_entry:
 	ld de, XX                       ; 70CF  1100fa       -> FA00H..FA05H
 	ld bc, 0x0006                   ; 70D2  010600
@@ -9555,7 +9602,7 @@ K_BSAVE:
 	call FCREATE0                   ; 71CA  cdb379       create it
 	jr nz, BSVERR                   ; 71CD  2041         failed: NZ, A = error (nothing to close)
 	ld a, 0xFF                      ; 71CF  3eff         file number byte FFH: binary, in use
-	ld (0xF3C7), a                  ; 71D1  32c7f3
+	ld (DEFAULT_FCB), a             ; 71D1  32c7f3
 	ld a, 0x10                      ; 71D4  3e10         write index (+6) := 16: after the header
 	ld (0xF3CD), a                  ; 71D6  32cdf3
 	ld a, (0xF40A)                  ; 71D9  3a0af4       map the bank into page 2
@@ -9566,7 +9613,7 @@ K_BSAVE:
 	push hl                         ; 71E6  e5
 	push bc                         ; 71E7  c5
 	ld a, (hl)                      ; 71E8  7e           byte -> file
-	ld ix, 0xF3C7                   ; 71E9  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 71E9  dd21c7f3
 	call FPUTC                      ; 71ED  cdf27a
 	pop bc                          ; 71F0  c1
 	pop hl                          ; 71F1  e1
@@ -9576,7 +9623,7 @@ K_BSAVE:
 	ld a, b                         ; 71F6  78
 	or c                            ; 71F7  b1
 	jr nz, .next_byte               ; 71F8  20ec
-	ld hl, 0xF3C7                   ; 71FA  21c7f3       close (flushes the buffer)
+	ld hl, DEFAULT_FCB              ; 71FA  21c7f3       close (flushes the buffer)
 	call CLOSEFCB                   ; 71FD  cd6879
 	jr c, BSVERR                    ; 7200  380e
 	call RESTBANK                   ; 7202  cd2425       port 31H back
@@ -9612,12 +9659,12 @@ BSVPOPERR:
 BSVERR:
 	push af                         ; 7210  f5
 	call RESTBANK                   ; 7211  cd2425
-	ld a, (0xF3C7)                  ; 7214  3ac7f3       file created (number byte <> 0)?
+	ld a, (DEFAULT_FCB)             ; 7214  3ac7f3       file created (number byte <> 0)?
 	or a                            ; 7217  b7
 	jr z, .to_exit                  ; 7218  2807
 	call FCLOSE0                    ; 721A  cdba79       yes: close it, descriptor free
 	xor a                           ; 721D  af
-	ld (0xF3C7), a                  ; 721E  32c7f3
+	ld (DEFAULT_FCB), a             ; 721E  32c7f3
 .to_exit:
 	ld hl, (PROCPTR)                ; 7221  2a00fe
 	pop af                          ; 7224  f1
@@ -9707,7 +9754,7 @@ K_BLOAD:
 	call FOPENRD0                   ; 7296  cdac79       open it: Z = ok, NZ and A = error
 	jp nz, BLDERR                   ; 7299  c25473       failed: A = error
 	ld a, 0xFF                      ; 729C  3eff         file number byte FFH: binary, in use
-	ld (0xF3C7), a                  ; 729E  32c7f3
+	ld (DEFAULT_FCB), a             ; 729E  32c7f3
 	ld a, (0xF3DB)                  ; 72A1  3adbf3       attribute bits other than 0, 1, 5?
 	and 0xDC                        ; 72A4  e6dc
 	ld a, 0x98                      ; 72A6  3e98         yes: error 152
@@ -9716,7 +9763,7 @@ K_BLOAD:
 	ld hl, (0xF401)                 ; 72AE  2a01f4
 	push af                         ; 72B1  f5           keep them: the record overwrites F400H
 	push hl                         ; 72B2  e5
-	ld ix, 0xF3C7                   ; 72B3  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 72B3  dd21c7f3
 	call FREADREC                   ; 72B7  cd727a       first record -> F400H
 	pop de                          ; 72BA  d1           DE = given address, B = given bank
 	pop bc                          ; 72BB  c1
@@ -9774,7 +9821,7 @@ BLDDATA:
 .next_byte:
 	push hl                         ; 731E  e5
 	push de                         ; 731F  d5
-	ld ix, 0xF3C7                   ; 7320  dd21c7f3
+	ld ix, DEFAULT_FCB              ; 7320  dd21c7f3
 	call FGETC                      ; 7324  cd457a       byte -> C
 	pop de                          ; 7327  d1
 	pop hl                          ; 7328  e1
@@ -9785,7 +9832,7 @@ BLDDATA:
 	ld a, d                         ; 732E  7a
 	or e                            ; 732F  b3
 	jr nz, .next_byte               ; 7330  20ec
-	ld hl, 0xF3C7                   ; 7332  21c7f3
+	ld hl, DEFAULT_FCB              ; 7332  21c7f3
 	call CLOSEFCB                   ; 7335  cd6879       close
 	jr c, BLDERR                    ; 7338  381a
 	ld de, (XX)                     ; 733A  ed5b00fa     exec address -> DE
@@ -9822,12 +9869,12 @@ BLDFMTERR:
 ;------------------------------------------------------------------------------
 BLDERR:
 	push af                         ; 7354  f5
-	ld a, (0xF3C7)                  ; 7355  3ac7f3       file opened (number byte <> 0)?
+	ld a, (DEFAULT_FCB)             ; 7355  3ac7f3       file opened (number byte <> 0)?
 	or a                            ; 7358  b7
 	jr z, .to_exit                  ; 7359  2807
 	call FCLOSE0                    ; 735B  cdba79       yes: close it, descriptor free
 	xor a                           ; 735E  af
-	ld (0xF3C7), a                  ; 735F  32c7f3
+	ld (DEFAULT_FCB), a             ; 735F  32c7f3
 .to_exit:
 	call RESTBANK                   ; 7362  cd2425
 	pop af                          ; 7365  f1
@@ -9877,14 +9924,14 @@ K_COPY:
 	ld bc, 0x0004                   ; 739E  010400       no: the source's device (4 bytes)
 	ldir                            ; 73A1  edb0
 .check_source:
-	ld ix, 0xF3C7                   ; 73A3  dd21c7f3     IX -> source descriptor
+	ld ix, DEFAULT_FCB              ; 73A3  dd21c7f3     IX -> source descriptor
 	call FILEOPEN                   ; 73A7  cd2076       source already open?
 	ld a, 0x9A                      ; 73AA  3e9a         yes: error 154
 	jp c, COPYERR                   ; 73AC  daa274
 	call FOPENRD0                   ; 73AF  cdac79       open the source for reading
 	jp nz, COPYERR                  ; 73B2  c2a274       failed: its error
 	ld a, 0x80                      ; 73B5  3e80         descriptor is now in use
-	ld (0xF3C7), a                  ; 73B7  32c7f3
+	ld (DEFAULT_FCB), a             ; 73B7  32c7f3
 	ld a, (0xF3DB)                  ; 73BA  3adbf3       source attribute
 	and 0xDA                        ; 73BD  e6da         b1, b3, b4, b6 or b7 set?
 	ld a, 0x9F                      ; 73BF  3e9f         yes: error 159
@@ -9952,7 +9999,7 @@ K_COPY:
 	push de                         ; 742D  d5           buffer address for this record
 	push bc                         ; 742E  c5
 	call FILE                       ; 742F  cdde01       set the buffer
-	ld de, 0xF3C7                   ; 7432  11c7f3
+	ld de, DEFAULT_FCB              ; 7432  11c7f3
 	ld c, 0x14                      ; 7435  0e14         FILE 14H: read a source record
 	call FILE                       ; 7437  cdde01
 	pop bc                          ; 743A  c1
@@ -10013,7 +10060,7 @@ K_COPY:
 	call FCLOSE0                    ; 7495  cdba79       close the source
 	jr nz, COPYERR                  ; 7498  2008         failed: its error
 	xor a                           ; 749A  af           source descriptor free
-	ld (0xF3C7), a                  ; 749B  32c7f3
+	ld (DEFAULT_FCB), a             ; 749B  32c7f3
 	ret                             ; 749E  c9           done: NC
 
 
@@ -10045,12 +10092,12 @@ COPYERR:
 	ld de, 0xF25D                   ; 74B1  115df2       yes: close it
 	call FCLOSE                     ; 74B4  cdbd79
 .close_source:
-	ld a, (0xF3C7)                  ; 74B7  3ac7f3       source descriptor in use?
+	ld a, (DEFAULT_FCB)             ; 74B7  3ac7f3       source descriptor in use?
 	or a                            ; 74BA  b7
 	jr z, .to_exit                  ; 74BB  2807
 	call FCLOSE0                    ; 74BD  cdba79       yes: close it, descriptor free
 	xor a                           ; 74C0  af
-	ld (0xF3C7), a                  ; 74C1  32c7f3
+	ld (DEFAULT_FCB), a             ; 74C1  32c7f3
 .to_exit:
 	pop af                          ; 74C4  f1
 	pop hl                          ; 74C5  e1
@@ -10090,7 +10137,7 @@ K_NAME:
 	ld bc, 0x0004                   ; 74F5  010400       old device -> the new name
 	ldir                            ; 74F8  edb0
 .rename:
-	ld ix, 0xF3C7                   ; 74FA  dd21c7f3     IX -> old file
+	ld ix, DEFAULT_FCB              ; 74FA  dd21c7f3     IX -> old file
 	call FILEOPEN                   ; 74FE  cd2076       open?
 	ld a, 0x9A                      ; 7501  3e9a         yes: error 154, at the statement end
 	ld hl, (PROCPTR)                ; 7503  2a00fe
@@ -10099,7 +10146,7 @@ K_NAME:
 	ld de, 0xF3F0                   ; 750A  11f0f3       -> F3C7H+29H
 	ld bc, 0x000B                   ; 750D  010b00
 	ldir                            ; 7510  edb0
-	ld de, 0xF3C7                   ; 7512  11c7f3       FILE 17H: rename
+	ld de, DEFAULT_FCB              ; 7512  11c7f3       FILE 17H: rename
 	ld c, 0x17                      ; 7515  0e17
 	call FILE                       ; 7517  cdde01
 	or a                            ; 751A  b7
@@ -10466,7 +10513,7 @@ FREEFCB:
 ; Errors: 155 bad device, 157 bad file name (error position = the spec's end).
 ;------------------------------------------------------------------------------
 PARSEFSPEC:
-	ld de, 0xF3C7                   ; 76C1  11c7f3
+	ld de, DEFAULT_FCB              ; 76C1  11c7f3
 
 
 
@@ -10525,7 +10572,7 @@ PARSEFSPEC2:
 ;   Error conditions: CY and A = error (155, 157, or that of the string expression)
 ;------------------------------------------------------------------------------
 PARSEFSPEC3:
-	ld de, 0xF3C7                   ; 76F3  11c7f3       descriptor F3C7H
+	ld de, DEFAULT_FCB              ; 76F3  11c7f3       descriptor F3C7H
 	call FSPECINIT                  ; 76F6  cdfa77
 	ret c                           ; 76F9  d8           string expression failed: CY, A = error
 	push hl                         ; 76FA  e5
@@ -10654,7 +10701,7 @@ PARSEFTO:
 ; Errors: 155 bad device, 157 bad file name.
 ;------------------------------------------------------------------------------
 PARSEFPAT:
-	ld de, 0xF3C7                   ; 7782  11c7f3       descriptor F3C7H
+	ld de, DEFAULT_FCB              ; 7782  11c7f3       descriptor F3C7H
 	call FSPECINIT                  ; 7785  cdfa77
 	ret c                           ; 7788  d8
 	push hl                         ; 7789  e5
@@ -11128,7 +11175,7 @@ CLOSEALL:
 	add hl, de                      ; 7955  19
 	djnz .next_fcb                  ; 7956  10f2
 .close_descriptor:
-	ld hl, 0xF3C7                   ; 7958  21c7f3       now the SAVE / LOAD descriptor
+	ld hl, DEFAULT_FCB              ; 7958  21c7f3       now the SAVE / LOAD descriptor
 	call CLOSEFCB                   ; 795B  cd6879
 	ret c                           ; 795E  d8           error: stop
 	ld a, (0xF14E)                  ; 795F  3a4ef1       F14EH b7 := 0
@@ -11209,7 +11256,7 @@ CLOSEFCB:
 ; 79ACH - Open the file described at F3C7H for reading (FILE 0FH)
 ;------------------------------------------------------------------------------
 FOPENRD0:
-	ld de, 0xF3C7                   ; 79AC  11c7f3
+	ld de, DEFAULT_FCB              ; 79AC  11c7f3
 
 
 
@@ -11227,7 +11274,7 @@ FOPENRD:
 ; 79B3H - Create the file described at F3C7H (FILE 16H)
 ;------------------------------------------------------------------------------
 FCREATE0:
-	ld de, 0xF3C7                   ; 79B3  11c7f3
+	ld de, DEFAULT_FCB              ; 79B3  11c7f3
 
 
 
@@ -11245,7 +11292,7 @@ FCREATE:
 ; 79BAH - Close the file described at F3C7H (FILE 10H)
 ;------------------------------------------------------------------------------
 FCLOSE0:
-	ld de, 0xF3C7                   ; 79BA  11c7f3
+	ld de, DEFAULT_FCB              ; 79BA  11c7f3
 
 
 
@@ -11634,7 +11681,7 @@ FFIRST:
 	ld de, 0xF400                   ; 7B32  1100f4       directory buffer F400H
 	ld c, 0x1A                      ; 7B35  0e1a         FILE 1AH: set the buffer
 	call FILE                       ; 7B37  cdde01
-	ld de, 0xF3C7                   ; 7B3A  11c7f3       pattern in F3C7H
+	ld de, DEFAULT_FCB              ; 7B3A  11c7f3       pattern in F3C7H
 	ld c, 0x11                      ; 7B3D  0e11         FILE 11H: search first
 	call FILE                       ; 7B3F  cdde01
 	or a                            ; 7B42  b7           found: NC
@@ -11653,7 +11700,7 @@ FFIRST:
 ;   Error conditions: CY and A = ERL; NZ without CY: no more files (A b0)
 ;------------------------------------------------------------------------------
 FNEXT:
-	ld de, 0xF3C7                   ; 7B49  11c7f3       pattern in F3C7H
+	ld de, DEFAULT_FCB              ; 7B49  11c7f3       pattern in F3C7H
 	ld c, 0x12                      ; 7B4C  0e12         FILE 12H: search next
 	call FILE                       ; 7B4E  cdde01
 	or a                            ; 7B51  b7           found: Z
@@ -11812,7 +11859,7 @@ CMPB:
 ; 7BD2H - Clear the file descriptor at F3C7H (139H bytes)
 ;------------------------------------------------------------------------------
 CLRFCB0:
-	ld hl, 0xF3C7                   ; 7BD2  21c7f3
+	ld hl, DEFAULT_FCB              ; 7BD2  21c7f3
 
 
 

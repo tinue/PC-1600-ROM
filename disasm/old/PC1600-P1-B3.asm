@@ -52,11 +52,32 @@ P_CL1       = 0x36    ; read ADRS / write CL1
 P_CGC       = 0x37    ; read: keyboard / write: CGC (b4 LCD clock CK0; 11H = PCTRL power-off step)
 P_CPUSW     = 0x38    ; CPU switch trigger (-> LH-5803)
 P_IVEC      = 0x39    ; IM2 vector low byte
+P_KA        = 0x3A    ; KA of the SC-7852: not used
+P_KS        = 0x3B    ; KS of the SC-7852: not used
 P_SLOT      = 0x3C    ; slot map (b6 LHS remap), mirror F08DH
 P_ROMSEL    = 0x3D    ; b2=1 bank 3 normal, 0 = hidden bank 3b; b0-2 latched to A14A-A16A (mirror F07DH)
-P_LCD1C     = 0x50    ; HD61202 command port (both drivers via A2-A5)
-P_LCD1S     = 0x55    ; HD61202 (IC2) status, b7 busy
-P_LCD2S     = 0x59    ; HD61202 (IC3) status, b7 busy
+P_LCD12_CMD = 0x50    ; LCD drivers I and II together, write: command
+P_LCD12_DATA= 0x52    ; LCD drivers I and II together, write: display data
+P_LCD2_CMD  = 0x54    ; LCD driver II (IC3: x 64-127, status symbols), write: command
+P_LCD2_STAT = 0x55    ; LCD driver II (IC3), read: status, b7 busy
+P_LCD2_DATA = 0x56    ; LCD driver II (IC3), write: display data
+P_LCD2_RDATA= 0x57    ; LCD driver II (IC3), read: display data (one dummy read after a command)
+P_LCD1_CMD  = 0x58    ; LCD driver I (IC2: x 0-63, 128-155), write: command
+P_LCD1_STAT = 0x59    ; LCD driver I (IC2), read: status, b7 busy
+P_LCD1_DATA = 0x5A    ; LCD driver I (IC2), write: display data
+P_LCD1_RDATA= 0x5B    ; LCD driver I (IC2), read: display data (one dummy read after a command)
+P_FDD2_CMD  = 0x70    ; floppy Y:, write: command / read: status, as P_FDD1_CMD
+P_FDD2_SECT = 0x71    ; floppy Y:, sector register
+P_FDD2_MOTOR= 0x72    ; floppy Y:, write: motor / read: status, as P_FDD1_MOTOR
+P_FDD2_DATA = 0x73    ; floppy Y:, data
+P_FDD1_CMD  = 0x78    ; floppy X:, write: command (40H read, 60H write, A0H format) / read: b7 not up to speed, b6 not write-protected, b3 disk in
+P_FDD1_SECT = 0x79    ; floppy X:, sector register
+P_FDD1_MOTOR= 0x7A    ; floppy X:, write: b7 motor on / read: b6 disk changed, b1 ready, b0 = 0 command ended
+P_FDD1_DATA = 0x7B    ; floppy X:, data
+P_CE1600P_MASK= 0x80    ; CE-1600P interrupt enables
+P_CE1600P_STAT= 0x81    ; CE-1600P, read: interrupt causes, keys and switches / write: b0 = 0 resets the floppy
+P_CE1600P_CTRL= 0x82    ; CE-1600P pen (Z) motor, remote, cassette input
+P_CE1600P_MOTOR= 0x83    ; CE-1600P motor coils: b7-b4 Y, b3-b0 X
 
 ; ---- RAM work area and out-of-bank addresses ----
 LHMODE      = 0xF002  ; CALLH: LH-5803 call mode (20H no params, 30H pass regs, 40H ...)
@@ -69,21 +90,41 @@ LHPV        = 0xF00E  ; CALLH: b0 = PV bank
 S1DESC      = 0xF015  ; slot S1 descriptor (page byte of program-area base)
 S1MTB       = 0xF016  ; first ADTBL index of S1 (program module)
 S1MBB       = 0xF018  ; last ADTBL index of S1
+S1BASSTART  = 0xF019  ; S1 program start (lo, hi), F01BH bank
+S1BASEND    = 0xF01C  ; S1 program end (lo, hi), F01EH bank
 S2DESC      = 0xF01F  ; slot S2 descriptor
 S2MTB       = 0xF020  ; first ADTBL index of S2
 S2MBB       = 0xF022  ; last ADTBL index of S2
+S2BASSTART  = 0xF023  ; S2 program start (lo, hi), F025H bank
+S2BASEND    = 0xF026  ; S2 program end (lo, hi), F028H bank
 S0DESC      = 0xF029  ; S0 program-area base page (b6-0), b7 flag
 S0MTB       = 0xF02A  ; ADTBL index where S0 bank list starts
 PRGBANKS    = 0xF02B  ; bank index of BASIC program start
 PRGBANKE    = 0xF02C  ; bank index of BASIC program end
 FBNO        = 0xF02D  ; MAXFILES value
-PTRTAB      = 0xF02E  ; PTR1..PTRG pointer table (17 words)
+PTRTAB      = 0xF02E  ; area pointer table, 17 words: entry 0, then PTR1 (F030H) .. PTRG (F04EH)
+PTR1        = 0xF030  ; start of the EXROM1 work area
+PTR2        = 0xF032  ; start of the EXROM2 work area
+PTR3        = 0xF034  ; start of the EXROM3 work area (CE-1F01A)
+PTR4        = 0xF036  ; start of the EXROM4 work area
+PTR5        = 0xF038  ; start of the EXROM5 work area (CE-1600F floppy)
+PTR6        = 0xF03A  ; start of the EXROM6 work area
+PTR7        = 0xF03C  ; start of the EXROM7 work area
+PTR8        = 0xF03E  ; start of the EXROM8 work area
+PTR9        = 0xF040  ; start of the EXROM9 work area
+PTRA        = 0xF042  ; start of the EXROMA work area
+PTRB        = 0xF044  ; start of the EXROMB work area
+PTRC        = 0xF046  ; start of the EXROMC work area
+PTRD        = 0xF048  ; start of the EXROMD work area
+PTRE        = 0xF04A  ; start of the EXROME work area = end of the communication buffer
 FBBP        = 0xF04C  ; communication-buffer start address
 FCBPTR      = 0xF04E  ; FCB (file) buffer start address
 S1EPROM     = 0xF050  ; S1: EPROM / write-protected area
 S1RAM       = 0xF054  ; S1: RAM only
+S1RAMSIZ    = 0xF055  ; S1: RAM size in 2 KB units
 S2EPROM     = 0xF056  ; S2: EPROM / write-protected area
 S2RAM       = 0xF05A  ; S2: RAM only
+S2RAMSIZ    = 0xF05B  ; S2: RAM size in 2 KB units
 DSPLPTR     = 0xF05C  ; LCD display start line
 LCDWK1      = 0xF05D  ; LCD work 1 (b2 CG mode 1500, b3 ctrl-char display, b4 blink speed)
 LCDWK2      = 0xF05E  ; LCD work 2 (b0 cursor visible, b1 suppress LCD access in ISR)
@@ -144,7 +185,8 @@ SAVESP      = 0xF0DA  ; SP saved at auto power off
 BOOTBK      = 0xF0DC  ; boot bank
 BOOTAD      = 0xF0DD  ; boot address
 KEYBUF      = 0xF0DF  ; keyboard buffer (64 bytes)
-KTNORM      = 0xF11F  ; bank/address of normal key-code table
+KTNORM      = 0xF11F  ; normal key-code table: bank, then the address (KEYCDA)
+KEYCDA      = 0xF120  ; address of the normal key-code table
 MODCFG      = 0xF122  ; coded module configuration (F122-F126)
 MODCFG1     = 0xF123  ; module config words, compared at reset
 MODCFG2     = 0xF125
@@ -172,7 +214,9 @@ CMDTOK      = 0xF35F  ; command token
 LROMBIT     = 0xF3BF  ; last ROM-bit (for reset)
 COMVEC      = 0xF3C1  ; COM-command entry point
 STAT2       = 0xF3C6  ; status-symbol byte 2 image: b7 KBII, b3 S, b2, b1 CTRL, b0 BATT
+DEFAULT_FCB = 0xF3C7  ; default FCB (LOAD, SAVE, BLOAD, BSAVE), 313 bytes
 LINEINFO    = 0xF3C8  ; editor: line segment records
+S0OLD       = 0xF424  ; INIT: S0DESC / S0MTB before the change
 ROWTAB      = 0xF449  ; editor: 3 bytes per display row (line start / flags), 4 rows
 SYMB0       = 0xF64E  ; status-symbol byte 0 image: b7 DEF, b6-b4 RESERVE set I/II/III, b2 SML, b1 SHIFT
 SYMB1       = 0xF64F  ; status-symbol byte 1 image: b6 RUN, b5 PRO, b4 RESERVE mode
@@ -180,6 +224,7 @@ VARPTRL     = 0xF864
 PRGSTART    = 0xF865  ; BASIC program start (H,L)
 PRGEND      = 0xF867  ; BASIC program end (H,L)
 EDITHEAD    = 0xF869  ; edit/merge head (H,L)
+MODEF       = 0xF86B  ; b7 RMT OFF (remote relay held on), b0 BEEP OFF
 EDFLG       = 0xF880  ; editor mode flags (b0, b2, b4 insert-line, b6 no-echo / program input)
 ELEMKIND    = 0xF881  ; evaluator: kind of the last element / type of the last value
 INTFLG      = 0xF88A
@@ -222,7 +267,9 @@ RNDSEED     = 0xFB00  ; random-number state
 CASHDR      = 0xFB60  ; cassette header buffer
 LISTBUF     = 0xFBB0  ; tokenized line / listing work buffer
 RDSKS1      = 0xFC00  ; RAM-disk S1 work
+S1RDBASE    = 0xFC06  ; RAM-disk S1: 16 KB bank offset of the header, b7 = write-protected
 RDSKS2      = 0xFC08  ; RAM-disk S2 work
+S2RDBASE    = 0xFC0E  ; RAM-disk S2: as S1RDBASE
 DEVNAME     = 0xFC16  ; device code for file ops
 EDMARK2     = 0xFDF7  ; editor: second mark (FFH = none)
 PROCPTR     = 0xFE00  ; interpreter processing pointer (next byte of the program/line)
@@ -839,13 +886,13 @@ CALLUHOOK:
 ; 42BCH - Wait until both LCD controllers are ready (ports 59H/55H status)
 ; All registers and flags are preserved (AF is pushed and popped).
 ;------------------------------------------------------------------------------
-LCDRDY:
+LCDRDY_B3:
 	push af                         ; 42BC  f5
 .wait_ready:
-	in a, (P_LCD2S)                 ; 42BD  db59         IC3 status, b7 = busy -> carry
+	in a, (P_LCD1_STAT)             ; 42BD  db59         IC2 (driver I) status, b7 = busy -> carry
 	rla                             ; 42BF  17
-	in a, (P_LCD1S)                 ; 42C0  db55         IC2 status
-	rra                             ; 42C2  1f           carry (IC3 busy) -> b7, IC2 busy -> b6
+	in a, (P_LCD2_STAT)             ; 42C0  db55         IC3 (driver II) status
+	rra                             ; 42C2  1f           carry (IC2 busy) -> b7, IC3 busy -> b6
 	and 0xC0                        ; 42C3  e6c0
 	jp nz, .wait_ready              ; 42C5  c2bd42       either busy: wait
 	pop af                          ; 42C8  f1
@@ -859,7 +906,7 @@ LCDRDY:
 ;------------------------------------------------------------------------------
 LCDIN:
 	push af                         ; 42CA  f5
-	call LCDRDY                     ; 42CB  cdbc42
+	call LCDRDY_B3                  ; 42CB  cdbc42
 	in a, (c)                       ; 42CE  ed78         read and drop
 	pop af                          ; 42D0  f1
 	ret                             ; 42D1  c9
@@ -869,11 +916,11 @@ LCDIN:
 ;------------------------------------------------------------------------------
 ; 42D2H - LCD command "set page" (B8H + A) to the controller at port C
 ;------------------------------------------------------------------------------
-LCDPAGE:
+LCDPAGE_B3:
 	push af                         ; 42D2  f5
 	and 0x07                        ; 42D3  e607
 	or 0xB8                         ; 42D5  f6b8         B8H + page: set page command
-	call LCDRDY                     ; 42D7  cdbc42
+	call LCDRDY_B3                  ; 42D7  cdbc42
 	out (c), a                      ; 42DA  ed79         command to the port in C
 	pop af                          ; 42DC  f1
 	ret                             ; 42DD  c9
@@ -887,7 +934,7 @@ LCDSETCOL:
 	push af                         ; 42DE  f5
 	and 0x3F                        ; 42DF  e63f
 	or 0x40                         ; 42E1  f640         40H + column: set column command
-	call LCDRDY                     ; 42E3  cdbc42
+	call LCDRDY_B3                  ; 42E3  cdbc42
 	out (c), a                      ; 42E6  ed79         command to the port in C
 	pop af                          ; 42E8  f1
 	ret                             ; 42E9  c9
@@ -1063,9 +1110,9 @@ SAVELCD_B3:
 	ld a, (DSPLPTR)                 ; 4362  3a5cf0
 	add a, e                        ; 4365  83           E = LCD page of the row
 	ld e, a                         ; 4366  5f
-	call LCDBUSY                    ; 4367  cd6544       LCD busy for the interrupt
+	call LCDBUSY_B3                 ; 4367  cd6544       LCD busy for the interrupt
 	ld c, 0x50                      ; 436A  0e50         port 50H: command to both controllers
-	call LCDPAGE                    ; 436C  cdd242       set page E on both
+	call LCDPAGE_B3                 ; 436C  cdd242       set page E on both
 	ld c, 0x58                      ; 436F  0e58         58H: columns 0-63
 	xor a                           ; 4371  af           column 0
 	call LCDSETCOL                  ; 4372  cdde42
@@ -1075,7 +1122,7 @@ SAVELCD_B3:
 	call LCDIN                      ; 4378  cdca42       dummy read
 	ld b, 0x40                      ; 437B  0640         64 bytes
 .read_left:
-	call LCDRDY                     ; 437D  cdbc42       read 64 bytes into the buffer
+	call LCDRDY_B3                  ; 437D  cdbc42       read 64 bytes into the buffer
 	ini                             ; 4380  eda2
 	jr nz, .read_left               ; 4382  20f9
 	ld c, 0x54                      ; 4384  0e54         54H: columns 64-127
@@ -1086,13 +1133,13 @@ SAVELCD_B3:
 	call LCDIN                      ; 438C  cdca42       dummy read
 	ld b, 0x40                      ; 438F  0640
 .read_middle:
-	call LCDRDY                     ; 4391  cdbc42
+	call LCDRDY_B3                  ; 4391  cdbc42
 	ini                             ; 4394  eda2
 	jr nz, .read_middle             ; 4396  20f9
 	ld a, 0x04                      ; 4398  3e04         page + 4 holds columns 128-155
 	add a, e                        ; 439A  83
 	ld c, 0x50                      ; 439B  0e50         both controllers
-	call LCDPAGE                    ; 439D  cdd242
+	call LCDPAGE_B3                 ; 439D  cdd242
 	xor a                           ; 43A0  af
 	ld c, 0x58                      ; 43A1  0e58
 	call LCDSETCOL                  ; 43A3  cdde42
@@ -1102,10 +1149,10 @@ SAVELCD_B3:
 	call LCDIN                      ; 43A9  cdca42
 	ld b, 0x1C                      ; 43AC  061c         28 bytes
 .read_right:
-	call LCDRDY                     ; 43AE  cdbc42
+	call LCDRDY_B3                  ; 43AE  cdbc42
 	ini                             ; 43B1  eda2
 	jr nz, .read_right              ; 43B3  20f9
-	call LCDFREE                    ; 43B5  cd6d44       LCD free again
+	call LCDFREE_B3                 ; 43B5  cd6d44       LCD free again
 	pop hl                          ; 43B8  e1
 	pop bc                          ; 43B9  c1
 	ret                             ; 43BA  c9
@@ -1129,9 +1176,9 @@ LOADLCD_B3:
 	ld a, (DSPLPTR)                 ; 43C3  3a5cf0       page = row + scroll offset
 	add a, e                        ; 43C6  83
 	ld e, a                         ; 43C7  5f
-	call LCDBUSY                    ; 43C8  cd6544
+	call LCDBUSY_B3                 ; 43C8  cd6544
 	ld c, 0x50                      ; 43CB  0e50
-	call LCDPAGE                    ; 43CD  cdd242
+	call LCDPAGE_B3                 ; 43CD  cdd242
 	ld c, 0x58                      ; 43D0  0e58         58H: columns 0-63
 	xor a                           ; 43D2  af
 	call LCDSETCOL                  ; 43D3  cdde42
@@ -1139,7 +1186,7 @@ LOADLCD_B3:
 	inc c                           ; 43D7  0c
 	ld b, 0x40                      ; 43D8  0640
 .write_left:
-	call LCDRDY                     ; 43DA  cdbc42       write 64 bytes
+	call LCDRDY_B3                  ; 43DA  cdbc42       write 64 bytes
 	outi                            ; 43DD  eda3
 	jr nz, .write_left              ; 43DF  20f9
 	ld c, 0x54                      ; 43E1  0e54         54H: columns 64-127
@@ -1148,13 +1195,13 @@ LOADLCD_B3:
 	inc c                           ; 43E7  0c
 	ld b, 0x40                      ; 43E8  0640
 .write_middle:
-	call LCDRDY                     ; 43EA  cdbc42
+	call LCDRDY_B3                  ; 43EA  cdbc42
 	outi                            ; 43ED  eda3
 	jr nz, .write_middle            ; 43EF  20f9
 	ld a, 0x04                      ; 43F1  3e04         page + 4: columns 128-155
 	add a, e                        ; 43F3  83
 	ld c, 0x50                      ; 43F4  0e50
-	call LCDPAGE                    ; 43F6  cdd242
+	call LCDPAGE_B3                 ; 43F6  cdd242
 	xor a                           ; 43F9  af
 	ld c, 0x58                      ; 43FA  0e58
 	call LCDSETCOL                  ; 43FC  cdde42
@@ -1162,10 +1209,10 @@ LOADLCD_B3:
 	inc c                           ; 4400  0c
 	ld b, 0x1C                      ; 4401  061c         28 bytes
 .write_right:
-	call LCDRDY                     ; 4403  cdbc42
+	call LCDRDY_B3                  ; 4403  cdbc42
 	outi                            ; 4406  eda3
 	jr nz, .write_right             ; 4408  20f9
-	call LCDFREE                    ; 440A  cd6d44       LCD free again
+	call LCDFREE_B3                 ; 440A  cd6d44       LCD free again
 	pop hl                          ; 440D  e1
 	pop bc                          ; 440E  c1
 	ret                             ; 440F  c9
@@ -1250,7 +1297,7 @@ PRTBSTR_B3:
 ;------------------------------------------------------------------------------
 ; 4465H - Flag the LCD as busy for the interrupt (LCDWK2 b1 := 1)
 ;------------------------------------------------------------------------------
-LCDBUSY:
+LCDBUSY_B3:
 	push hl                         ; 4465  e5
 	ld hl, LCDWK2                   ; 4466  215ef0
 	set 1, (hl)                     ; 4469  cbce
@@ -1262,7 +1309,7 @@ LCDBUSY:
 ;------------------------------------------------------------------------------
 ; 446DH - Release the LCD (LCDWK2 b1 := 0)
 ;------------------------------------------------------------------------------
-LCDFREE:
+LCDFREE_B3:
 	push hl                         ; 446D  e5
 	ld hl, LCDWK2                   ; 446E  215ef0
 	res 1, (hl)                     ; 4471  cb8e
@@ -1438,9 +1485,9 @@ PUTCHR:
 	jr z, .draw                     ; 452E  2802
 	ld c, 0x54                      ; 4530  0e54         yes: controller 54H
 .draw:
-	call LCDBUSY                    ; 4532  cd6544       LCD busy for the interrupt
+	call LCDBUSY_B3                 ; 4532  cd6544       LCD busy for the interrupt
 	ld a, e                         ; 4535  7b
-	call LCDPAGE                    ; 4536  cdd242       set page
+	call LCDPAGE_B3                 ; 4536  cdd242       set page
 	ld a, d                         ; 4539  7a
 	call LCDSETCOL                  ; 453A  cdde42       set column (pixel column AND 3FH)
 	ld a, b                         ; 453D  78
@@ -1450,11 +1497,11 @@ PUTCHR:
 	inc c                           ; 4546  0c           C := data write port
 	inc c                           ; 4547  0c
 .write_column:
-	call LCDRDY                     ; 4548  cdbc42       write 6 bytes
+	call LCDRDY_B3                  ; 4548  cdbc42       write 6 bytes
 	outi                            ; 454B  eda3
 	jr nz, .write_column            ; 454D  20f9
 	call FONTUNMAP                  ; 454F  cdf046       restore the bank mapping
-	call LCDFREE                    ; 4552  cd6d44       LCD free again
+	call LCDFREE_B3                 ; 4552  cd6d44       LCD free again
 
 
 
@@ -1524,15 +1571,15 @@ PUTSPLIT:
 	ld b, 0x02                      ; 4590  0602
 .first_part:
 	ex af, af'                      ; 4592  08
-	call LCDBUSY                    ; 4593  cd6544       LCD busy for the interrupt
+	call LCDBUSY_B3                 ; 4593  cd6544       LCD busy for the interrupt
 	ld a, e                         ; 4596  7b
-	call LCDPAGE                    ; 4597  cdd242       set page
+	call LCDPAGE_B3                 ; 4597  cdd242       set page
 	ld a, d                         ; 459A  7a
 	call LCDSETCOL                  ; 459B  cdde42       set column
 	inc c                           ; 459E  0c
 	inc c                           ; 459F  0c
 .write_first:
-	call LCDRDY                     ; 45A0  cdbc42       write the first part
+	call LCDRDY_B3                  ; 45A0  cdbc42       write the first part
 	outi                            ; 45A3  eda3
 	jr nz, .write_first             ; 45A5  20f9
 	ld c, 0x54                      ; 45A7  0e54         second part: 54H, 2 bytes
@@ -1549,16 +1596,16 @@ PUTSPLIT:
 .second_part:
 	ex af, af'                      ; 45B7  08
 	ld a, e                         ; 45B8  7b           set page
-	call LCDPAGE                    ; 45B9  cdd242
+	call LCDPAGE_B3                 ; 45B9  cdd242
 	xor a                           ; 45BC  af
 	call LCDSETCOL                  ; 45BD  cdde42       column 0
 	inc c                           ; 45C0  0c
 	inc c                           ; 45C1  0c
 .write_second:
-	call LCDRDY                     ; 45C2  cdbc42       write the second part
+	call LCDRDY_B3                  ; 45C2  cdbc42       write the second part
 	outi                            ; 45C5  eda3
 	jr nz, .write_second            ; 45C7  20f9
-	call LCDFREE                    ; 45C9  cd6d44       LCD free again
+	call LCDFREE_B3                 ; 45C9  cd6d44       LCD free again
 	call FONTUNMAP                  ; 45CC  cdf046       restore the bank mapping
 	ex af, af'                      ; 45CF  08
 	pop af                          ; 45D0  f1           caller's alternate AF back
@@ -1685,7 +1732,7 @@ PUT16X16:
 	add a, c                        ; 4654  81
 	ld e, a                         ; 4655  5f
 	ld b, 0x02                      ; 4656  0602         2 pages (upper, lower half)
-	call LCDBUSY                    ; 4658  cd6544       LCD busy for the interrupt
+	call LCDBUSY_B3                 ; 4658  cd6544       LCD busy for the interrupt
 .next_page:
 	ld c, l                         ; 465B  4d           C = blocks per page
 	push de                         ; 465C  d5
@@ -1702,14 +1749,14 @@ PUT16X16:
 	jr z, .draw_block               ; 466A  2802
 	add a, 0x04                     ; 466C  c604         yes: page + 4
 .draw_block:
-	call LCDPAGE                    ; 466E  cdd242
+	call LCDPAGE_B3                 ; 466E  cdd242
 	ld a, d                         ; 4671  7a
 	call LCDSETCOL                  ; 4672  cdde42       set column (pixel column AND 3FH)
 	inc c                           ; 4675  0c
 	inc c                           ; 4676  0c
 	ld b, 0x08                      ; 4677  0608         8 pattern bytes per block
 .write_column:
-	call LCDRDY                     ; 4679  cdbc42       write 8 bytes
+	call LCDRDY_B3                  ; 4679  cdbc42       write 8 bytes
 	outi                            ; 467C  eda3
 	jr nz, .write_column            ; 467E  20f9
 	ld a, d                         ; 4680  7a
@@ -1722,7 +1769,7 @@ PUT16X16:
 	exx                             ; 4689  d9
 	inc e                           ; 468A  1c           next page (lower half)
 	djnz .next_page                 ; 468B  10ce         both pages done?
-	call LCDFREE                    ; 468D  cd6d44       LCD free again
+	call LCDFREE_B3                 ; 468D  cd6d44       LCD free again
 	pop hl                          ; 4690  e1
 	pop de                          ; 4691  d1
 	pop bc                          ; 4692  c1
@@ -1932,7 +1979,7 @@ KEYMATRIX:
 	jp nc, .scan_matrix             ; 474D  d25c47       not pressed: scan the matrix
 	call KBANYKEY                   ; 4750  cd4948       any other key as well?
 	jp c, KEYSCANMULT               ; 4753  da3a48       yes: multiple keys
-	ld hl, (0xF120)                 ; 4756  2a20f1       only ON/BREAK: table entry 0
+	ld hl, (KEYCDA)                 ; 4756  2a20f1       only ON/BREAK: table entry 0
 	jp KEYSCANCODE                  ; 4759  c31f48
 .scan_matrix:
 	call KBANYKEY                   ; 475C  cd4948       any key down?
@@ -1952,7 +1999,7 @@ KEYMATRIX:
 	inc a                           ; 4776  3c           all rows high?
 	jp z, .scan_columns             ; 4777  caae47       yes: no strobe 8 key, scan the columns
 	dec a                           ; 477A  3d
-	ld hl, (0xF120)                 ; 477B  2a20f1       HL = table + 1: strobe 8 keys
+	ld hl, (KEYCDA)                 ; 477B  2a20f1       HL = table + 1: strobe 8 keys
 	inc hl                          ; 477E  23
 	bit 0, a                        ; 477F  cb47         row 0?
 	jr z, .count_rows               ; 4781  2806
@@ -2026,7 +2073,7 @@ KEYMATRIX:
 	add a, d                        ; 47E3  82           E = (7 - column) * 8 + row
 	ld e, a                         ; 47E4  5f
 	ld d, 0x00                      ; 47E5  1600
-	ld hl, (0xF120)                 ; 47E7  2a20f1       HL = table + 4 + E
+	ld hl, (KEYCDA)                 ; 47E7  2a20f1       HL = table + 4 + E
 	inc hl                          ; 47EA  23
 	inc hl                          ; 47EB  23
 	inc hl                          ; 47EC  23
@@ -2779,10 +2826,10 @@ RDEXIT:
 	jr c, .write_failed             ; 4B2C  3824         failed: CY
 	pop af                          ; 4B2E  f1
 	call RDWORK                     ; 4B2F  cd9451       IX -> work area
-	ld hl, 0xF055                   ; 4B32  2155f0       HL -> size byte of S1 ...
+	ld hl, S1RAMSIZ                 ; 4B32  2155f0       HL -> size byte of S1 ...
 	cp 0x01                         ; 4B35  fe01
 	jr z, .limit_size               ; 4B37  2803
-	ld hl, 0xF05B                   ; 4B39  215bf0       ... or of S2
+	ld hl, S2RAMSIZ                 ; 4B39  215bf0       ... or of S2
 .limit_size:
 	ld a, (ix + 0x06)               ; 4B3C  dd7e06       bank byte
 	cp 0x01                         ; 4B3F  fe01         0: size := 0
@@ -2845,11 +2892,11 @@ RDSETDSKSIZ:
 	sla a                           ; 4B80  cb27
 	ld d, a                         ; 4B82  57
 .add_size:
-	ld hl, 0xF055                   ; 4B83  2155f0       HL -> size byte of S1 ...
+	ld hl, S1RAMSIZ                 ; 4B83  2155f0       HL -> size byte of S1 ...
 	ld a, c                         ; 4B86  79
 	cp 0x01                         ; 4B87  fe01
 	jr z, .limit                    ; 4B89  2803
-	ld hl, 0xF05B                   ; 4B8B  215bf0       ... or S2
+	ld hl, S2RAMSIZ                 ; 4B8B  215bf0       ... or S2
 .limit:
 	ld a, (hl)                      ; 4B8E  7e           size := size + D ...
 	add a, d                        ; 4B8F  82
@@ -6844,7 +6891,7 @@ DSP1500:
 	add a, 0x03                     ; 5D6D  c603         page DSPLPTR + 3
 	and 0x07                        ; 5D6F  e607
 	or 0xB8                         ; 5D71  f6b8
-	out (P_LCD1C), a                ; 5D73  d350         set the page
+	out (P_LCD12_CMD), a            ; 5D73  d350         set the page
 	set 0, l                        ; 5D75  cbc5         the odd byte of the pair
 	ld e, (hl)                      ; 5D77  5e           E = odd byte
 	dec hl                          ; 5D78  2b
@@ -6857,22 +6904,22 @@ DSP1500:
 	ld e, (hl)                      ; 5D81  5e
 	ld (hl), c                      ; 5D82  71
 	ld a, b                         ; 5D83  78
-	ld c, 0x54                      ; 5D84  0e54         first driver
+	ld c, 0x54                      ; 5D84  0e54         driver II: x 64-127
 	cp 0x40                         ; 5D86  fe40         column below 40H?
 	jr nc, DSP1500COL               ; 5D88  3004         no: keep driver 54H
-	ld c, 0x58                      ; 5D8A  0e58         yes: second driver 58H
+	ld c, 0x58                      ; 5D8A  0e58         yes: driver I, 58H
 	add a, 0x40                     ; 5D8C  c640         command 40H + column
 DSP1500COL:
 	out (c), a                      ; 5D8E  ed79         set the column
 	call LCDOUTE                    ; 5D90  cdb85d       write E
 	ld a, b                         ; 5D93  78
 	ld b, 0x03                      ; 5D94  0603         page offset 3
-	ld c, 0x55                      ; 5D96  0e55         status port of driver 1
+	ld c, 0x55                      ; 5D96  0e55         status port of driver II (IC3)
 	add a, 0x4E                     ; 5D98  c64e         the second byte 4EH columns on
-	cp 0x80                         ; 5D9A  fe80         beyond the first driver?
+	cp 0x80                         ; 5D9A  fe80         beyond driver II (x >= 128)?
 	jr c, .set_command              ; 5D9C  3806
-	sub 0x40                        ; 5D9E  d640         column in the second driver
-	ld c, 0x59                      ; 5DA0  0e59         status port of driver 2
+	sub 0x40                        ; 5D9E  d640         column in driver I
+	ld c, 0x59                      ; 5DA0  0e59         status port of driver I (IC2)
 	ld b, 0x07                      ; 5DA2  0607         page offset 7
 .set_command:
 	ld e, a                         ; 5DA4  5f
@@ -6887,7 +6934,7 @@ DSP1500PG:
 	add a, b                        ; 5DA8  80
 	and 0x07                        ; 5DA9  e607
 	or 0xB8                         ; 5DAB  f6b8
-	out (P_LCD1C), a                ; 5DAD  d350
+	out (P_LCD12_CMD), a            ; 5DAD  d350
 .wait_ready:
 	in a, (c)                       ; 5DAF  ed78         wait until the driver is ready
 	rla                             ; 5DB1  17
@@ -7418,7 +7465,7 @@ COMEXIT:
 
 ;------------------------------------------------------------------------------
 ; 600EH - FILE function 15H: write one record to COM: (COMWRITE)
-; Sends the record buffer (FC46H) to the COM channel with COMPUTC, 256 bytes per
+; Sends the record buffer (FC46H) to the COM channel with COMPUTC_B3, 256 bytes per
 ; record. F13FH b7 = first record, b4 = binary file. A text record is sent up to and
 ; including the first 1AH (end of file); a binary file starts with FFH and a 16-byte
 ; header whose bytes 5..7 are the 24-bit data length (+10H for the header), counted
@@ -7478,7 +7525,7 @@ COMWRITE:
 	jp z, COMEOF                    ; 606A  cac65f       yes: EOF (COMEOF)
 	ld a, (hl)                      ; 606D  7e
 	inc hl                          ; 606E  23
-	call COMPUTC                    ; 606F  cda660       send the byte
+	call COMPUTC_B3                 ; 606F  cda660       send the byte
 	jp nz, COMETX                   ; 6072  c2f15f       not ok: error 143 / break
 	call DEC24IX                    ; 6075  cdb560       count one byte
 	djnz .next_byte                 ; 6078  10e7
@@ -7496,7 +7543,7 @@ COMWRITE:
 	ld b, 0x00                      ; 6089  0600
 .next_char:
 	ld a, (hl)                      ; 608B  7e
-	call COMPUTC                    ; 608C  cda660       send the byte
+	call COMPUTC_B3                 ; 608C  cda660       send the byte
 	jp nz, COMETX                   ; 608F  c2f15f       error: 143 / break
 	ld a, (hl)                      ; 6092  7e
 	inc hl                          ; 6093  23
@@ -7521,7 +7568,7 @@ COMWRITE:
 ; Modified registers: A = status; IX, DE, BC preserved
 ;   Error conditions: NZ = status not 0 (COMWRITE then goes to COMETX)
 ;------------------------------------------------------------------------------
-COMPUTC:
+COMPUTC_B3:
 	push ix                         ; 60A6  dde5
 	push de                         ; 60A8  d5
 	push bc                         ; 60A9  c5
@@ -10805,7 +10852,7 @@ DSKF_B3:
 	ld a, 0x3A                      ; 6FBD  3e3a         ":" after the name?
 	cp (hl)                         ; 6FBF  be
 	jr nz, .ret_cy                  ; 6FC0  2022         no: error 155
-	ld de, 0xF3C7                   ; 6FC2  11c7f3       DE -> descriptor at F3C7H
+	ld de, DEFAULT_FCB              ; 6FC2  11c7f3       DE -> descriptor at F3C7H
 	ld c, 0x1B                      ; 6FC5  0e1b         FILE 1BH
 	push ix                         ; 6FC7  dde5
 	push iy                         ; 6FC9  fde5
@@ -13184,7 +13231,7 @@ KJUSERCHR:
 	rrca                            ; 7A01  0f
 	or h                            ; 7A02  b4
 	ld h, a                         ; 7A03  67           H := offset bits 15-8 restored
-	ld bc, (0xF042)                 ; 7A04  ed4b42f0     start of the user-defined area
+	ld bc, (PTRA)                   ; 7A04  ed4b42f0     start of the user-defined area
 	add hl, bc                      ; 7A08  09           HL -> glyph data in RAM
 	ret                             ; 7A09  c9
 
@@ -13214,14 +13261,14 @@ KJUSERCHK2:
 	ld a, e                         ; 7A13  7b           cell
 	cp 0x21                         ; 7A14  fe21         below 21H?
 	jr nc, .ret_cy                  ; 7A16  3014         no: not user-defined
-	ld hl, (0xF040)                 ; 7A18  2a40f0       end of the user-defined area
-	ld bc, (0xF042)                 ; 7A1B  ed4b42f0     start of the user-defined area
+	ld hl, (PTR9)                   ; 7A18  2a40f0       end of the user-defined area
+	ld bc, (PTRA)                   ; 7A1B  ed4b42f0     start of the user-defined area
 	and a                           ; 7A1F  a7
 	sbc hl, bc                      ; 7A20  ed42         end below start: CY
 	ret c                           ; 7A22  d8
 	ld bc, 0x0027                   ; 7A23  012700       minimum size 27H
 	sbc hl, bc                      ; 7A26  ed42         area smaller than 27H bytes: CY
-	ld hl, (0xF042)                 ; 7A28  2a42f0       HL -> user-defined area
+	ld hl, (PTRA)                   ; 7A28  2a42f0       HL -> user-defined area
 	ret                             ; 7A2B  c9
 .ret_cy:
 	scf                             ; 7A2C  37           not user-defined: CY

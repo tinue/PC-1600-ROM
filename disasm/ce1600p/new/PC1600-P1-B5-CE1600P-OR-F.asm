@@ -47,11 +47,32 @@ P_CL1       = 0x36    ; read ADRS / write CL1
 P_CGC       = 0x37    ; read: keyboard / write: CGC (b4 LCD clock CK0; 11H = PCTRL power-off step)
 P_CPUSW     = 0x38    ; CPU switch trigger (-> LH-5803)
 P_IVEC      = 0x39    ; IM2 vector low byte
+P_KA        = 0x3A    ; KA of the SC-7852: not used
+P_KS        = 0x3B    ; KS of the SC-7852: not used
 P_SLOT      = 0x3C    ; slot map (b6 LHS remap), mirror F08DH
 P_ROMSEL    = 0x3D    ; b2=1 bank 3 normal, 0 = hidden bank 3b; b0-2 latched to A14A-A16A (mirror F07DH)
-P_LCD1C     = 0x50    ; HD61202 command port (both drivers via A2-A5)
-P_LCD1S     = 0x55    ; HD61202 (IC2) status, b7 busy
-P_LCD2S     = 0x59    ; HD61202 (IC3) status, b7 busy
+P_LCD12_CMD = 0x50    ; LCD drivers I and II together, write: command
+P_LCD12_DATA= 0x52    ; LCD drivers I and II together, write: display data
+P_LCD2_CMD  = 0x54    ; LCD driver II (IC3: x 64-127, status symbols), write: command
+P_LCD2_STAT = 0x55    ; LCD driver II (IC3), read: status, b7 busy
+P_LCD2_DATA = 0x56    ; LCD driver II (IC3), write: display data
+P_LCD2_RDATA= 0x57    ; LCD driver II (IC3), read: display data (one dummy read after a command)
+P_LCD1_CMD  = 0x58    ; LCD driver I (IC2: x 0-63, 128-155), write: command
+P_LCD1_STAT = 0x59    ; LCD driver I (IC2), read: status, b7 busy
+P_LCD1_DATA = 0x5A    ; LCD driver I (IC2), write: display data
+P_LCD1_RDATA= 0x5B    ; LCD driver I (IC2), read: display data (one dummy read after a command)
+P_FDD2_CMD  = 0x70    ; floppy Y:, write: command / read: status, as P_FDD1_CMD
+P_FDD2_SECT = 0x71    ; floppy Y:, sector register
+P_FDD2_MOTOR= 0x72    ; floppy Y:, write: motor / read: status, as P_FDD1_MOTOR
+P_FDD2_DATA = 0x73    ; floppy Y:, data
+P_FDD1_CMD  = 0x78    ; floppy X:, write: command (40H read, 60H write, A0H format) / read: b7 not up to speed, b6 not write-protected, b3 disk in
+P_FDD1_SECT = 0x79    ; floppy X:, sector register
+P_FDD1_MOTOR= 0x7A    ; floppy X:, write: b7 motor on / read: b6 disk changed, b1 ready, b0 = 0 command ended
+P_FDD1_DATA = 0x7B    ; floppy X:, data
+P_CE1600P_MASK= 0x80    ; CE-1600P interrupt enables
+P_CE1600P_STAT= 0x81    ; CE-1600P, read: interrupt causes, keys and switches / write: b0 = 0 resets the floppy
+P_CE1600P_CTRL= 0x82    ; CE-1600P pen (Z) motor, remote, cassette input
+P_CE1600P_MOTOR= 0x83    ; CE-1600P motor coils: b7-b4 Y, b3-b0 X
 
 ; ---- RAM work area and out-of-bank addresses ----
 LHMODE      = 0xF002  ; CALLH: LH-5803 call mode (20H no params, 30H pass regs, 40H ...)
@@ -64,21 +85,41 @@ LHPV        = 0xF00E  ; CALLH: b0 = PV bank
 S1DESC      = 0xF015  ; slot S1 descriptor (page byte of program-area base)
 S1MTB       = 0xF016  ; first ADTBL index of S1 (program module)
 S1MBB       = 0xF018  ; last ADTBL index of S1
+S1BASSTART  = 0xF019  ; S1 program start (lo, hi), F01BH bank
+S1BASEND    = 0xF01C  ; S1 program end (lo, hi), F01EH bank
 S2DESC      = 0xF01F  ; slot S2 descriptor
 S2MTB       = 0xF020  ; first ADTBL index of S2
 S2MBB       = 0xF022  ; last ADTBL index of S2
+S2BASSTART  = 0xF023  ; S2 program start (lo, hi), F025H bank
+S2BASEND    = 0xF026  ; S2 program end (lo, hi), F028H bank
 S0DESC      = 0xF029  ; S0 program-area base page (b6-0), b7 flag
 S0MTB       = 0xF02A  ; ADTBL index where S0 bank list starts
 PRGBANKS    = 0xF02B  ; bank index of BASIC program start
 PRGBANKE    = 0xF02C  ; bank index of BASIC program end
 FBNO        = 0xF02D  ; MAXFILES value
-PTRTAB      = 0xF02E  ; PTR1..PTRG pointer table (17 words)
+PTRTAB      = 0xF02E  ; area pointer table, 17 words: entry 0, then PTR1 (F030H) .. PTRG (F04EH)
+PTR1        = 0xF030  ; start of the EXROM1 work area
+PTR2        = 0xF032  ; start of the EXROM2 work area
+PTR3        = 0xF034  ; start of the EXROM3 work area (CE-1F01A)
+PTR4        = 0xF036  ; start of the EXROM4 work area
+PTR5        = 0xF038  ; start of the EXROM5 work area (CE-1600F floppy)
+PTR6        = 0xF03A  ; start of the EXROM6 work area
+PTR7        = 0xF03C  ; start of the EXROM7 work area
+PTR8        = 0xF03E  ; start of the EXROM8 work area
+PTR9        = 0xF040  ; start of the EXROM9 work area
+PTRA        = 0xF042  ; start of the EXROMA work area
+PTRB        = 0xF044  ; start of the EXROMB work area
+PTRC        = 0xF046  ; start of the EXROMC work area
+PTRD        = 0xF048  ; start of the EXROMD work area
+PTRE        = 0xF04A  ; start of the EXROME work area = end of the communication buffer
 FBBP        = 0xF04C  ; communication-buffer start address
 FCBPTR      = 0xF04E  ; FCB (file) buffer start address
 S1EPROM     = 0xF050  ; S1: EPROM / write-protected area
 S1RAM       = 0xF054  ; S1: RAM only
+S1RAMSIZ    = 0xF055  ; S1: RAM size in 2 KB units
 S2EPROM     = 0xF056  ; S2: EPROM / write-protected area
 S2RAM       = 0xF05A  ; S2: RAM only
+S2RAMSIZ    = 0xF05B  ; S2: RAM size in 2 KB units
 DSPLPTR     = 0xF05C  ; LCD display start line
 LCDWK1      = 0xF05D  ; LCD work 1 (b2 CG mode 1500, b3 ctrl-char display, b4 blink speed)
 LCDWK2      = 0xF05E  ; LCD work 2 (b0 cursor visible, b1 suppress LCD access in ISR)
@@ -139,7 +180,8 @@ SAVESP      = 0xF0DA  ; SP saved at auto power off
 BOOTBK      = 0xF0DC  ; boot bank
 BOOTAD      = 0xF0DD  ; boot address
 KEYBUF      = 0xF0DF  ; keyboard buffer (64 bytes)
-KTNORM      = 0xF11F  ; bank/address of normal key-code table
+KTNORM      = 0xF11F  ; normal key-code table: bank, then the address (KEYCDA)
+KEYCDA      = 0xF120  ; address of the normal key-code table
 MODCFG      = 0xF122  ; coded module configuration (F122-F126)
 MODCFG1     = 0xF123  ; module config words, compared at reset
 MODCFG2     = 0xF125
@@ -167,7 +209,9 @@ CMDTOK      = 0xF35F  ; command token
 LROMBIT     = 0xF3BF  ; last ROM-bit (for reset)
 COMVEC      = 0xF3C1  ; COM-command entry point
 STAT2       = 0xF3C6  ; status-symbol byte 2 image: b7 KBII, b3 S, b2, b1 CTRL, b0 BATT
+DEFAULT_FCB = 0xF3C7  ; default FCB (LOAD, SAVE, BLOAD, BSAVE), 313 bytes
 LINEINFO    = 0xF3C8  ; editor: line segment records
+S0OLD       = 0xF424  ; INIT: S0DESC / S0MTB before the change
 ROWTAB      = 0xF449  ; editor: 3 bytes per display row (line start / flags), 4 rows
 SYMB0       = 0xF64E  ; status-symbol byte 0 image: b7 DEF, b6-b4 RESERVE set I/II/III, b2 SML, b1 SHIFT
 SYMB1       = 0xF64F  ; status-symbol byte 1 image: b6 RUN, b5 PRO, b4 RESERVE mode
@@ -175,6 +219,7 @@ VARPTRL     = 0xF864
 PRGSTART    = 0xF865  ; BASIC program start (H,L)
 PRGEND      = 0xF867  ; BASIC program end (H,L)
 EDITHEAD    = 0xF869  ; edit/merge head (H,L)
+MODEF       = 0xF86B  ; b7 RMT OFF (remote relay held on), b0 BEEP OFF
 EDFLG       = 0xF880  ; editor mode flags (b0, b2, b4 insert-line, b6 no-echo / program input)
 ELEMKIND    = 0xF881  ; evaluator: kind of the last element / type of the last value
 INTFLG      = 0xF88A
@@ -217,7 +262,9 @@ RNDSEED     = 0xFB00  ; random-number state
 CASHDR      = 0xFB60  ; cassette header buffer
 LISTBUF     = 0xFBB0  ; tokenized line / listing work buffer
 RDSKS1      = 0xFC00  ; RAM-disk S1 work
+S1RDBASE    = 0xFC06  ; RAM-disk S1: 16 KB bank offset of the header, b7 = write-protected
 RDSKS2      = 0xFC08  ; RAM-disk S2 work
+S2RDBASE    = 0xFC0E  ; RAM-disk S2: as S1RDBASE
 DEVNAME     = 0xFC16  ; device code for file ops
 EDMARK2     = 0xFDF7  ; editor: second mark (FFH = none)
 PROCPTR     = 0xFE00  ; interpreter processing pointer (next byte of the program/line)
@@ -381,7 +428,7 @@ FDWKALLOC:
 	ld de, 0x0428                   ; 408D  112804
 	call EXROMWK                    ; 4090  cddf02
 	jr c, .no_memory                ; 4093  3823         no memory: CHECK 5
-	ld hl, (0xF038)                 ; 4095  2a38f0       HL -> work area (PTRTAB entry 5)
+	ld hl, (PTR5)                   ; 4095  2a38f0       HL -> work area (PTRTAB entry 5)
 	inc h                           ; 4098  24
 	inc h                           ; 4099  24
 	ld (hl), 0x00                   ; 409A  3600         work+200H (cache tag) := 0: cache empty
@@ -437,8 +484,8 @@ FDRETC:
 FDRECHK:
 	call FDPRESENT                  ; 40D1  cda641       A = drive count, CY: none
 	jr c, .flag_check5              ; 40D4  381a
-	ld bc, (0xF038)                 ; 40D6  ed4b38f0
-	ld hl, (0xF036)                 ; 40DA  2a36f0
+	ld bc, (PTR5)                   ; 40D6  ed4b38f0
+	ld hl, (PTR4)                   ; 40DA  2a36f0
 	sbc hl, bc                      ; 40DD  ed42         area 5 empty (start = end)?
 	jr z, .flag_check5              ; 40DF  280f
 	ld hl, 0x041D                   ; 40E1  211d04       HL -> IY+0CH
@@ -465,7 +512,7 @@ FDRECHK:
 ;------------------------------------------------------------------------------
 FDMOTOROFF:
 	xor a                           ; 40F6  af
-	out (0x81), a                   ; 40F7  d381
+	out (P_CE1600P_STAT), a         ; 40F7  d381
 	ret                             ; 40F9  c9
 
 
@@ -482,7 +529,7 @@ FDBOOTSRCH:
 	ret nc                          ; 40FF  d0
 	push iy                         ; 4100  fde5
 	push ix                         ; 4102  dde5
-	ld bc, (0xF038)                 ; 4104  ed4b38f0
+	ld bc, (PTR5)                   ; 4104  ed4b38f0
 	ld iy, 0x0411                   ; 4108  fd211104     IY -> driver variables
 	add iy, bc                      ; 410C  fd09
 	ld l, (iy + 0x00)               ; 410E  fd6e00       IX := IY+0 (X: -> FDMEDIAID)
@@ -498,7 +545,7 @@ FDBOOTSRCH:
 	pop ix                          ; 4122  dde1
 	jr c, .read_error               ; 4124  381c         read error
 	pop iy                          ; 4126  fde1
-	ld bc, (0xF038)                 ; 4128  ed4b38f0     BC -> byte 3 of the boot sector
+	ld bc, (PTR5)                   ; 4128  ed4b38f0     BC -> byte 3 of the boot sector
 	inc bc                          ; 412C  03
 	inc bc                          ; 412D  03
 	inc bc                          ; 412E  03
@@ -532,7 +579,7 @@ FDBOOTGO:
 	ld a, (UU)                      ; 4149  3a18fa       boot sector found (UU = 10H)?
 	cp 0x10                         ; 414C  fe10
 	ret nz                          ; 414E  c0
-	ld hl, (0xF038)                 ; 414F  2a38f0       HL -> cache tag (work+200H)
+	ld hl, (PTR5)                   ; 414F  2a38f0       HL -> cache tag (work+200H)
 	inc h                           ; 4152  24
 	inc h                           ; 4153  24
 	ld a, 0x01                      ; 4154  3e01
@@ -544,7 +591,7 @@ FDBOOTGO:
 	inc hl                          ; 415E  23
 	or (hl)                         ; 415F  b6
 	jr nz, .flag_check5             ; 4160  200f
-	ld bc, (0xF038)                 ; 4162  ed4b38f0
+	ld bc, (PTR5)                   ; 4162  ed4b38f0
 	ld iy, 0x0411                   ; 4166  fd211104     IY -> driver variables
 	add iy, bc                      ; 416A  fd09
 	ld hl, 0x0020                   ; 416C  212000       jump to work+20H (boot code)
@@ -568,15 +615,15 @@ FDDRVON:
 	ld b, 0x02                      ; 4177  0602
 	call DELAYB                     ; 4179  cdcc44       short delay
 .set_port:
-	in a, (0x82)                    ; 417C  db82         port 82H b6 := 1
+	in a, (P_CE1600P_CTRL)          ; 417C  db82         port 82H b6 := 1
 	or 0x40                         ; 417E  f640
-	out (0x82), a                   ; 4180  d382
-	in a, (0x82)                    ; 4182  db82         b6 reads back 1?
+	out (P_CE1600P_CTRL), a         ; 4180  d382
+	in a, (P_CE1600P_CTRL)          ; 4182  db82         b6 reads back 1?
 	and 0x40                        ; 4184  e640
 	jr z, .set_port                 ; 4186  28f4
 	ld b, 0x02                      ; 4188  0602
 	call DELAYB                     ; 418A  cdcc44
-	in a, (0x82)                    ; 418D  db82         still 1 after the delay?
+	in a, (P_CE1600P_CTRL)          ; 418D  db82         still 1 after the delay?
 	and 0x40                        ; 418F  e640
 	jr z, .set_port                 ; 4191  28e9
 	call FDPOWERCHK                 ; 4193  cd9d41       drive present?
@@ -595,9 +642,9 @@ FDDRVON:
 ;   Error conditions: CY: no usable drive
 ;------------------------------------------------------------------------------
 FDPOWERCHK:
-	in a, (0x80)                    ; 419D  db80
+	in a, (P_CE1600P_MASK)          ; 419D  db80
 	res 3, a                        ; 419F  cb9f         port 80H b3 := 0 (drive power on?)
-	out (0x80), a                   ; 41A1  d380
+	out (P_CE1600P_MASK), a         ; 41A1  d380
 	call FDRESETHW                  ; 41A3  cd7543
 
 
@@ -637,7 +684,7 @@ FDAUTORUN:
 	ret nz                          ; 41B3  c0
 	push ix                         ; 41B4  dde5
 	push iy                         ; 41B6  fde5
-	ld bc, (0xF038)                 ; 41B8  ed4b38f0     IY -> driver variables
+	ld bc, (PTR5)                   ; 41B8  ed4b38f0     IY -> driver variables
 	ld iy, 0x0411                   ; 41BC  fd211104
 	add iy, bc                      ; 41C0  fd09
 	ld hl, 0x41EE                   ; 41C2  21ee41       unwind target 41EEH (pop IY / IX, RET)
@@ -757,8 +804,8 @@ FDFILEHND:
 	push hl                         ; 4267  e5
 	push bc                         ; 4268  c5
 	or a                            ; 4269  b7           CY = 0 for the SBC
-	ld bc, (0xF038)                 ; 426A  ed4b38f0     BC -> work area 5
-	ld hl, (0xF036)                 ; 426E  2a36f0
+	ld bc, (PTR5)                   ; 426A  ed4b38f0     BC -> work area 5
+	ld hl, (PTR4)                   ; 426E  2a36f0
 	sbc hl, bc                      ; 4271  ed42         work area 5 empty?
 	jr z, .no_work_area             ; 4273  283e
 	ld iy, 0x0411                   ; 4275  fd211104     IY -> driver variables
@@ -914,7 +961,7 @@ FDIOCSTAB:
 FDIOCS:
 	push bc                         ; 431B  c5
 	ld bc, 0x0411                   ; 431C  011104       IY -> driver variables (work+411H)
-	ld iy, (0xF038)                 ; 431F  fd2a38f0
+	ld iy, (PTR5)                   ; 431F  fd2a38f0
 	add iy, bc                      ; 4323  fd09
 	pop bc                          ; 4325  c1
 	push hl                         ; 4326  e5
@@ -1000,14 +1047,14 @@ FDRESETHW:
 	push af                         ; 4375  f5
 	push bc                         ; 4376  c5
 	xor a                           ; 4377  af           port 81H := 0: reset
-	out (0x81), a                   ; 4378  d381
+	out (P_CE1600P_STAT), a         ; 4378  d381
 	inc a                           ; 437A  3c
 	call DELAY1                     ; 437B  cdd544
-	out (0x81), a                   ; 437E  d381         port 81H := 1: release
+	out (P_CE1600P_STAT), a         ; 437E  d381         port 81H := 1: release
 	ld b, 0x05                      ; 4380  0605
 	call DELAYB                     ; 4382  cdcc44
-	out (0x7A), a                   ; 4385  d37a         motors X: / Y: off (A = 1)
-	out (0x72), a                   ; 4387  d372
+	out (P_FDD1_MOTOR), a           ; 4385  d37a         motors X: / Y: off (A = 1)
+	out (P_FDD2_MOTOR), a           ; 4387  d372
 	pop bc                          ; 4389  c1
 	pop af                          ; 438A  f1
 	ret                             ; 438B  c9
@@ -1023,11 +1070,11 @@ FDRESETHW:
 ;------------------------------------------------------------------------------
 FDCNCTDRV:
 	ld bc, 0x0000                   ; 438C  010000
-	in a, (0x79)                    ; 438F  db79         save register 79H
+	in a, (P_FDD1_SECT)             ; 438F  db79         save register 79H
 	push af                         ; 4391  f5
 	ld a, 0x05                      ; 4392  3e05         write 05H
-	out (0x79), a                   ; 4394  d379
-	in a, (0x79)                    ; 4396  db79         X: reads it back?
+	out (P_FDD1_SECT), a            ; 4394  d379
+	in a, (P_FDD1_SECT)             ; 4396  db79         X: reads it back?
 	and 0x0F                        ; 4398  e60f
 	cp 0x05                         ; 439A  fe05
 	jr nz, .check_y                 ; 439C  2002
@@ -1035,12 +1082,12 @@ FDCNCTDRV:
 	ld b, c                         ; 439F  41
 .check_y:
 	pop af                          ; 43A0  f1
-	out (0x79), a                   ; 43A1  d379         restore 79H
-	in a, (0x71)                    ; 43A3  db71         same for Y: (port 71H)
+	out (P_FDD1_SECT), a            ; 43A1  d379         restore 79H
+	in a, (P_FDD2_SECT)             ; 43A3  db71         same for Y: (port 71H)
 	push af                         ; 43A5  f5
 	ld a, 0x05                      ; 43A6  3e05
-	out (0x71), a                   ; 43A8  d371
-	in a, (0x71)                    ; 43AA  db71
+	out (P_FDD2_SECT), a            ; 43A8  d371
+	in a, (P_FDD2_SECT)             ; 43AA  db71
 	and 0x0F                        ; 43AC  e60f
 	cp 0x05                         ; 43AE  fe05         Y: reads it back?
 	jr nz, .ret_count               ; 43B0  2003
@@ -1048,7 +1095,7 @@ FDCNCTDRV:
 	set 1, b                        ; 43B3  cbc8
 .ret_count:
 	pop af                          ; 43B5  f1
-	out (0x71), a                   ; 43B6  d371         restore 71H
+	out (P_FDD2_SECT), a            ; 43B6  d371         restore 71H
 	ld a, c                         ; 43B8  79
 	ret                             ; 43B9  c9
 
@@ -1411,7 +1458,7 @@ FDWAITIDX:
 ; Success: NC with A = 06H left from the sector loop (INIT tests only CY).
 ;------------------------------------------------------------------------------
 FDFORMAT:
-	ld hl, (0xF038)                 ; 4504  2a38f0       HL -> cache tag (work+200H)
+	ld hl, (PTR5)                   ; 4504  2a38f0       HL -> cache tag (work+200H)
 	inc h                           ; 4507  24
 	inc h                           ; 4508  24
 	cp (hl)                         ; 4509  be           cache holds this drive?
@@ -3882,7 +3929,7 @@ FDDIRSECT:
 	ld b, 0x00                      ; 5092  0600
 	add hl, bc                      ; 5094  09           DE := its logical sector
 	ex de, hl                       ; 5095  eb
-	ld hl, (0xF038)                 ; 5096  2a38f0       HL -> cache header ((F038H) + 200H)
+	ld hl, (PTR5)                   ; 5096  2a38f0       HL -> cache header ((F038H) + 200H)
 	inc h                           ; 5099  24
 	inc h                           ; 509A  24
 	ld a, (DEVNAME)                 ; 509B  3a16fc       A := drive
@@ -3932,7 +3979,7 @@ FDCMPB:
 ;------------------------------------------------------------------------------
 FDCMPCACHE:
 	push de                         ; 50B3  d5
-	ld hl, (0xF038)                 ; 50B4  2a38f0       HL -> cache header ((F038H) + 200H)
+	ld hl, (PTR5)                   ; 50B4  2a38f0       HL -> cache header ((F038H) + 200H)
 	inc h                           ; 50B7  24
 	inc h                           ; 50B8  24
 	push hl                         ; 50B9  e5
@@ -4082,7 +4129,7 @@ FDCACHEWR2:
 	ld (ix + 0x04), 0x00            ; 5144  dd360400     open file count := 0
 	ld (ix + 0x02), 0x00            ; 5148  dd360200     FAT address := 0
 	ld (ix + 0x03), 0x00            ; 514C  dd360300
-	ld hl, (0xF038)                 ; 5150  2a38f0       HL -> cache header
+	ld hl, (PTR5)                   ; 5150  2a38f0       HL -> cache header
 	inc h                           ; 5153  24
 	inc h                           ; 5154  24
 	ld (hl), 0x00                   ; 5155  3600         drive byte := 0: cache invalid
@@ -5161,7 +5208,7 @@ FDSECTMAP:
 	ld a, (0xFC38)                  ; 5697  3a38fc
 	call FDCLUST2SECT               ; 569A  cdf056       HL = logical sector
 	ex de, hl                       ; 569D  eb
-	ld hl, (0xF038)                 ; 569E  2a38f0       HL -> cache block (F038H + 200H)
+	ld hl, (PTR5)                   ; 569E  2a38f0       HL -> cache block (F038H + 200H)
 	inc h                           ; 56A1  24
 	inc h                           ; 56A2  24
 	push hl                         ; 56A3  e5
@@ -5828,7 +5875,7 @@ FDSELECT2:
 	ld l, (ix + 0x00)               ; 5978  dd6e00       FC42H -> media block (work +0/+1)
 	ld h, (ix + 0x01)               ; 597B  dd6601
 	ld (0xFC42), hl                 ; 597E  2242fc
-	ld hl, (0xF038)                 ; 5981  2a38f0       HL -> cache block
+	ld hl, (PTR5)                   ; 5981  2a38f0       HL -> cache block
 	inc h                           ; 5984  24
 	inc h                           ; 5985  24
 	ld a, (DEVNAME)                 ; 5986  3a16fc
@@ -5906,7 +5953,7 @@ FDSELECT2:
 
 ; Read the FAT: drop the cache first.
 .drop_cache:
-	ld hl, (0xF038)                 ; 5A03  2a38f0
+	ld hl, (PTR5)                   ; 5A03  2a38f0
 	inc h                           ; 5A06  24
 	inc h                           ; 5A07  24
 	ld (hl), 0x00                   ; 5A08  3600         cache empty
@@ -5961,7 +6008,7 @@ FDSELECT2:
 
 ; Write the cached sector back, then go on with DEVNAME.
 .write_back:
-	ld hl, (0xF038)                 ; 5A58  2a38f0
+	ld hl, (PTR5)                   ; 5A58  2a38f0
 	inc h                           ; 5A5B  24
 	inc h                           ; 5A5C  24
 	push hl                         ; 5A5D  e5
@@ -5996,7 +6043,7 @@ FDSELECT2:
 	ld a, 0x9B                      ; 5A93  3e9b         error 155
 	ld (ERL), a                     ; 5A95  329bf8
 .forget_fat:
-	ld hl, (0xF038)                 ; 5A98  2a38f0       HL -> cache block
+	ld hl, (PTR5)                   ; 5A98  2a38f0       HL -> cache block
 	inc h                           ; 5A9B  24
 	inc h                           ; 5A9C  24
 	xor a                           ; 5A9D  af
@@ -6091,7 +6138,7 @@ FDINITFS:
 ; The old title only said 'test': a hit also empties the cache block.
 ;------------------------------------------------------------------------------
 FDCACHECHK:
-	ld hl, (0xF038)                 ; 5B0F  2a38f0
+	ld hl, (PTR5)                   ; 5B0F  2a38f0
 	inc h                           ; 5B12  24
 	inc h                           ; 5B13  24
 	cp (hl)                         ; 5B14  be           cache of drive A?
@@ -6331,8 +6378,8 @@ K_INIT5:
 	call EOCHK3                     ; 5C23  cd6502       end of the statement?
 	ret c                           ; 5C26  d8           no: error
 	push hl                         ; 5C27  e5
-	ld de, (0xF038)                 ; 5C28  ed5b38f0     module 5 work area
-	ld hl, (0xF036)                 ; 5C2C  2a36f0       up to the next area
+	ld de, (PTR5)                   ; 5C28  ed5b38f0     module 5 work area
+	ld hl, (PTR4)                   ; 5C2C  2a36f0       up to the next area
 	sbc hl, de                      ; 5C2F  ed52
 	jr z, .no_work_area             ; 5C31  2838         no work area
 	ld hl, 0x041D                   ; 5C33  211d04       work +41DH = IY+0CH: drives
@@ -6345,7 +6392,7 @@ K_INIT5:
 	call FDASKDISK                  ; 5C3D  cd975b       "Set diskette for X:"
 	cp 0x0D                         ; 5C40  fe0d         ENTER?
 	jr nz, .cancel                  ; 5C42  2034         no: cancel
-	ld de, (0xF038)                 ; 5C44  ed5b38f0
+	ld de, (PTR5)                   ; 5C44  ed5b38f0
 	ld hl, 0x041E                   ; 5C48  211e04       work +41EH = IY+0DH
 	add hl, de                      ; 5C4B  19
 	pop af                          ; 5C4C  f1
@@ -6440,8 +6487,8 @@ DSKCOPY:
 	ld a, (S0MTB)                   ; 5CE8  3a2af0       S0MTB = 2?
 	cp 0x02                         ; 5CEB  fe02
 	jr nz, .memory_error            ; 5CED  207b
-	ld bc, (0xF038)                 ; 5CEF  ed4b38f0     module 5 work area
-	ld hl, (0xF036)                 ; 5CF3  2a36f0
+	ld bc, (PTR5)                   ; 5CEF  ed4b38f0     module 5 work area
+	ld hl, (PTR4)                   ; 5CF3  2a36f0
 	sbc hl, bc                      ; 5CF6  ed42
 	jr z, .memory_error             ; 5CF8  2870         none: "Error <Memory>"
 	ld iy, 0x0411                   ; 5CFA  fd211104     IY -> work area +411H
@@ -6750,7 +6797,7 @@ CASRESETFN:
 	ld bc, 0x001B                   ; 6099  011b00
 	ldir                            ; 609C  edb0
 	xor a                           ; 609E  af
-	ld (0xF86B), a                  ; 609F  326bf8       F86BH := 0: RMT ON (b7), BEEP ON (b0)
+	ld (MODEF), a                   ; 609F  326bf8       F86BH := 0: RMT ON (b7), BEEP ON (b0)
 	jr .remote_off                  ; 60A2  1803
 .other_function:
 	cp 0x04                         ; 60A4  fe04         function 4 or higher?
@@ -7730,18 +7777,18 @@ CASMOTOR:
 	jr z, DELAYA.ret                ; 6430  2825
 	rra                             ; 6432  1f           CY = b0: on / off
 	push af                         ; 6433  f5
-	in a, (0x82)                    ; 6434  db82
+	in a, (P_CE1600P_CTRL)          ; 6434  db82
 	jr nc, DELAYA.remote_off        ; 6436  3020         off: pulse b5
 	and 0xCF                        ; 6438  e6cf         on: port 82H b5-4 := 01
 	or 0x10                         ; 643A  f610
 .pulse:
-	out (0x82), a                   ; 643C  d382         start the pulse
+	out (P_CE1600P_CTRL), a         ; 643C  d382         start the pulse
 	push af                         ; 643E  f5
 	ld a, 0x11                      ; 643F  3e11         pulse length 11H
 	call DELAYA                     ; 6441  cd4f64
 	pop af                          ; 6444  f1
 	and 0xCF                        ; 6445  e6cf         end the pulse
-	out (0x82), a                   ; 6447  d382
+	out (P_CE1600P_CTRL), a         ; 6447  d382
 	pop af                          ; 6449  f1
 	call c, DELAYF0                 ; 644A  dc4d64       on: wait twice (motor start)
 
@@ -7862,9 +7909,9 @@ CMWRHDR:
 ;------------------------------------------------------------------------------
 CMRDHDR:
 	call CMSTART                    ; 64A5  cdf565       interrupts off, remote on, sum := 0
-	in a, (0x82)                    ; 64A8  db82         port 82H b7 := 1 (input on?)
+	in a, (P_CE1600P_CTRL)          ; 64A8  db82         port 82H b7 := 1 (input on?)
 	or 0x80                         ; 64AA  f680
-	out (0x82), a                   ; 64AC  d382
+	out (P_CE1600P_CTRL), a         ; 64AC  d382
 	call IS1500MODE                 ; 64AE  cd6866       PC-1500 mode?
 	jr nz, .pc1500_header           ; 64B1  202e         yes: PC-1500 header
 	call CMSYNC                     ; 64B3  cdca61       header leader and sync mark
@@ -7995,9 +8042,9 @@ CMLOADDATA2:
 	call CMINTOFF                   ; 6549  cd5466       save the interrupt mask, all off
 	call CMCSUMCLR                  ; 654C  cdfb65
 	ld d, 0x50                      ; 654F  1650         D = 80 bytes per PC-1500 checksum
-	in a, (0x82)                    ; 6551  db82         port 82H b7 := 1 (input on?)
+	in a, (P_CE1600P_CTRL)          ; 6551  db82         port 82H b7 := 1 (input on?)
 	or 0x80                         ; 6553  f680
-	out (0x82), a                   ; 6555  d382
+	out (P_CE1600P_CTRL), a         ; 6555  d382
 	ld hl, 0xFB98                   ; 6557  2198fb       FB96H := first list entry
 	ld (0xFB96), hl                 ; 655A  2296fb
 	call IS1500MODE                 ; 655D  cd6866       PC-1500 mode?
@@ -8190,9 +8237,9 @@ CMSTOP:
 	in a, (P_OPC)                   ; 6627  db18         cassette out low
 	and 0x7F                        ; 6629  e67f
 	out (P_OPC), a                  ; 662B  d318
-	in a, (0x82)                    ; 662D  db82         port 82H b7 := 0 (input off?)
+	in a, (P_CE1600P_CTRL)          ; 662D  db82         port 82H b7 := 0 (input off?)
 	and 0x7F                        ; 662F  e67f
-	out (0x82), a                   ; 6631  d382
+	out (P_CE1600P_CTRL), a         ; 6631  d382
 	ld a, 0x02                      ; 6633  3e02         A = 2: remote off
 	jr CMMODE.set_remote            ; 6635  1808
 
@@ -8226,7 +8273,7 @@ CMMODE:
 	ld a, (0xF1AE)                  ; 6640  3aaef1       F1AEH := F1AEH and 01H
 	and 0x01                        ; 6643  e601
 	ld (0xF1AE), a                  ; 6645  32aef1
-	ld a, (0xF86B)                  ; 6648  3a6bf8       F86BH b7 = 1 (RMT OFF, relay held on)?
+	ld a, (MODEF)                   ; 6648  3a6bf8       F86BH b7 = 1 (RMT OFF, relay held on)?
 	rla                             ; 664B  17
 	jr c, .ret                      ; 664C  3804
 	pop af                          ; 664E  f1
@@ -9990,7 +10037,7 @@ CASDATAFILE:
 ; leave it alone). Errors: 1 syntax.
 ;------------------------------------------------------------------------------
 K_RMT:
-	ld bc, 0xF86B                   ; 7007  016bf8       BC -> remote flag F86BH
+	ld bc, MODEF                    ; 7007  016bf8       BC -> remote flag F86BH
 	ld de, 0xF19C                   ; 700A  119cf1       ON token F19CH
 	call CMPTOK                     ; 700D  cd9b02       ON?
 	jr nz, .check_off               ; 7010  200e
@@ -10066,10 +10113,10 @@ CASRESERVEBLK:
 	ld a, (TITLE)                   ; 705E  3ad5f1       S0?
 	and a                           ; 7061  a7
 	jr z, .s0_start                 ; 7062  280f
-	ld hl, 0xF019                   ; 7064  2119f0       S1: start F019H, bank index
+	ld hl, S1BASSTART               ; 7064  2119f0       S1: start F019H, bank index
 	dec a                           ; 7067  3d
 	jr z, .module_start             ; 7068  2803
-	ld hl, 0xF023                   ; 706A  2123f0       S2: F023H
+	ld hl, S2BASSTART               ; 706A  2123f0       S2: F023H
 .module_start:
 	ldi                             ; 706D  eda0
 	ldi                             ; 706F  eda0
@@ -10088,10 +10135,10 @@ CASRESERVEBLK:
 	ld a, (TITLE)                   ; 7086  3ad5f1
 	and a                           ; 7089  a7
 	jr z, .s0_end                   ; 708A  280f
-	ld hl, 0xF01C                   ; 708C  211cf0       S1: end F01CH, bank index
+	ld hl, S1BASEND                 ; 708C  211cf0       S1: end F01CH, bank index
 	dec a                           ; 708F  3d
 	jr z, .module_end               ; 7090  2803
-	ld hl, 0xF026                   ; 7092  2126f0       S2: F026H
+	ld hl, S2BASEND                 ; 7092  2126f0       S2: F026H
 .module_end:
 	ldi                             ; 7095  eda0
 	ldi                             ; 7097  eda0
@@ -10975,10 +11022,10 @@ CASSETEND:
 	ld (PRGBANKE), a                ; 74E3  322cf0       PRGBANKE := C
 	ret                             ; 74E6  c9
 .module:
-	ld hl, 0xF01C                   ; 74E7  211cf0       S1: F01CH
+	ld hl, S1BASEND                 ; 74E7  211cf0       S1: F01CH
 	dec a                           ; 74EA  3d
 	jr z, .set_end                  ; 74EB  2803
-	ld hl, 0xF026                   ; 74ED  2126f0       S2: F026H
+	ld hl, S2BASEND                 ; 74ED  2126f0       S2: F026H
 .set_end:
 	ld (hl), e                      ; 74F0  73           end address, bank index
 	inc hl                          ; 74F1  23
@@ -12100,10 +12147,10 @@ CASPRGRANGE:
 	ld a, (TITLE)                   ; 794C  3ad5f1
 	and a                           ; 794F  a7           main area?
 	jr z, .main_area                ; 7950  281e
-	ld hl, 0xF019                   ; 7952  2119f0       S1 program descriptor
+	ld hl, S1BASSTART               ; 7952  2119f0       S1 program descriptor
 	dec a                           ; 7955  3d
 	jr z, .module                   ; 7956  2803
-	ld hl, 0xF023                   ; 7958  2123f0       S2
+	ld hl, S2BASSTART               ; 7958  2123f0       S2
 .module:
 	ld e, (hl)                      ; 795B  5e           DE = start
 	inc hl                          ; 795C  23

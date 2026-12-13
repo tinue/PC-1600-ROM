@@ -72,11 +72,32 @@ P_CL1       = 0x36    ; read ADRS / write CL1
 P_CGC       = 0x37    ; read: keyboard / write: CGC (b4 LCD clock CK0; 11H = PCTRL power-off step)
 P_CPUSW     = 0x38    ; CPU switch trigger (-> LH-5803)
 P_IVEC      = 0x39    ; IM2 vector low byte
+P_KA        = 0x3A    ; KA of the SC-7852: not used
+P_KS        = 0x3B    ; KS of the SC-7852: not used
 P_SLOT      = 0x3C    ; slot map (b6 LHS remap), mirror F08DH
 P_ROMSEL    = 0x3D    ; b2=1 bank 3 normal, 0 = hidden bank 3b; b0-2 latched to A14A-A16A (mirror F07DH)
-P_LCD1C     = 0x50    ; HD61202 command port (both drivers via A2-A5)
-P_LCD1S     = 0x55    ; HD61202 (IC2) status, b7 busy
-P_LCD2S     = 0x59    ; HD61202 (IC3) status, b7 busy
+P_LCD12_CMD = 0x50    ; LCD drivers I and II together, write: command
+P_LCD12_DATA= 0x52    ; LCD drivers I and II together, write: display data
+P_LCD2_CMD  = 0x54    ; LCD driver II (IC3: x 64-127, status symbols), write: command
+P_LCD2_STAT = 0x55    ; LCD driver II (IC3), read: status, b7 busy
+P_LCD2_DATA = 0x56    ; LCD driver II (IC3), write: display data
+P_LCD2_RDATA= 0x57    ; LCD driver II (IC3), read: display data (one dummy read after a command)
+P_LCD1_CMD  = 0x58    ; LCD driver I (IC2: x 0-63, 128-155), write: command
+P_LCD1_STAT = 0x59    ; LCD driver I (IC2), read: status, b7 busy
+P_LCD1_DATA = 0x5A    ; LCD driver I (IC2), write: display data
+P_LCD1_RDATA= 0x5B    ; LCD driver I (IC2), read: display data (one dummy read after a command)
+P_FDD2_CMD  = 0x70    ; floppy Y:, write: command / read: status, as P_FDD1_CMD
+P_FDD2_SECT = 0x71    ; floppy Y:, sector register
+P_FDD2_MOTOR= 0x72    ; floppy Y:, write: motor / read: status, as P_FDD1_MOTOR
+P_FDD2_DATA = 0x73    ; floppy Y:, data
+P_FDD1_CMD  = 0x78    ; floppy X:, write: command (40H read, 60H write, A0H format) / read: b7 not up to speed, b6 not write-protected, b3 disk in
+P_FDD1_SECT = 0x79    ; floppy X:, sector register
+P_FDD1_MOTOR= 0x7A    ; floppy X:, write: b7 motor on / read: b6 disk changed, b1 ready, b0 = 0 command ended
+P_FDD1_DATA = 0x7B    ; floppy X:, data
+P_CE1600P_MASK= 0x80    ; CE-1600P interrupt enables
+P_CE1600P_STAT= 0x81    ; CE-1600P, read: interrupt causes, keys and switches / write: b0 = 0 resets the floppy
+P_CE1600P_CTRL= 0x82    ; CE-1600P pen (Z) motor, remote, cassette input
+P_CE1600P_MOTOR= 0x83    ; CE-1600P motor coils: b7-b4 Y, b3-b0 X
 
 ; ---- RAM work area and out-of-bank addresses ----
 LHMODE      = 0xF002  ; CALLH: LH-5803 call mode (20H no params, 30H pass regs, 40H ...)
@@ -89,21 +110,41 @@ LHPV        = 0xF00E  ; CALLH: b0 = PV bank
 S1DESC      = 0xF015  ; slot S1 descriptor (page byte of program-area base)
 S1MTB       = 0xF016  ; first ADTBL index of S1 (program module)
 S1MBB       = 0xF018  ; last ADTBL index of S1
+S1BASSTART  = 0xF019  ; S1 program start (lo, hi), F01BH bank
+S1BASEND    = 0xF01C  ; S1 program end (lo, hi), F01EH bank
 S2DESC      = 0xF01F  ; slot S2 descriptor
 S2MTB       = 0xF020  ; first ADTBL index of S2
 S2MBB       = 0xF022  ; last ADTBL index of S2
+S2BASSTART  = 0xF023  ; S2 program start (lo, hi), F025H bank
+S2BASEND    = 0xF026  ; S2 program end (lo, hi), F028H bank
 S0DESC      = 0xF029  ; S0 program-area base page (b6-0), b7 flag
 S0MTB       = 0xF02A  ; ADTBL index where S0 bank list starts
 PRGBANKS    = 0xF02B  ; bank index of BASIC program start
 PRGBANKE    = 0xF02C  ; bank index of BASIC program end
 FBNO        = 0xF02D  ; MAXFILES value
-PTRTAB      = 0xF02E  ; PTR1..PTRG pointer table (17 words)
+PTRTAB      = 0xF02E  ; area pointer table, 17 words: entry 0, then PTR1 (F030H) .. PTRG (F04EH)
+PTR1        = 0xF030  ; start of the EXROM1 work area
+PTR2        = 0xF032  ; start of the EXROM2 work area
+PTR3        = 0xF034  ; start of the EXROM3 work area (CE-1F01A)
+PTR4        = 0xF036  ; start of the EXROM4 work area
+PTR5        = 0xF038  ; start of the EXROM5 work area (CE-1600F floppy)
+PTR6        = 0xF03A  ; start of the EXROM6 work area
+PTR7        = 0xF03C  ; start of the EXROM7 work area
+PTR8        = 0xF03E  ; start of the EXROM8 work area
+PTR9        = 0xF040  ; start of the EXROM9 work area
+PTRA        = 0xF042  ; start of the EXROMA work area
+PTRB        = 0xF044  ; start of the EXROMB work area
+PTRC        = 0xF046  ; start of the EXROMC work area
+PTRD        = 0xF048  ; start of the EXROMD work area
+PTRE        = 0xF04A  ; start of the EXROME work area = end of the communication buffer
 FBBP        = 0xF04C  ; communication-buffer start address
 FCBPTR      = 0xF04E  ; FCB (file) buffer start address
 S1EPROM     = 0xF050  ; S1: EPROM / write-protected area
 S1RAM       = 0xF054  ; S1: RAM only
+S1RAMSIZ    = 0xF055  ; S1: RAM size in 2 KB units
 S2EPROM     = 0xF056  ; S2: EPROM / write-protected area
 S2RAM       = 0xF05A  ; S2: RAM only
+S2RAMSIZ    = 0xF05B  ; S2: RAM size in 2 KB units
 DSPLPTR     = 0xF05C  ; LCD display start line
 LCDWK1      = 0xF05D  ; LCD work 1 (b2 CG mode 1500, b3 ctrl-char display, b4 blink speed)
 LCDWK2      = 0xF05E  ; LCD work 2 (b0 cursor visible, b1 suppress LCD access in ISR)
@@ -164,7 +205,8 @@ SAVESP      = 0xF0DA  ; SP saved at auto power off
 BOOTBK      = 0xF0DC  ; boot bank
 BOOTAD      = 0xF0DD  ; boot address
 KEYBUF      = 0xF0DF  ; keyboard buffer (64 bytes)
-KTNORM      = 0xF11F  ; bank/address of normal key-code table
+KTNORM      = 0xF11F  ; normal key-code table: bank, then the address (KEYCDA)
+KEYCDA      = 0xF120  ; address of the normal key-code table
 MODCFG      = 0xF122  ; coded module configuration (F122-F126)
 MODCFG1     = 0xF123  ; module config words, compared at reset
 MODCFG2     = 0xF125
@@ -192,7 +234,9 @@ CMDTOK      = 0xF35F  ; command token
 LROMBIT     = 0xF3BF  ; last ROM-bit (for reset)
 COMVEC      = 0xF3C1  ; COM-command entry point
 STAT2       = 0xF3C6  ; status-symbol byte 2 image: b7 KBII, b3 S, b2, b1 CTRL, b0 BATT
+DEFAULT_FCB = 0xF3C7  ; default FCB (LOAD, SAVE, BLOAD, BSAVE), 313 bytes
 LINEINFO    = 0xF3C8  ; editor: line segment records
+S0OLD       = 0xF424  ; INIT: S0DESC / S0MTB before the change
 ROWTAB      = 0xF449  ; editor: 3 bytes per display row (line start / flags), 4 rows
 SYMB0       = 0xF64E  ; status-symbol byte 0 image: b7 DEF, b6-b4 RESERVE set I/II/III, b2 SML, b1 SHIFT
 SYMB1       = 0xF64F  ; status-symbol byte 1 image: b6 RUN, b5 PRO, b4 RESERVE mode
@@ -200,6 +244,7 @@ VARPTRL     = 0xF864
 PRGSTART    = 0xF865  ; BASIC program start (H,L)
 PRGEND      = 0xF867  ; BASIC program end (H,L)
 EDITHEAD    = 0xF869  ; edit/merge head (H,L)
+MODEF       = 0xF86B  ; b7 RMT OFF (remote relay held on), b0 BEEP OFF
 EDFLG       = 0xF880  ; editor mode flags (b0, b2, b4 insert-line, b6 no-echo / program input)
 ELEMKIND    = 0xF881  ; evaluator: kind of the last element / type of the last value
 INTFLG      = 0xF88A
@@ -242,7 +287,9 @@ RNDSEED     = 0xFB00  ; random-number state
 CASHDR      = 0xFB60  ; cassette header buffer
 LISTBUF     = 0xFBB0  ; tokenized line / listing work buffer
 RDSKS1      = 0xFC00  ; RAM-disk S1 work
+S1RDBASE    = 0xFC06  ; RAM-disk S1: 16 KB bank offset of the header, b7 = write-protected
 RDSKS2      = 0xFC08  ; RAM-disk S2 work
+S2RDBASE    = 0xFC0E  ; RAM-disk S2: as S1RDBASE
 DEVNAME     = 0xFC16  ; device code for file ops
 EDMARK2     = 0xFDF7  ; editor: second mark (FFH = none)
 PROCPTR     = 0xFE00  ; interpreter processing pointer (next byte of the program/line)
@@ -659,19 +706,19 @@ BOUT:
 	jp BOUT_I                       ; 01B4  c3b51b       beep — see PC-1600-IO-Ports.md §6.1
 SOUT:
 	rst 0x18                        ; 01B7  df           BANKJP
-	.dw 0x808A                      ; 01B8  8a80         -> bank 6: 808A T_SOUT
+	.dw 0x808A                      ; 01B8  8a80         -> bank 6: 808A T_SOUT_B6
 SWAIT:
 	rst 0x18                        ; 01BA  df           BANKJP
-	.dw 0x808D                      ; 01BB  8d80         -> bank 6: 808D T_SWAIT
+	.dw 0x808D                      ; 01BB  8d80         -> bank 6: 808D T_SWAIT_B6
 BONOFF:
 	rst 0x18                        ; 01BD  df           BANKJP
-	.dw 0x8090                      ; 01BE  9080         -> bank 6: 8090 T_BONOFF
+	.dw 0x8090                      ; 01BE  9080         -> bank 6: 8090 T_BONOFF_B6
 BON:
 	rst 0x18                        ; 01C0  df           BANKJP
-	.dw 0x8093                      ; 01C1  9380         -> bank 6: 8093 T_BON
+	.dw 0x8093                      ; 01C1  9380         -> bank 6: 8093 T_BON_B6
 BUZON:
 	rst 0x18                        ; 01C3  df           BANKJP
-	.dw 0x8096                      ; 01C4  9680         -> bank 6: 8096 T_BUZON
+	.dw 0x8096                      ; 01C4  9680         -> bank 6: 8096 T_BUZON_B6
 CALLH:
 	rst 0x18                        ; 01C6  df           BANKJP
 	.dw 0x403F                      ; 01C7  3f40         -> bank 3: 403F T_CALLH
@@ -1013,7 +1060,7 @@ RESETGO:
 	ld sp, BASSTK                   ; 031B  3138fa       SP = FA38H (BASSTK), temporary
 	ld a, 0x3E                      ; 031E  3e3e         HD61202 command 3EH = display OFF
 	call LCDWAIT                    ; 0320  cdea08       wait until the HD61202s are ready
-	out (P_LCD1C), a                ; 0323  d350
+	out (P_LCD12_CMD), a            ; 0323  d350
 	call DELAY30K                   ; 0325  cd6f07       let the hardware settle
 	call CPCINIT                    ; 0328  cdb007
 	call WAITONUP                   ; 032B  cd7807       wait until the ON key is released
@@ -1109,7 +1156,7 @@ RSTSAVE:
 	add a, a                        ; 03BA  87
 	or 0xC0                         ; 03BB  f6c0         command C0H + line*8
 	call LCDWAIT                    ; 03BD  cdea08
-	out (P_LCD1C), a                ; 03C0  d350
+	out (P_LCD12_CMD), a            ; 03C0  d350
 	xor a                           ; 03C2  af
 	out (P_SLOT), a                 ; 03C3  d33c         SLOTMAP := 0 for the probe
 
@@ -2079,9 +2126,9 @@ SIGCLR:
 LCDWAIT:
 	push af                         ; 08EA  f5
 .wait_ready:
-	in a, (P_LCD2S)                 ; 08EB  db59
+	in a, (P_LCD1_STAT)             ; 08EB  db59
 	rla                             ; 08ED  17           CY = port 59H busy
-	in a, (P_LCD1S)                 ; 08EE  db55
+	in a, (P_LCD2_STAT)             ; 08EE  db55
 	rra                             ; 08F0  1f
 	and 0xC0                        ; 08F1  e6c0         keep both busy bits
 	jp nz, .wait_ready              ; 08F3  c2eb08       either busy: poll again
@@ -2934,7 +2981,7 @@ POFF_I:
 .power_off:
 	call LCDWAIT                    ; 0BF3  cdea08
 	ld a, 0x3E                      ; 0BF6  3e3e         3EH: HD61202 display off
-	out (P_LCD1C), a                ; 0BF8  d350
+	out (P_LCD12_CMD), a            ; 0BF8  d350
 	call RSTEXT4_I                  ; 0BFA  cd2008       record the modules in MODCFG1/2
 	ld hl, ZZ                       ; 0BFD  2108fa       signature AAH x4 = normal off
 	ld b, 0x04                      ; 0C00  0604
@@ -3018,7 +3065,7 @@ APO_I:
 .power_off:
 	call LCDWAIT                    ; 0C52  cdea08
 	ld a, 0x3E                      ; 0C55  3e3e         3EH: HD61202 display off
-	out (P_LCD1C), a                ; 0C57  d350
+	out (P_LCD12_CMD), a            ; 0C57  d350
 	in a, (P_MOD)                   ; 0C59  db30         B := port 30H, C := port 31H
 	ld b, a                         ; 0C5B  47
 	in a, (P_BANK)                  ; 0C5C  db31
@@ -3081,7 +3128,7 @@ APORESUME:
 	out (P_MOD), a                  ; 0CBA  d330
 	call LCDWAIT                    ; 0CBC  cdea08
 	ld a, 0x3F                      ; 0CBF  3e3f         3FH: HD61202 display on
-	out (P_LCD1C), a                ; 0CC1  d350
+	out (P_LCD12_CMD), a            ; 0CC1  d350
 	ei                              ; 0CC3  fb
 	ret                             ; 0CC4  c9           back to the caller of APO
 
@@ -3401,7 +3448,7 @@ BOOTAUTO:
 	push bc                         ; 0EB4  c5
 	push hl                         ; 0EB5  e5
 	xor a                           ; 0EB6  af           A = 0, DE = F3C7H: file name descriptor
-	ld de, 0xF3C7                   ; 0EB7  11c7f3
+	ld de, DEFAULT_FCB              ; 0EB7  11c7f3
 	call JPHL2                      ; 0EBA  cd6110       call the module's search entry
 	pop hl                          ; 0EBD  e1
 	pop bc                          ; 0EBE  c1
@@ -3463,8 +3510,8 @@ BOOTAUTO:
 	ld b, a                         ; 0F22  47
 	call SELADTBL                   ; 0F23  cd7e10       map its bank into page 2
 	ld a, (0xF01E)                  ; 0F26  3a1ef0       end bank index; start / end addresses follow
-	ld de, (0xF019)                 ; 0F29  ed5b19f0
-	ld hl, (0xF01C)                 ; 0F2D  2a1cf0
+	ld de, (S1BASSTART)             ; 0F29  ed5b19f0
+	ld hl, (S1BASEND)               ; 0F2D  2a1cf0
 	call ARUNCHK                    ; 0F30  cd6210       CY = non-empty and starts with ARUN
 	ld a, 0x01                      ; 0F33  3e01         TITLE value for S1
 	jr c, .run_arun                 ; 0F35  383e         starts with ARUN: run it
@@ -3476,8 +3523,8 @@ BOOTAUTO:
 	ld b, a                         ; 0F41  47
 	call SELADTBL                   ; 0F42  cd7e10
 	ld a, (0xF028)                  ; 0F45  3a28f0
-	ld de, (0xF023)                 ; 0F48  ed5b23f0
-	ld hl, (0xF026)                 ; 0F4C  2a26f0
+	ld de, (S2BASSTART)             ; 0F48  ed5b23f0
+	ld hl, (S2BASEND)               ; 0F4C  2a26f0
 	call ARUNCHK                    ; 0F4F  cd6210       same test for S2
 	ld a, 0x02                      ; 0F52  3e02         TITLE value for S2
 	jr c, .run_arun                 ; 0F54  381f
@@ -4777,7 +4824,7 @@ LBSCH2_I:
 	jr z, .slot0                    ; 1450  281d         yes: S0 program
 	cp 0x01                         ; 1452  fe01         slot 1 (S1)?
 	jr z, .slot1                    ; 1454  2828         yes
-	ld de, (0xF023)                 ; 1456  ed5b23f0     S2: program start (F023H) and bank (F025H)
+	ld de, (S2BASSTART)             ; 1456  ed5b23f0     S2: program start (F023H) and bank (F025H)
 	ld a, (0xF025)                  ; 145A  3a25f0
 	ld c, a                         ; 145D  4f
 .search_bank:
@@ -4801,7 +4848,7 @@ LBSCH2_I:
 	ld c, a                         ; 147B  4f
 	jr .search_bank                 ; 147C  18e0
 .slot1:
-	ld de, (0xF019)                 ; 147E  ed5b19f0     S1: program start and bank
+	ld de, (S1BASSTART)             ; 147E  ed5b19f0     S1: program start and bank
 	ld a, (0xF01B)                  ; 1482  3a1bf0
 	ld c, a                         ; 1485  4f
 	jr .search_bank                 ; 1486  18d6
@@ -5039,7 +5086,7 @@ SLOTPRG:
 	ld a, (S2MTB)                   ; 156C  3a20f0       S2MTB >= FEH: no program
 	cp 0xFE                         ; 156F  fefe
 	jr nc, .no_program              ; 1571  302c
-	ld de, (0xF023)                 ; 1573  ed5b23f0     S2 program start
+	ld de, (S2BASSTART)             ; 1573  ed5b23f0     S2 program start
 	ld a, (0xF025)                  ; 1577  3a25f0       S2 first bank
 	jr .ret_nc                      ; 157A  1820
 .test_slot1:
@@ -5048,7 +5095,7 @@ SLOTPRG:
 	ld a, (S1MTB)                   ; 1580  3a16f0       S1MTB >= FEH: no program
 	cp 0xFE                         ; 1583  fefe
 	jr nc, .no_program              ; 1585  3018
-	ld de, (0xF019)                 ; 1587  ed5b19f0     S1 program start
+	ld de, (S1BASSTART)             ; 1587  ed5b19f0     S1 program start
 	ld a, (0xF01B)                  ; 158B  3a1bf0       S1 first bank
 	jr .ret_nc                      ; 158E  180c
 .slot0:
@@ -5135,12 +5182,12 @@ SLOTEND:
 	ld a, (SRCHSLOT)                ; 15DF  3abdf1
 	cp 0x02                         ; 15E2  fe02
 	jr nz, .test_slot1              ; 15E4  2004
-	ld hl, (0xF026)                 ; 15E6  2a26f0
+	ld hl, (S2BASEND)               ; 15E6  2a26f0
 	ret                             ; 15E9  c9
 .test_slot1:
 	cp 0x01                         ; 15EA  fe01
 	jr nz, .slot0                   ; 15EC  2004
-	ld hl, (0xF01C)                 ; 15EE  2a1cf0
+	ld hl, (S1BASEND)               ; 15EE  2a1cf0
 	ret                             ; 15F1  c9
 .slot0:
 	ld hl, (PRGEND)                 ; 15F2  2a67f8
@@ -6116,10 +6163,10 @@ PRGADRA:
 
 ; Slot 1 / 2: HL -> start / end descriptor (6 bytes, MTB 3 bytes before)
 .slot1_or_2:
-	ld hl, 0xF019                   ; 198F  2119f0       S1 descriptor
+	ld hl, S1BASSTART               ; 198F  2119f0       S1 descriptor
 	dec a                           ; 1992  3d
 	jr z, .test_module              ; 1993  280c         slot 1?
-	ld hl, 0xF023                   ; 1995  2123f0       S2 descriptor
+	ld hl, S2BASSTART               ; 1995  2123f0       S2 descriptor
 	dec a                           ; 1998  3d
 	jr z, .test_module              ; 1999  2806         slot 2?
 
@@ -6642,7 +6689,7 @@ BOUT_I:
 ; Jump to BOUT in bank 6 (8087H)
 .call_bank6:
 	rst 0x18                        ; 1BC7  df           BANKJP -> bank 6 8087H (BOUT)
-	.dw 0x8087                      ; 1BC8  8780         -> bank 6: 8087 T_BOUT
+	.dw 0x8087                      ; 1BC8  8780         -> bank 6: 8087 T_BOUT_B6
 
 
 
@@ -6948,7 +6995,7 @@ SYSRESET_I:
 	ld (DSPMODE), a                 ; 1CF4  3242fe       DSPMODE := 0
 	ld (0xFE43), a                  ; 1CF7  3243fe       FE43H := 0
 	ld (TITLE), a                   ; 1CFA  32d5f1       TITLE := 0 (S0)
-	ld (0xF3C7), a                  ; 1CFD  32c7f3       F3C7H := 0
+	ld (DEFAULT_FCB), a             ; 1CFD  32c7f3       F3C7H := 0
 	dec a                           ; 1D00  3d           LOCKF := FFH
 	ld (LOCKF), a                   ; 1D01  32fff9
 	ld a, 0x1A                      ; 1D04  3e1a         line width := 26
@@ -12994,8 +13041,9 @@ EVFUNCTOK:
 ; 379FH - Command-type function (TIME$ ...): the handler parses its own text
 ; Text behind the token -> PROCPTR (FE00H), COMMADR finds the handler, ports 31H / 3DH
 ; are set as in EVFUNC (port 3DH := 0, F88C := 0 during the call) and the handler is
-; entered with HL -> the text; it returns to EVCMDRET.  TIME$ ON / OFF / STOP is no
-; expression (error 1).  The value comes back in XX, kind 1.
+; entered with HL -> the text; it returns to EVCMDRET.  The value comes
+; back in XX, kind 1.  TIME$ ON / OFF / STOP is not refused here; the NEW revision
+; has a check for it (TIMESTOK).
 ;------------------------------------------------------------------------------
 EVCMDFUNC:
 	push af                         ; 379F  f5

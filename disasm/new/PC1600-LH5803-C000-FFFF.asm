@@ -41,7 +41,7 @@ LHSTACK             = 0x73AF  ; (F3AFH) top of the LH5803 stack after a cold sta
 EXCSTK_H            = 0x73B6  ; (F3B6H) S-Reg of the X_EXCOMM caller, high byte
 APOSTK_L            = 0x73B7  ; (F3B7H) S-Reg kept at auto power-off, low byte
 APOSTK_H            = 0x73B8  ; (F3B8H) S-Reg kept at auto power-off, high byte
-SYMB0               = 0x764E  ; (F64EH) status-symbol byte 0: b7 DEF, b6-b4 RESERVE I/II/III, b2 SML, b1 SHIFT
+SYMB0               = 0x764E  ; (F64EH) status-symbol byte 0: b7 DEF, b6-b4 RESERVE I/II/III, b3 SML, b2 kana, b1 SHIFT, b0 BUSY
 SYMB1               = 0x764F  ; (F64FH) status-symbol byte 1: b6 RUN, b5 PRO, b4 RESERVE mode
 KATAFLAGS           = 0x785D  ; Katakana displayed flags
 KATACHAR            = 0x785E  ; Address of Katakana character codes (H)
@@ -158,22 +158,20 @@ PC1500_PRT_B        = 0xF00F  ; LH5810 port B
 
 
 ;------------------------------------------------------------------------------
-; $C000 - BASIC command table $C000 (the A04 layout, not a plain token table)
-; C000H      55H, the ROM marker byte (TOKEN_CHECK tests XX00H = 55H)
-; C001H-C01CH two small OS routines, (CA) SA_XREG_2RAM and (DA) SAVEVARPTR
-; C01DH-C01FH the TRACE vector (TRCROUTINE)
-; C020H-C053H keyword index, one pointer per first letter A-Z
-; C054H-C34EH keyword table of the built-in commands
+; $C000 - Module header of the system ROM: keyword table at page C0H
+; Same layout as the header of a keyword module (CE-150, CE-158): 55H marker at
+; +00, trace vector at +1D, index by first letter at +20, keywords from +54. The
+; fields +01 to +1C (table number, name, power-on, PRINT#, INPUT#, interrupt) are
+; not used for this table; two small routines fill them.
 ;------------------------------------------------------------------------------
 ST_MAIN_ROM:
-	.db 0x55                        ; C000  55
+	.db 0x55                        ; C000  55           ROM marker, checked by TOKEN_CHECK (3C)
 
 
 
 ;------------------------------------------------------------------------------
 ; $C001 - (CA) Store X-Reg at 78xx, xx = the inline byte D1
-; XH goes to (78xx), XL to (78xx+1); returns behind D1.  The old title said page
-; 7BXX: wrong ***, the code loads UH = 78H.
+; XH goes to (78xx), XL to (78xx+1); returns behind D1.
 ;
 ;       Inline bytes: D1 = low byte of the target address in page 78H
 ;   Entry parameters: X-Reg = the value
@@ -210,8 +208,10 @@ SAVEVARPTR:
 
 ;------------------------------------------------------------------------------
 ; $C011 - Store U-Reg and A as the current-variable pointer (7883H-7885H)
+;
 ;   Entry parameters: A = type / length, U-Reg = variable address
 ; Modified registers: A = UH
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SAVEVARPTR_1:
 	sta (CURVARTYPE)                ; C011  ae7885       CURVARTYPE (7885) := A
@@ -224,16 +224,19 @@ SAVEVARPTR_1:
 
 
 ;------------------------------------------------------------------------------
-; $C01D - Trace vector of this token table: C4AFH = TRCROUTINE, then FFH
+; $C01D - Trace vector of this keyword table (header +1D)
+; TRACE (3E) calls it through PV_BANK_2, which reads address and flags byte.
 ;------------------------------------------------------------------------------
 TRACE_VEC:
-	.db 0xC4, 0xAF, 0xFF            ; C01D  c4afff
+	.db 0xC4, 0xAF                  ; C01D  c4af         TRCROUTINE
+	.db 0xFF                        ; C01F  ff           flags: b6 set = call without argument check
 
 
 
 ;------------------------------------------------------------------------------
-; $C020 - Token table index: address of the 2nd letter of the first keyword per letter
-; 0000H: no keyword starts with that letter.
+; $C020 - Index of the keyword table: one address per first letter, A to Z
+; It points to the 2nd letter of the first keyword with that letter; 0000H = no
+; keyword starts with it.
 ;------------------------------------------------------------------------------
 B_TBL_C000_A_KW:
 	.dw 0xC056                      ; C020  c056
@@ -291,12 +294,24 @@ B_TBL_C000_Z_KW:
 
 
 ;------------------------------------------------------------------------------
-; $C054 - Keyword table of the built-in BASIC commands
-; Per entry: control byte (b3-0 = name length), name, token, handler address.
-; Token low byte < 80H: function, else statement.  Unchanged from A04 apart from
-; the handlers: the statements that the PC-1600 runs on the Z-80 (IF, FOR,
-; GOSUB, NEW, RUN ...) point to ERRN ($CD58, error 1),
-; and AREAD, ARUN and DATA keep A04's $C684, now kana plotter data.
+; $C054 - Keyword table of the system ROM
+; One entry: control byte, name in ASCII, token, address of the routine. A control
+; byte serves two entries:
+;   b7      always 1, marks the start of an entry
+;   b6 b5   attributes of the keyword BEFORE it (they follow its address):
+;           statement  00 typed only, routine starts with a mode mask (764F)
+;                      01 in a program only
+;                      10, 11 in a program and typed
+;           function   b6 = 1 call without argument check
+;                      b6 = 0 one argument: b5 = 1 number, 0 string
+;   b4      the entry starts a new letter: the list of the letter before ends
+;   b3-b0   length of the name
+; Checked by PV_BANK_6 (statements) and PV_BANK_3 (functions). A function address
+; below 8000H means address + 8000H with the number left in AR-X; otherwise the
+; number is converted by (D2) first. Keywords that are no statement or function of
+; their own (AND, THEN, TO ...) point to ERRN, error 1.
+; PC-1600: the statements the Z-80 runs (IF, FOR, GOSUB, NEW, RUN ...) point to ERRN
+; too; AREAD, ARUN and DATA keep A04's $C684, now kana plotter data.
 ;------------------------------------------------------------------------------
 B_TBL_C000_CMD_LST:
 	.db 0xB5                        ; C054  b5           A04 handler address: now kana data
@@ -319,7 +334,7 @@ B_TBL_C000_CMD_LST:
 	.dw 0xF174, BCMD_ACS
 	.db 0xA3                        ; C086  a3
 	.db "ASC"
-	.dw 0xF160, BCMD_LEN_1
+	.dw 0xF160, BCMD_LEN
 	.db 0x84                        ; C08E  84           A04 handler address: now kana data
 	.db "ARUN"
 	.dw 0xF181, KW_STALE
@@ -415,7 +430,7 @@ B_TBL_C000_CMD_LST:
 	.dw 0xF198, ERRN
 	.db 0xA3                        ; C1A5  a3
 	.db "LEN"
-	.dw 0xF164, BCMD_LEN_1
+	.dw 0xF164, BCMD_LEN
 	.db 0x85                        ; C1AD  85
 	.db "LEFT$"
 	.dw 0xF17A, BCMD_RLM_STR
@@ -515,9 +530,9 @@ B_TBL_C000_CMD_LST:
 	.db 0xA3                        ; C2CF  a3
 	.db "SGN"
 	.dw 0xF179, BCMD_SGN
-	.db 0xA4                        ; C2D7  a4           1 byte before BCMD_STR (as A04), see $D9CE
+	.db 0xA4                        ; C2D7  a4           one byte before BCMD_STR_1, as in A04
 	.db "STR$"
-	.dw 0xF161, BCMD_CHR_4
+	.dw 0xF161, BCMD_STR
 	.db 0xA6                        ; C2E0  a6
 	.db "STATUS"
 	.dw 0xF167, BCMD_STATUS
@@ -550,7 +565,7 @@ B_TBL_C000_CMD_LST:
 	.dw 0xF1B6, ERRN
 	.db 0xD3                        ; C33D  d3
 	.db "VAL"
-	.dw 0xF162, BCMD_LEN
+	.dw 0xF162, BCMD_VAL
 	.db 0x94                        ; C345  94
 	.db "WAIT"
 	.dw 0xF1B3, ERRN
@@ -658,26 +673,38 @@ P_BANKPTR_2:
 
 
 ;------------------------------------------------------------------------------
-; $C3AB - Operator table for formula evaluation of the subroutines (DE) $D6DF
+; $C3AB - Operator table of the expression evaluation (DE)
+; 17 entries of 5 bytes, searched by SEARCH_OP_TBL; used in CALC_EXPR_13:
+;   +0 character
+;   +1 priority, goes to UH: 84H ^, 83H sign (set by the handler), 82H * /,
+;      81H + -, 80H relations, 70H AND / OR (not in the table), 60H ',',
+;      20H '(', 10H ')', 00H end. The higher one is executed first, equal ones
+;      from left to right, only ^ from right to left.
+;   +2 states (7881H) in which it is allowed: 1DH operand, 22H operator expected,
+;      3FH both (sign or operator)
+;   +3 A for the handler: the new state, for = < > a value to work with
+;   +4 handler address - D755H
+; A04's DEFEVAL searched only the first eight, the operators a typed calculation may
+; go on with.
 ;------------------------------------------------------------------------------
 FVAL_TBLE:
-	.db 0x2B, 0x81, 0x3F, 0x08, 0x00 ; C3AB               + branched to (D755)
-	.db 0x2D, 0x81, 0x3F, 0x08, 0x00 ; C3B0               -     (D755)
-	.db 0x2A, 0x82, 0x22, 0x04, 0xE2 ; C3B5               *     (D837)
-	.db 0x2F, 0x82, 0x22, 0x04, 0xE2 ; C3BA               /     (D837)
-	.db 0x5E, 0x84, 0x22, 0x04, 0xE2 ; C3BF               ^     (D837)
-	.db 0x3D, 0x80, 0x22, 0x04, 0x32 ; C3C4               =     (D787)
-	.db 0x3C, 0x80, 0x22, 0x3D, 0x15 ; C3C9               <     (D76A)
-	.db 0x3E, 0x80, 0x22, 0x3D, 0x29 ; C3CE               >     (D77E)
-	.db 0x0D, 0x00, 0x22, 0x01, 0xE1 ; C3D3               ENTER (D836)
-	.db 0x2C, 0x60, 0x22, 0x01, 0xE2 ; C3D8               ,     (D837)
-	.db 0x28, 0x20, 0x1D, 0x01, 0x0A ; C3DD               (     (D75F)
-	.db 0x29, 0x10, 0x22, 0x20, 0xE2 ; C3E2               )     (D837)
-	.db 0x2E, 0x00, 0x1D, 0x00, 0x58 ; C3E7               .     (D7AD)
-	.db 0x22, 0x00, 0x1D, 0x00, 0x35 ; C3EC               "     (D78A)
-	.db 0x5D, 0xF1, 0x1D, 0x00, 0x5A ; C3F1               π     (D7AF)
-	.db 0x5B, 0xF1, 0x1D, 0x10, 0x64 ; C3F6               √     (D7B9)
-	.db 0x26, 0x00, 0x1D, 0x00, 0x39 ; C3FB               &     (D78E)
+	.db 0x2B, 0x81, 0x3F, 0x08, 0x00 ; C3AB               + binary or sign (D755)
+	.db 0x2D, 0x81, 0x3F, 0x08, 0x00 ; C3B0               - binary or sign (D755)
+	.db 0x2A, 0x82, 0x22, 0x04, 0xE2 ; C3B5               * (D837)
+	.db 0x2F, 0x82, 0x22, 0x04, 0xE2 ; C3BA               / (D837)
+	.db 0x5E, 0x84, 0x22, 0x04, 0xE2 ; C3BF               ^ (D837)
+	.db 0x3D, 0x80, 0x22, 0x04, 0x32 ; C3C4               = (D787)
+	.db 0x3C, 0x80, 0x22, 0x3D, 0x15 ; C3C9               <, also <= and <> (D76A)
+	.db 0x3E, 0x80, 0x22, 0x3D, 0x29 ; C3CE               >, also >= (D77E)
+	.db 0x0D, 0x00, 0x22, 0x01, 0xE1 ; C3D3               ENTER, any other character: end (D836)
+	.db 0x2C, 0x60, 0x22, 0x01, 0xE2 ; C3D8               , (D837)
+	.db 0x28, 0x20, 0x1D, 0x01, 0x0A ; C3DD               ( (D75F)
+	.db 0x29, 0x10, 0x22, 0x20, 0xE2 ; C3E2               ) (D837)
+	.db 0x2E, 0x00, 0x1D, 0x00, 0x58 ; C3E7               . start of a number (D7AD)
+	.db 0x22, 0x00, 0x1D, 0x00, 0x35 ; C3EC               " string literal (D78A)
+	.db 0x5D, 0xF1, 0x1D, 0x00, 0x5A ; C3F1               pi (D7AF)
+	.db 0x5B, 0xF1, 0x1D, 0x10, 0x64 ; C3F6               square root sign (D7B9)
+	.db 0x26, 0x00, 0x1D, 0x00, 0x39 ; C3FB               & hex number (D78E)
 
 
 
@@ -837,11 +864,20 @@ NMI_HANDLER_4:
 
 
 ;------------------------------------------------------------------------------
-; $C49B - (2C) Passes function result to AR-X; A04 $DCA6 moved here
-; Sets (7889H) := 1 (b0: an argument / index list is evaluated, see CALC_EXPR)
-; and evaluates from state A = 1 at CALC_EXPR_5 ((7881H) := 1).
+; $C49B - (2C) Evaluates an index list at Y-Reg, '(' already read, up to its ')'
+; 7889H b0 := 1 marks the list for the evaluator, which then ends in GET_VAR_INDEX
+; at the ')'.  Used for array elements (DEFAULT_VAR_7); A04 also in DIM.
+; PC-1600: moved here from A04 $DCA6.
+;
+;       Inline bytes: D1 = distance to the error branch
+;
+;   Entry parameters: Y-Reg -> first index
+; Modified registers: U = indices as GET_VAR_INDEX (one: UH = 0, UL = it; two:
+;                     UH = first, UL = second); Y-Reg after the ')'; X-Reg, A,
+;                     AR-X, NUMARGS
+;   Error conditions: UH = error code, branch to D1
 ;------------------------------------------------------------------------------
-FUNC_2_ARX:
+EVAL_INDEX_LIST:
 	ldi a,0x01                      ; C49B  b501         (7889H) b0 := 1: inside an argument list
 	sta (0x7889)                    ; C49D  ae7889
 	jmp CALC_EXPR_5                 ; C4A0  bad6e5
@@ -856,38 +892,45 @@ BCMD_LET_10:
 
 
 ;------------------------------------------------------------------------------
-; $C4AF - Trace routine
-; The TRACE vector (C01DH) points here.  (CC) loads X from TRACE_PARAM (788EH)
-; and ends with POP A of XH, so Z = (788EH) is 0.  Z: stop with the trace
-; display through BCMD_STOP_2 (UL = 0); else UH = 0 and back to the caller.
+; $C4AF - Trace routine of the system ROM, called by TRACE (3E)
+; The TRACE vector (C01DH) points here.  Parameter 0 (a line is done): the program
+; stops and the display shows the number of the line and ':' (BCMD_STOP_2 with
+; UL = 0).  Any other parameter: nothing.
+;
+;   Entry parameters: (788EH) = TRACE parameter, Y-Reg = program position
+; Modified registers: UH = 0 (no error), A, X-Reg; parameter 0: does not return
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TRCROUTINE:
-	vej 0xCC                        ; C4AF  cc           X := TRACE_PARAM (788EH); Z: XH = 0
+	vej 0xCC                        ; C4AF  cc           (CC) A := TRACE_PARAM
 	.db lo(TRACE_PARAM)             ; C4B0  8e
-	bzs BCMD_LET_9                  ; C4B1  9b08         (788EH) = 0: trace stop
-	ldi uh,0x00                     ; C4B3  6800
+	bzs BCMD_LET_9                  ; C4B1  9b08         0: stop, UL = 0
+	ldi uh,0x00                     ; C4B3  6800         no error
 	rtn                             ; C4B5  9a
 
 
 
 ;------------------------------------------------------------------------------
 ; $C4B6 - Basic command STOP
-; Saves the break position, sets BREAKPARAM b7 and shows "BREAK IN line" on the
-; LCD (ERRN_4), then (46).  Errors: 1 (anything after STOP).
-; The tail from BCMD_STOP_2 is shared, UL = 2 STOP / BREAK, 1 A04's TRACE ON
-; (dead here), 0 trace stop (TRCROUTINE), which shows "line:" instead.
+; Saves the position for CONT and shows "BREAK IN line".  The end of the routine is
+; shared with TRACE (A04: also the BREAK key and single step); UL says what to show:
+;   0  TRACE: "line:"    1  single step: nothing (dead here)    2  "BREAK IN line"
 ; *** SYSMSG still copies 10 bytes from C35BH (A04 " BREAK IN "), now P_VARNAME
 ; code: the LCD would get 10 garbage bytes whenever STOP runs on the LH5803.
+;
+;   Entry parameters: Y-Reg behind the token
+; Modified registers: all; ends in (46), result class 4 for the Z-80
+;   Error conditions: 1 text after STOP
 ;------------------------------------------------------------------------------
 BCMD_STOP:
-	vej 0xC8                        ; C4B6  c8           more after STOP?  yes: error 1
-	.db BCMD_STOP_1_5-$-1           ; C4B7  0d
+	vej 0xC8                        ; C4B6  c8           (C8) end of the statement?
+	.db BCMD_STOP_1_5-$-1           ; C4B7  0d           no: error 1
 	vmj 0x18                        ; C4B8  cd18         (18) line pointers past this statement
 BCMD_STOP_1:
-	ldi ul,0x02                     ; C4BA  6a02         UL = 2: STOP / BREAK
+	ldi ul,0x02                     ; C4BA  6a02         UL = 2: BREAK IN line
 BCMD_STOP_2:
 	psh u                           ; C4BC  fda8
-	vej 0xD4                        ; C4BE  d4           (D4) AC: break position -> 78AC..
+	vej 0xD4                        ; C4BE  d4           (D4) position -> 78ACH.. for CONT
 	.db 0xAC                        ; C4BF  ac
 	pop u                           ; C4C0  fd2a
 BCMD_STOP_3:
@@ -907,32 +950,38 @@ BCMD_STOP_6:
 	ani #(PC1500_IF_REG),0xFD       ; C4C6  fde9f00bfd   clear LH5810 IRQ flag b1 (PB7, ON key?)
 	bii (SYMB1),0x40                ; C4CB  ed764f40     RUN mode (SYMB1 b6)?
 	vzs 0x42                        ; C4CF  cb42         no: (42) editor warm start
-	bii (BREAKPARAM),0x60           ; C4D1  ed788a60     BREAKPARAM b6 or b5 set?
+	bii (BREAKPARAM),0x60           ; C4D1  ed788a60     PAUSE / PRINT or INPUT waiting (b5, b6)?
 	vzs 0x42                        ; C4D5  cb42         no: (42) editor warm start
-	ldi ul,0x02                     ; C4D7  6a02
+	ldi ul,0x02                     ; C4D7  6a02         UL = 2: BREAK IN line
+
+
+
+;------------------------------------------------------------------------------
+; $C4D9 - Program stopped: save the display and show the message.
+;------------------------------------------------------------------------------
 BCMD_STOP_7:
-	ori (BREAKPARAM),0x80           ; C4D9  eb788a80     BREAKPARAM b7 := 1, b4 := 0
-	ani (BREAKPARAM),0xEF           ; C4DD  e9788aef
+	ori (BREAKPARAM),0x80           ; C4D9  eb788a80     b7: stopped, CONT allowed
+	ani (BREAKPARAM),0xEF           ; C4DD  e9788aef     b4 off
 	psh u                           ; C4E1  fda8
-	sjp SAVE_LCD_CURS               ; C4E3  beee80
+	sjp SAVE_LCD_CURS               ; C4E3  beee80       the program's display -> 7B10H
 	pop u                           ; C4E6  fd2a
 	ldi a,0x01                      ; C4E8  b501
-	sta (DISPARAM)                  ; C4EA  ae7880
-	ani #(PC1500_IF_REG),0xFD       ; C4ED  fde9f00bfd
-	dec ul                          ; C4F2  62           UL was 1?
+	sta (DISPARAM)                  ; C4EA  ae7880       b0: the next key restores the saved display
+	ani #(PC1500_IF_REG),0xFD       ; C4ED  fde9f00bfd   clear the BREAK flag
+	dec ul                          ; C4F2  62           single step (UL = 1)?  C = 0: UL was 0
 	vzs 0x46                        ; C4F3  cb46         yes: (46) editor jump, result class 4
-	ldi yl,0x10                     ; C4F5  5a10         Y -> 7A10H (ARY): text buffer
+	ldi yl,0x10                     ; C4F5  5a10         Y-Reg -> 7A10H: text buffer
 	ldi yh,0x7A                     ; C4F7  587a
-	psh y                           ; C4F9  fd98
-	ldi a,0x3A                      ; C4FB  b53a         ':' after the line number (trace)
-	bcr BCMD_STOP_8                 ; C4FD  8106         UL was 0 (trace stop)?  yes
+	psh y                           ; C4F9  fd98         the Y-Reg ERRN_4 hands to the editor
+	ldi a,0x3A                      ; C4FB  b53a         ':' goes behind the line number (TRACE)
+	bcr BCMD_STOP_8                 ; C4FD  8106         UL was 0: TRACE
 	vmj 0x2A                        ; C4FF  cd2a         (2A) 10 bytes at C35BH, A04 " BREAK IN " ***
 	.db 0x5B                        ; C501  5b
-	.db 0x09                        ; C502  09
-	ldi a,0x20                      ; C503  b520         ' ' after the line number (STOP)
+	.db 0x09                        ; C502  09           10 bytes
+	ldi a,0x20                      ; C503  b520         ' ' goes behind the line number
 BCMD_STOP_8:
-	psh a                           ; C505  fdc8
-	vej 0xCC                        ; C507  cc           X := PREV_LINE (78A2), the line number
+	psh a                           ; C505  fdc8         last character, for ERRN_4
+	vej 0xCC                        ; C507  cc           (CC) X := PREV_LINE, the line number
 	.db lo(PREV_LINE_H)             ; C508  a2
 	jmp ERRN_4                      ; C509  bacd6b       number to the LCD, then (46)
 
@@ -1539,7 +1588,7 @@ BTN_SHCL:
 ; PC-1600: A04's STA (Y) of the '>' prompt is a NOP here, so the LDI is dead.
 ;------------------------------------------------------------------------------
 WARM_START:
-	sjp INBUF_CLR_1                 ; CA58  bed02b       input buffer := 0DH, pointers reset
+	sjp INBUF_CLR_1                 ; CA58  bed02b       input buffer := 0DH, Y -> its start 7BB0H
 	ldi a,0x3E                      ; CA5B  b53e         '>' prompt, no longer stored
 	nop                             ; CA5D  38           *** A04 STA (Y): patched out
 	ani (BREAKPARAM),0xEF           ; CA5E  e9788aef     BREAKPARAM b4 off
@@ -1549,32 +1598,40 @@ WARM_START:
 
 ;------------------------------------------------------------------------------
 ; $CA64 - CL Button
-; C = 1 on entry: clear the LCD first.  Not editing an INPUT answer: as
-; WARM_START.  In INPUT: clear the rest of the buffer; at the buffer start
-; (YL = B0H) put the '?' prompt back and enter EDITOR with A = 0, else A = 40H.
-; PC-1600: no caller in this ROM.
+; Clears the input line; during an INPUT only the answer.
+; PC-1600: no caller in this ROM (the Z-80 runs the editor).
+;
+;   Entry parameters: C = 1 a message is displayed (DISPARAM b7), Y-Reg -> cursor
+;                     position (YH = 7BH)
 ;------------------------------------------------------------------------------
 BUTTON_CL:
-	bcr BUTTON_CL_1                 ; CA64  8101         C = 0: keep the display
+	bcr BUTTON_CL_1                 ; CA64  8101         no message: the display is redrawn anyway
 	vej 0xF2                        ; CA66  f2           clear the LCD
 BUTTON_CL_1:
 	sjp INPUT_EDITED                ; CA67  bed011       editing an INPUT answer (C = 1)?
 	bcr WARM_START                  ; CA6A  9114         no: warm start
-	sjp INBUF_CLR                   ; CA6C  bed021       rest of the input buffer := 0DH
-	ldi a,0x40                      ; CA6F  b540
-	cpi yl,0xB0                     ; CA71  5eb0         Y at the buffer start?
+	sjp INBUF_CLR                   ; CA6C  bed021       Y -> start of the answer, all from there 0DH
+	ldi a,0x40                      ; CA6F  b540         DISPARAM b6: cursor on behind the prompt
+	cpi yl,0xB0                     ; CA71  5eb0         answer at the buffer start (no text or ',')?
 	bzr EDITOR                      ; CA73  8905         no: EDITOR with A = 40H
 BUTTON_CL_2:
-	ldi a,0x3F                      ; CA75  b53f         yes: '?' INPUT prompt into the buffer
+	ldi a,0x3F                      ; CA75  b53f         yes: '?' prompt
 	sta (y)                         ; CA77  1e
 BUTTON_CL_3:
-	ldi a,0x00                      ; CA78  b500
+	ldi a,0x00                      ; CA78  b500         DISPARAM 0: no cursor yet
 
 
 
 ;------------------------------------------------------------------------------
 ; $CA7A - (44) Editor (display is retained)
-; DISPARAM := A, then on through EDITOR_1 and EDITOR_JUMP.
+; PC-1600: DISPARAM := A, then through EDITOR_1 and EDITOR_JUMP back to the Z-80.
+;
+;   Entry parameters: A = DISPARAM: b7 message shown, b6 line being edited, cursor
+;                     on, b5 result shown, b4 program line, b3 reserve text,
+;                     b2 ':' behind the line number, b1 PRINT waiting, b0 reserve
+;                     template shown instead (the display is saved);
+;                     Y-Reg -> cursor position or end of the text
+; Modified registers: does not return
 ;------------------------------------------------------------------------------
 EDITOR:
 	sta (DISPARAM)                  ; CA7A  ae7880       A -> DISPARAM (display at READY)
@@ -1595,9 +1652,9 @@ EDITOR_1:
 ; (EXC_RET4) instead of running the PC-1500 editor.
 ;------------------------------------------------------------------------------
 EDITOR_JUMP:
-	ani (CURR_LINE_L),0x00          ; CA80  e9789d00     current line number := 0
+	ani (CURR_LINE_L),0x00          ; CA80  e9789d00     line number 0 = direct mode
 	ani (CURR_LINE_H),0x00          ; CA84  e9789c00
-	ani (SYMB0),0xFE                ; CA88  e9764efe     SYMB0 b0 off (BUSY?)
+	ani (SYMB0),0xFE                ; CA88  e9764efe     BUSY off
 	jmp EXC_RET4                    ; CA8C  bac412       result class 4: the editor would run
 KSTR_87:
 	.db 0x0A, 0x14, 0x76, 0x61, 0x19, 0xA1 ; CA8F
@@ -1797,16 +1854,14 @@ BCMD_STATUS_CALC:
 
 
 ;------------------------------------------------------------------------------
-; $CC86 - Find the first program byte of a line number
-; FIND_LINE checks first that a program exists; FIND_LINE_1 reads an optional
-; line number (or label) at Y-Reg: none or 0 -> the program start (UL = 0), else
-; the line is searched (UL = 1).  PC-1600: no caller in this ROM.
-;       Inline bytes: D1 = distance to the not-found / error exit
-;   Entry parameters: Y-Reg -> the parameters in the input buffer or program
-; Modified registers: found: return after D1 with C = 1, UL = 0 / 1
-;                     no program: return after D1 with C = 0
-;   Error conditions: not found or bad number: branch to D1, UH = error
-;                     (1 syntax, 11 line not found, 19 range)
+; $CC86 - Finds address of the 1st program byte of a line number
+; As FIND_LINE_1, but returns with C = 0 if there is no program.
+; PC-1600: no caller in this ROM.
+;
+;       Inline bytes: D1 = distance to the error exit
+;   Entry parameters: Y-Reg -> argument in input buffer or program
+; Modified registers: C = 1 found, then as FIND_LINE_1; C = 0 no program
+;   Error conditions: as FIND_LINE_1
 ;------------------------------------------------------------------------------
 FIND_LINE:
 	sjp STATUS_2_UREG               ; CC86  bedff3       U = program size, C = 0: none
@@ -1815,23 +1870,37 @@ FIND_LINE:
 
 
 ;------------------------------------------------------------------------------
-; $CC8B - Searches for line number
+; $CC8B - Finds the line given by a line number, label or nothing
+; Without argument, or for 0, the first line of the program.  In a running program
+; a number above the current line is searched from there, in direct mode always from
+; the program start.
+; The CE-150 calls CC9CH (BA11H) when CHAIN has loaded a program: AR-X = line or
+; label (0: first line), CURR_LINE = 0 and YH = 0, the mark for "no text at Y-Reg".
+;
+;       Inline bytes: D1 = distance to the error exit
+;   Entry parameters: Y-Reg -> argument
+; Modified registers: C = 1; UL = 1 line searched, 0 first line taken;
+;                     SRCH_LINE, SRCH_ADD (text), SRCH_TOP; Y-Reg past the
+;                     delimiter; X-Reg, UH, A, AR-X, AR-Y
+;   Error conditions: branch to D1 with UH = 1 text after the argument, 11 not
+;                     found (number: C = 1 if a higher line exists, SRCH_ADD ->
+;                     its text), 19 number above 65279, or the expression's error
 ;------------------------------------------------------------------------------
 FIND_LINE_1:
-	vej 0xC8                        ; CC8B  c8           a line number follows?
+	vej 0xC8                        ; CC8B  c8           no argument?
 	.db FIND_LINE_3-$-1             ; CC8C  09
 FIND_LINE_2:
-	vmj 0x12                        ; CC8D  cd12         no: X = program start
+	vmj 0x12                        ; CC8D  cd12         none, or 0: X = program start
 	sjp PRG_SEARCH                  ; CC8F  bed0b4
 	ldi ul,0x00                     ; CC92  6a00         UL = 0: from the start
 	bch FIND_LINE_8                 ; CC94  8e24
 FIND_LINE_3:
-	vej 0xC6                        ; CC96  c6
+	vej 0xC6                        ; CC96  c6           back to its first character
 	vmj 0x2E                        ; CC97  cd2e         evaluate it, error: to D1
 	.db FIND_LINE_10-$-1            ; CC99  25
 	vej 0xC8                        ; CC9A  c8           anything after it: error 1
 	.db FIND_LINE_9-$-1             ; CC9B  21
-	vej 0xD0                        ; CC9C  d0           line number -> U, bad: to D1
+	vej 0xD0                        ; CC9C  d0           line number or label -> U (CHAIN's entry)
 	.db 0x82                        ; CC9D  82
 	.db FIND_LINE_10-$-1            ; CC9E  20
 	lda ul                          ; CC9F  24           line 0?
@@ -1842,9 +1911,9 @@ FIND_LINE_4:
 	vej 0xD8                        ; CCA5  d8           direct (calculator) mode?
 	bzr FIND_LINE_6                 ; CCA6  890d         no (running): search from here
 	vmj 0x12                        ; CCA8  cd12         X = program start
-	lda yh                          ; CCAA  94           YH = 0?
+	lda yh                          ; CCAA  94           YH = 0: called for CHAIN?
 	bzr FIND_LINE_5                 ; CCAB  8902
-	vej 0xCC                        ; CCAD  cc           yes: X = BASPRG_ST ?
+	vej 0xCC                        ; CCAD  cc           yes: the program in RAM, not a module's
 	.db lo(BASPRG_ST_H)             ; CCAE  65
 FIND_LINE_5:
 	sjp LINE_SEARCH_3               ; CCAF  bed2ec       search U from X, not found: to D1
@@ -2042,20 +2111,25 @@ ERRN_1_1:
 
 
 ;------------------------------------------------------------------------------
-; $CD6B - STOP: show the "BREAK" message with the line number and back to the Z-80
-; From BCMD_STOP: X = the line number, the stack holds the message buffer
-; (7A10H) and the character to append after the number (':' or ' ').
+; $CD6B - Message with a line number; STOP and TRACE enter here (from C509H)
+; Adds the number and one character to the text at 7A10H and shows it.
+; PC-1600: (46) then goes back to the Z-80 with result class 4.
+;
+;   Entry parameters: X-Reg = line number, Y-Reg -> behind the text so far; stack:
+;                     the character for behind the number (' ' or ':'), below it
+;                     the Y-Reg for (46), 7A10H (pushed at C4F9H)
+; Modified registers: does not return
 ;------------------------------------------------------------------------------
 ERRN_4:
-	sjp CONV_UREG_1                 ; CD6B  bedd2f       line number -> ASCII at (Y)
-	.db 0x40                        ; CD6E  40           mode byte 40H of CONV_UREG_1
-	pop a                           ; CD6F  fd8a         the character pushed by BCMD_STOP
+	sjp CONV_UREG_1                 ; CD6B  bedd2f       X as decimal digits -> (Y)
+	.db 0x40                        ; CD6E  40           inline byte 40H of the call: ASCII
+	pop a                           ; CD6F  fd8a         ' ' or ':'
 	sin y                           ; CD71  51
 ERRN_5:
-	ani (y),0x00                    ; CD72  5900
-	ldx y                           ; CD74  fd18         X = end of the text
-	pop y                           ; CD76  fd1a         Y = start of the text (7A10H)
-	sjp TXT_2_LCD_2                 ; CD78  beef5b       text -> LCD
+	ani (y),0x00                    ; CD72  5900         00H behind the text
+	ldx y                           ; CD74  fd18         X -> end of the text
+	pop y                           ; CD76  fd1a         Y-Reg for (46): 7A10H
+	sjp TXT_7A10_2_LCD              ; CD78  beef5b       show the text from 7A10H
 	vmj 0x46                        ; CD7B  cd46         (46): result class 4
 
 
@@ -2277,15 +2351,15 @@ STATUS_SLOT_3:
 
 
 ;------------------------------------------------------------------------------
-; $CE87 - Determine the reserve key code of a function key
-; Code = key number (1-6) + 00H level I, 10H level II, 08H level III, from the
-; RESERVE symbol lit in SYMB0 (b5 II, b4 III; none: level I).
+; $CE87 - Determines the reserve key code of a function key for the visible level
+; Code = key number 1-6, + 10H for level II, + 08H for level III.
 ; PC-1600: no caller in this ROM.
 ;
-;   Entry parameters: UL = character code of the key, C = 0
-; Modified registers: (7884) (CURVARADD_L used as key code) and A = the code;
-;                     U-Reg
-;   Error conditions: none
+;   Entry parameters: UL = code of the key (its low 3 bits are the key number),
+;                     C = 0; level from the annunciators 764EH
+; Modified registers: (7884H) = A = reserve key code, UL += 10H,
+;                     UH = key number
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 RES_KEY_CODE:
 	ldi a,0x10                      ; CE87  b510         UL + 10H
@@ -2293,13 +2367,13 @@ RES_KEY_CODE:
 	sta ul                          ; CE8A  2a
 	ani a,0x07                      ; CE8B  b907         key number 1-6
 	sta uh                          ; CE8D  28
-	lda (SYMB0)                     ; CE8E  a5764e       RESERVE II / III symbol bits
+	lda (SYMB0)                     ; CE8E  a5764e       b5 = level II, b4 = level III
 	ani a,0x30                      ; CE91  b930
 	cpi a,0x30                      ; CE93  b730         both lit?
 	bcr RES_KEY_CODE_1              ; CE95  8102
 	ldi a,0x20                      ; CE97  b520         yes: take level II
 RES_KEY_CODE_1:
-	shr                             ; CE99  d5           00 / 08H / 10H level offset
+	shr                             ; CE99  d5           level II 10H, III 08H, I 00H
 	adc uh                          ; CE9A  a2           + key number
 	sta (CURVARADD_L)               ; CE9B  ae7884
 	rtn                             ; CE9E  9a
@@ -2310,11 +2384,11 @@ RES_KEY_CODE_1:
 ; $CE9F - (38) Reserve memory start address +8
 ; (7860) = FFH: no module, the reserve memory is at (7863) RAM start page;
 ; else (7860) is the page of the reserve memory in the module (protected).
-;   Entry parameters: none
 ;
-; Modified registers: X-Reg = page:08H (start of the level I text)
-;                    A = (7860) rotated left (module) or (7863) (RAM),
-;                    UH = 18H (error 24) in both cases
+;   Entry parameters: None
+; Modified registers: X-Reg = page:08H (start of the level I text),
+;                     UH = 18H (error 24) in both cases,
+;                     A = (7860) rotated left (module) or (7863) (RAM)
 ;   Error conditions: C = 0: module (protected), C = 1: RAM
 ;------------------------------------------------------------------------------
 RSRV_MEM_START:
@@ -2332,15 +2406,15 @@ RSRV_MEM_START_1:
 
 
 ;------------------------------------------------------------------------------
-; $CEAF - Start of the reserve text of the level shown in the display
-; Level I (SYMB0 b6) page:08H, II (b5) page:22H, III page:3CH (26 bytes each).
-;   Entry parameters: none
+; $CEAF - X-Reg -> template of the reserve level shown in the annunciators (I, II, III)
+; 26 bytes each at page:08H, 22H and 3CH of the reserve memory.
 ;
-; Modified registers: X-Reg -> the text, U-Reg, A
-;   Error conditions: C = 0: reserve memory in a module (protected)
+;   Entry parameters: None
+; Modified registers: X-Reg -> template, A = XL = UL, UH = 18H (error 24)
+;   Error conditions: C = 0: reserve memory in a protected module, C = 1: in RAM
 ;------------------------------------------------------------------------------
 RSRV_TXT:
-	lda (SYMB0)                     ; CEAF  a5764e
+	lda (SYMB0)                     ; CEAF  a5764e       I b6, II b5, III b4
 	ldi ul,0x08                     ; CEB2  6a08         level I text offset
 	rol                             ; CEB4  db
 	rol                             ; CEB5  db           C = b6: level I?
@@ -2359,12 +2433,12 @@ RSRV_TXT_1:
 
 ;------------------------------------------------------------------------------
 ; $CEC4 - Search a reserve key code in the reserve memory (from page:56H)
-;   Entry parameters: XH = reserve memory page, (7884) = the key code
-;                     (01H-16H: I 01-06, II 11-16, III 09-0E for F1-F6)
-; Modified registers: X-Reg -> after the code byte found (or after the 00
-;                     end mark), A
-;   Error conditions: C = 1 found, C = 0 not found (Z = 1 in both cases; the
-;                     old header said C and Z = 0 when not found)
+; Each definition is a code byte (below 20H) and its text; 00H ends the list.
+;
+;   Entry parameters: XH = reserve memory page, (7884H) = key code
+;                     (01H-06H level I, 11H-16H level II, 09H-0EH level III)
+; Modified registers: X-Reg -> behind the code found or the 00H end mark, A
+;   Error conditions: C = 1 found, C = 0 not found; Z = 1 in both cases
 ;------------------------------------------------------------------------------
 RESKEY_SRCH:
 	ldi xl,0x56                     ; CEC4  4a56         key definitions from page:56H
@@ -2380,23 +2454,21 @@ RESKEY_SRCH_2:
 
 
 ;------------------------------------------------------------------------------
-; $CED0 - Change a reserve key assignment
-; Deletes the old definition of the key (the rest moves down), then appends
-; code + new text + 00 at the end of the definitions (page:56H-C4H).
-; PC-1600: no caller in this ROM.
+; $CED0 - Change reserve key assignment
+; Deletes the old definition of the key, closes the gap and appends the new one
+; (code, text, 00H).  An empty text only deletes.
+; PC-1600: no caller in this ROM; the CE-158 jumps here from its SETUP (8ACCH).
 ;
-;   Entry parameters: (7884) = key code, AR-X = CSI of the new text
-; Modified registers: X-Reg -> after the text, Y-Reg -> the new 00 end mark,
-;                     A, U-Reg
-;   Error conditions: C = 1 and UH = 13: no room (the old definition is deleted
-;                     already); C = 1 and UH = 24: reserve memory in a module.
-;                     An empty text only deletes (C = 0).
+;   Entry parameters: (7884H) = key code, AR-X = CSI of the new text
+; Modified registers: X-Reg, Y-Reg -> new 00H end mark, U-Reg, A
+;   Error conditions: C = 1 and UH = 13 no room (the old definition is gone),
+;                     UH = 24 reserve memory in a protected module
 ;------------------------------------------------------------------------------
 TXFR_RSV_KEY:
 	vmj 0x38                        ; CED0  cd38         X = reserve memory, C = 0: module
 	bcr TXFR_RSV_TXT_3              ; CED2  8151         module: protected, C = 1
 	sjp RESKEY_SRCH                 ; CED4  becec4       old definition of the key?
-	stx y                           ; CED7  fd5a
+	stx y                           ; CED7  fd5a         Y behind the old code byte
 	bcr TXFR_RSV_KEY_4              ; CED9  8117         none: Y after the 00 end
 	ldi a,0x1F                      ; CEDB  b51f
 TXFR_RSV_KEY_1:
@@ -2411,7 +2483,7 @@ TXFR_RSV_KEY_2:
 	tin                             ; CEE6  f5           move the rest down over it
 	lop ul,TXFR_RSV_KEY_2           ; CEE7  8803
 	ldi ul,0x6F                     ; CEE9  6a6f         at most 70H bytes
-	ldi yl,0x56                     ; CEEB  5a56
+	ldi yl,0x56                     ; CEEB  5a56         Y -> start of the definitions, page:56H
 TXFR_RSV_KEY_3:
 	lin y                           ; CEED  55           find the 00 end mark
 	bzs TXFR_RSV_KEY_4              ; CEEE  8b02
@@ -2422,15 +2494,15 @@ TXFR_RSV_KEY_4:
 	ldi uh,0x0D                     ; CEF4  680d         error 13 (no room)
 	dec ul                          ; CEF6  62           length 0?
 	bcr TXFR_RSV_KEY_6              ; CEF7  8111         yes: deleted only, C = 0
-	lda yl                          ; CEF9  14
+	lda yl                          ; CEF9  14           its last byte = Y + length (C = 1 from DEC)
 	adc ul                          ; CEFA  22
 	bcs TXFR_RSV_KEY_6              ; CEFB  830d         beyond the page: C = 1
-	cpi a,0xC4                      ; CEFD  b7c4         reaches page:C4H?
+	cpi a,0xC4                      ; CEFD  b7c4         no room for the 00H mark up to page:C4H?
 	bcs TXFR_RSV_KEY_6              ; CEFF  8309         yes: no room, C = 1
-	lda (CURVARADD_L)               ; CF01  a57884
+	lda (CURVARADD_L)               ; CF01  a57884       key code
 	sin y                           ; CF04  51
 TXFR_RSV_KEY_5:
-	tin                             ; CF05  f5
+	tin                             ; CF05  f5           text
 	lop ul,TXFR_RSV_KEY_5           ; CF06  8803
 	ani (y),0x00                    ; CF08  5900         new 00 end mark
 TXFR_RSV_KEY_6:
@@ -2439,12 +2511,13 @@ TXFR_RSV_KEY_6:
 
 
 ;------------------------------------------------------------------------------
-; $CF0B - Store the reserve text of the level shown in the display
-; At most 26 (1AH) bytes; a shorter text gets a 00 end mark.
+; $CF0B - Stores the template text of the visible reserve level
+; At most 26 bytes; a shorter text gets a 00H end mark.
 ; PC-1600: no caller in this ROM.
-;   Entry parameters: AR-X = CSI of the text, RESERVE symbol of the level lit
-; Modified registers: All registers
-;   Error conditions: C = 0 stored, C = 1 reserve memory in a module (UH = 24)
+;
+;   Entry parameters: AR-X = CSI of the text; level from the annunciators 764EH
+; Modified registers: X-Reg, Y-Reg, U-Reg, A; C = 0 stored
+;   Error conditions: C = 1 and UH = 24: reserve memory in a protected module
 ;------------------------------------------------------------------------------
 TXFR_RSV_TXT:
 	sjp RSRV_TXT                    ; CF0B  beceaf       X -> the level's text, C = 0: module
@@ -2452,9 +2525,9 @@ TXFR_RSV_TXT:
 	stx y                           ; CF10  fd5a
 	vej 0xDC                        ; CF12  dc           X -> text, UL = A = length
 	ldi uh,0x00                     ; CF13  6800
-	cpi a,0x1A                      ; CF15  b71a         26 bytes or more?
+	cpi a,0x1A                      ; CF15  b71a         longer than 25?
 	bcr TXFR_RSV_TXT_1              ; CF17  8103
-	ldi ul,0x1A                     ; CF19  6a1a         yes: cut to 26
+	ldi ul,0x1A                     ; CF19  6a1a         yes: 26 at most
 	sta uh                          ; CF1B  28           UH <> 0: no end mark
 TXFR_RSV_TXT_1:
 	sjp SYSMSG_3                    ; CF1C  bed049       copy UL bytes X -> Y
@@ -2471,34 +2544,42 @@ TXFR_RSV_TXT_3:
 
 
 ;------------------------------------------------------------------------------
-; $CF27 - Transfer, delete or insert a program line from the input buffer
-; The buffer (YH:B0H) holds "line number text 0DH".  An existing line of that
-; number is deleted; a non-empty text is inserted as a new line in order.
-; PC-1600: no caller in this ROM (the Z-80 edits the program).
-;       Inline bytes: D1 done without inserting (empty text)
-;                     D2 line number not allowed, or no room (UH = 13)
-;                     D3 the buffer does not start with a line number
-;                     D4 the line was stored
-;   Entry parameters: YH = page of the buffer, X-Reg -> the 0DH at its end
-; Modified registers: All registers; the program pointers are adapted
-;   Error conditions: as above (exit D2: error 13, or UH from DEC_2_HEX)
+; $CF27 - Stores, replaces or deletes a program line from the input buffer
+; The line number at 7BB0H decides where; a line with that number is deleted, then
+; the new text is inserted unless it is empty.  The search starts at BASPRG_EDT.
+; All BASIC pointers are reset (INIT_SYS_ADDR_1); dimensioned variables are
+; deleted if the program grows into them: then D4 is left with C = 1.
+; *** 65280-65539 as line number leave through D3, not D2: DEC_2_HEX returns
+; Z = 1 with its error, and Z is tested first (A04: the line is executed instead).
+; PC-1600: no caller in this ROM (the Z-80 edits the program).  The CE-158 enters
+; at CF3AH: X-Reg as below, Y-Reg -> text, U-Reg = number, C = 0.
+;
+;       Inline bytes: D1 = distance: no text, a line with this number was deleted
+;                     D2 = distance: error in UH
+;                     D3 = distance: no line number (or 0) at the start
+;                     D4 = distance: line stored
+;   Entry parameters: X-Reg -> the 0DH behind the tokenized line, YH = 7BH
+; Modified registers: all, Y-Reg too; BASPRG_END, SRCH_LINE, SRCH_ADD (the line);
+;                     D4: UH = low address of the text in the buffer, C = 1:
+;                     dimensioned variables had to be deleted
+;   Error conditions: D2: UH = 13 no room, 30 line number above 65539
 ;------------------------------------------------------------------------------
 PRGLINE_TDI:
 	psh x                           ; CF27  fd88
 	ldi yl,0xB0                     ; CF29  5ab0         Y -> buffer start
 	sjp DEC_2_HEX                   ; CF2B  bed3d5       line number -> U
-	bzr PRGLINE_TDI_1               ; CF2E  8904         line number 0 or none?
-	ldi a,0x02                      ; CF30  b502         exit D3: no line number
+	bzr PRGLINE_TDI_1               ; CF2E  8904         Z = 0: a number (or error 30 by overflow)
+	ldi a,0x02                      ; CF30  b502         0, none or 65280-65539: exit D3
 	bch PRGLINE_TDI_7               ; CF32  8e94
 PRGLINE_TDI_1:
 	ldi a,0x01                      ; CF34  b501         exit D2
-	bcs PRGLINE_TDI_7               ; CF36  8390         above FEFFH (UH = 30): exit D2
+	bcs PRGLINE_TDI_7               ; CF36  8390         65540 or more (UH = 30): exit D2
 	pop x                           ; CF38  fd0a         X -> the 0DH
 	lda xl                          ; CF3A  04           A = text length - 1 (C = 0)
 	sbc yl                          ; CF3B  10
-	psh y                           ; CF3C  fd98
+	psh y                           ; CF3C  fd98         the text behind the line number
 	psh a                           ; CF3E  fdc8
-	psh u                           ; CF40  fda8
+	psh u                           ; CF40  fda8         line number
 	sjp INIT_SYS_ADDR_1             ; CF42  becfd0       reset the system pointers
 	pop u                           ; CF45  fd2a
 	psh u                           ; CF47  fda8
@@ -2529,7 +2610,7 @@ PRGLINE_TDI_2:
 	.db lo(BASPRG_END_H)            ; CF68  67
 	bch PRGLINE_TDI_9               ; CF69  8e06
 PRGLINE_TDI_8:
-	pop x                           ; CF6B  fd0a         not found: nothing to delete
+	pop x                           ; CF6B  fd0a         not found: X = the line number
 	vej 0xCA                        ; CF6D  ca           line number -> SRCH_LINE
 	.db lo(SRCH_LINE_H)             ; CF6E  a8
 	vej 0xCC                        ; CF6F  cc
@@ -2543,11 +2624,11 @@ PRGLINE_TDI_9:
 	psh a                           ; CF76  fdc8
 	adi a,0x04                      ; CF78  b304         + number, length, 0DH
 	stx y                           ; CF7A  fd5a         Y = new program end
-	adr y                           ; CF7C  fdda
+	adr y                           ; CF7C  fdda         Y = program end after the insertion
 	lda yh                          ; CF7E  94           beyond the RAM end?
 	cpa (RAM_END_H)                 ; CF7F  a77864
 	bcs PRGLINE_TDI_6               ; CF82  833e         yes: error 13, exit D2
-	psh y                           ; CF84  fd98
+	psh y                           ; CF84  fd98         new program end
 	vej 0xCC                        ; CF86  cc           X = text start of the next line
 	.db lo(SRCH_ADD_H)              ; CF87  a6
 	dec x                           ; CF88  46
@@ -2582,15 +2663,15 @@ PRGLINE_TDI_3:
 	inc a                           ; CFAB  dd           length byte (text + 0DH)
 	sin y                           ; CFAC  51
 	pop x                           ; CFAD  fd0a         X -> the text in the buffer
-	lda xl                          ; CFAF  04
+	lda xl                          ; CFAF  04           low address of the text, for the caller
 	sta uh                          ; CFB0  28
 PRGLINE_TDI_4:
 	tin                             ; CFB1  f5           copy text and 0DH
 	lop ul,PRGLINE_TDI_4            ; CFB2  8803
-	sjp DEL_DIM_VAR_1               ; CFB4  bed09c       arrays overlapping the program: delete
+	sjp DEL_DIM_VAR_1               ; CFB4  bed09c       C = 1 if variables had to go
 	ldi a,0x03                      ; CFB7  b503         exit D4: stored
 PRGLINE_TDI_5:
-	pop x                           ; CFB9  fd0a
+	pop x                           ; CFB9  fd0a         X -> D1, the return address
 
 ; Exit: continue at the distance in inline byte D(A+1).
 	adr x                           ; CFBB  fdca         X -> D(A+1)
@@ -2598,7 +2679,7 @@ PRGLINE_TDI_5:
 	adr x                           ; CFBE  fdca
 	stx p                           ; CFC0  fd5e         jump there
 PRGLINE_TDI_6:
-	pop a                           ; CFC2  fd8a
+	pop a                           ; CFC2  fd8a         drop the text length
 	ldi uh,0x0D                     ; CFC4  680d         error 13
 	ldi a,0x01                      ; CFC6  b501         exit D2
 PRGLINE_TDI_7:
@@ -2609,6 +2690,10 @@ PRGLINE_TDI_7:
 
 ;------------------------------------------------------------------------------
 ; $CFCC - Initializes system addresses and turns TRACE off
+;
+;   Entry parameters: None
+; Modified registers: X-Reg, U-Reg, A and the cells of INIT_SYS_ADDR_1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INIT_SYS_ADDR:
 	ani (TRACE_ON),0x00             ; CFCC  e9788d00     TRACE off
@@ -2617,16 +2702,24 @@ INIT_SYS_ADDR:
 
 ;------------------------------------------------------------------------------
 ; $CFD0 - Initialization of system addresses
-; DATA pointer to the first line, last / error line numbers, ERL, WAIT,
-; cursor and USING state cleared, ON ERROR off, then (3A).
+; DATA pointer to the first line; previous and error line number, ERL, WAIT,
+; cursor and USING state := 0; ON ERROR off, then (3A).
+;
+;   Entry parameters: None
+; Modified registers: X-Reg, U-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INIT_SYS_ADDR_1:
-	vmj 0x12                        ; CFD0  cd12         X = program start
+	vmj 0x12                        ; CFD0  cd12         (12) X := program start
 
 
 
 ;------------------------------------------------------------------------------
-; $CFD2 - Entry with X = program start (from $D00F)
+; $CFD2 - As INIT_SYS_ADDR_1, with the program start given (from INIT_SYS_ADDR_6)
+;
+;   Entry parameters: X-Reg = program start
+; Modified registers: X-Reg, U-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INIT_SYS_ADDR_2:
 	inc x                           ; CFD2  44           X -> text of the first line
@@ -2638,7 +2731,7 @@ INIT_SYS_ADDR_2:
 	vej 0xCA                        ; CFD9  ca           -> DATA pointer
 	.db lo(DATA_PTR_H)              ; CFDA  be
 	ldi a,0x00                      ; CFDB  b500
-	ldi ul,0xA2                     ; CFDD  6aa2         previous line number := 0
+	ldi ul,0xA2                     ; CFDD  6aa2         UH = 78H from (CA): previous line number := 0
 	sin u                           ; CFDF  61
 	sin u                           ; CFE0  61
 	ldi ul,0xB4                     ; CFE1  6ab4         error line number := 0
@@ -2660,7 +2753,12 @@ INIT_SYS_ADDR_3:
 
 
 ;------------------------------------------------------------------------------
-; $CFF7 - Initializes FOR / GOSUB pointers.  Turns ON ERROR off
+; $CFF7 - Turns ON ERROR off and resets the FOR / GOSUB stacks
+; ON_ERR_ADD b7 := 1, then falls into (3A).
+;
+;   Entry parameters: None
+; Modified registers: A = 38H, ON_ERR_ADD_H and the cells of (3A)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INIT_SYS_ADDR_4:
 	ori (ON_ERR_ADD_H),0x80         ; CFF7  eb78b880     b7: no ON ERROR address
@@ -2668,11 +2766,17 @@ INIT_SYS_ADDR_4:
 
 
 ;------------------------------------------------------------------------------
-; $CFFB - (3A) basic-stack keyboard and input status
+; $CFFB - (3A) Resets the FOR and GOSUB stacks, BREAKPARAM and the cursor control
+; FORNXT_STK_PTR := 38H and GOSB_STK_PTR_L := FFH (both empty), BREAKPARAM := 0,
+; CURS_CTRL b7-b5 := 0.
+;
+;   Entry parameters: None
+; Modified registers: A = 38H
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INIT_SYS_ADDR_5:
 	ani (CURS_CTRL),0x1F            ; CFFB  e97b0e1f     cursor control b7-5 off
-	ani (BREAKPARAM),0x00           ; CFFF  e9788a00     no BREAK pending
+	ani (BREAKPARAM),0x00           ; CFFF  e9788a00     no BREAK pending, no INPUT in progress
 	ori (GOSB_STK_PTR_L),0xFF       ; D003  eb7891ff     GOSUB stack empty (pointer FFH)
 	ldi a,0x38                      ; D007  b538         FOR stack empty (pointer 38H)
 	sta (FORNXT_STK_PTR)            ; D009  ae7890
@@ -2681,9 +2785,14 @@ INIT_SYS_ADDR_5:
 
 
 ;------------------------------------------------------------------------------
-; $D00D - Initialise the program pointers from the start of the current program
-; X := SRCH_TOP, then INIT_SYS_ADDR_2 sets DATA_PTR to its first line
-; and clears ERL, the error and FOR / GOSUB pointers.
+; $D00D - Initialises the program pointers from the start of the current program
+; X := SRCH_TOP, then INIT_SYS_ADDR_2 sets DATA_PTR to its first line, clears the
+; previous / error line numbers, ERL, WAIT, cursor and USING state, turns
+; ON ERROR off and resets the FOR / GOSUB stacks.
+;
+;   Entry parameters: SRCH_TOP
+; Modified registers: X, U, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INIT_SYS_ADDR_6:
 	vej 0xCC                        ; D00D  cc           X := SRCH_TOP (program of the last search)
@@ -2694,18 +2803,19 @@ INIT_SYS_ADDR_6:
 
 ;------------------------------------------------------------------------------
 ; $D011 - Is an INPUT statement waiting for its entry?
-; C = 1 only in RUN mode (SYMB1 b6) with BREAKPARAM b7 clear and b6 set.
+; C = 1 only in RUN mode (764FH b6) with BREAKPARAM b7 clear and b6 set.
+; A04 also has an entry behind the test for RUN mode (D017H), unused here.
 ;
-;   Entry parameters: none
-; Modified registers: A, flags
-;   Error conditions: none (CY = INPUT entry in progress)
+;   Entry parameters: None
+; Modified registers: A, C = 1 while an INPUT is being edited
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INPUT_EDITED:
 	bii (SYMB1),0x40                ; D011  ed764f40     RUN mode?
 	bzs INPUT_EDITED_1              ; D015  8b08         no: NC
 
 ; In RUN mode the INPUT state is in BREAKPARAM b7 / b6.
-	lda (BREAKPARAM)                ; D017  a5788a       b7 -> C
+	lda (BREAKPARAM)                ; D017  a5788a       BREAKPARAM b7 -> C
 	shl                             ; D01A  d9
 	bcs INPUT_EDITED_1              ; D01B  8302         b7 set: NC
 	rol                             ; D01D  db           C := b6
@@ -2717,8 +2827,12 @@ INPUT_EDITED_1:
 
 
 ;------------------------------------------------------------------------------
-; $D021 - Fill the input buffer from INBUFPTR_L to its end (7BFFH) with 0DH
-; X and Y low := INBUFPTR_L (XH / YH must hold 7BH, XH is set below).
+; $D021 - Fills the input buffer from INBUFPTR_L to its end (7BFFH) with 0DH
+; Y -> the first cleared byte if YH = 7BH on entry (only YL is set).
+;
+;   Entry parameters: INBUFPTR_L
+; Modified registers: YL = INBUFPTR_L, X = 7C00H, UL = FFH, A = 0DH
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INBUF_CLR:
 	lda (INBUFPTR_L)                ; D021  a5788b
@@ -2731,12 +2845,12 @@ INBUF_CLR:
 
 
 ;------------------------------------------------------------------------------
-; $D02B - Clear the input buffer with 0DH and reset its pointers
+; $D02B - Clears the input buffer with 0DH and resets its pointer
 ; INBUFPTR_L := B0H, Y -> 7BB0H, 7BB0H-7BFFH := 0DH.
 ;
-;   Entry parameters: none
-; Modified registers: X, Y, UL, A; input buffer and INBUFPTR_L
-;   Error conditions: none
+;   Entry parameters: None
+; Modified registers: Y = 7BB0H, X = 7C00H, UL = FFH, A = 0DH, INBUFPTR_L
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INBUF_CLR_1:
 	ldi a,0xB0                      ; D02B  b5b0         buffer start 7BB0H
@@ -2745,7 +2859,11 @@ INBUF_CLR_1:
 
 
 ;------------------------------------------------------------------------------
-; $D030 - Clear the input buffer with 0DH, Y -> its start 7BB0H
+; $D030 - Clears the input buffer with 0DH, Y -> its start 7BB0H
+;
+;   Entry parameters: None
+; Modified registers: Y = 7BB0H, X = 7C00H, UL = FFH, A = 0DH
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INBUF_CLR_2:
 	ldi yl,0xB0                     ; D030  5ab0
@@ -2754,11 +2872,16 @@ INBUF_CLR_2:
 
 
 ;------------------------------------------------------------------------------
-; $D034 - Fill the input buffer 7BB0H-7BFFH (80 bytes) with 0DH
+; $D034 - Clears the input buffer with 0DH, Y untouched
+; 80 bytes, 7BB0H-7BFFH (A04: 81, one byte past the buffer).
+;
+;   Entry parameters: None
+; Modified registers: X = 7C00H, UL = FFH, A = 0DH
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INBUF_CLR_3:
 	ldi xl,0xB0                     ; D034  4ab0
-	ldi ul,0x4F                     ; D036  6a4f
+	ldi ul,0x4F                     ; D036  6a4f         80 bytes: 7BB0H-7BFFH
 INBUF_CLR_4:
 	ldi xh,0x7B                     ; D038  487b
 	ldi a,0x0D                      ; D03A  b50d         filler CR
@@ -2767,29 +2890,35 @@ INBUF_CLR_4:
 
 
 ;------------------------------------------------------------------------------
-; $D03E - (2A) Copy a system message from page C3xx to (Y)
-; Two inline bytes: D1 = low byte of the text in page C3H, D2 = count (D2+1
-; bytes are copied, as SYSMSG_2 runs the loop once more than D2).  A04 had
-; (5B 09) BREAK IN, (64 06) ERROR, (61 03) IN.  *** In the PC-1600 the
-; text of C34EH-C3AAH is overwritten by the patches (C35BH is P_VARNAME
-; code), so a caller such as BCMD_STOP ($C4FF) would copy code bytes.
+; $D03E - (2A) Copies a system message from page C3H to (Y)
+; A04's texts were (5B 09) " BREAK IN ", (64 06) " ERROR " and (61 03) " IN ".
+; *** In the PC-1600 the text area C34EH-C3AAH is overwritten by the patches (C35BH is
+; P_VARNAME code), so a caller such as BCMD_STOP ($C4FF) copies code bytes.
 ;
-;   Entry parameters: Y -> target
-; Modified registers: X, Y, U, A
-;   Error conditions: none
+;       Inline bytes: D1 = low byte of the text address C3xxH,
+;                     D2 = length - 1
+;   Entry parameters: Y-Reg -> target
+; Modified registers: X, Y -> past the text, UL = FFH, UH, A = D2
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SYSMSG:
 	pop u                           ; D03E  fd2a         U -> inline bytes
 	lin u                           ; D040  65
-	sta xl                          ; D041  0a
+	sta xl                          ; D041  0a           XL := D1, offset of the text in page C3H
 	lin u                           ; D042  65
 	psh u                           ; D043  fda8         return past the two inline bytes
-	sta ul                          ; D045  2a
+	sta ul                          ; D045  2a           UL := D2, length - 1
 
 
 
 ;------------------------------------------------------------------------------
-; $D046 - Copy UL+1 bytes from page C3H (XL = offset) to (Y)
+; $D046 - Copies UL+1 bytes from page C3H (XL = offset) to (Y)
+; Entry without inline bytes, in A04 for the NEW0? message of the cold start.
+; PC-1600: no caller in this ROM; page C3H holds no messages any more (see (2A)).
+;
+;   Entry parameters: XL = offset in page C3H, UL = length - 1, Y -> target
+; Modified registers: X, Y -> past the text, UL = FFH
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SYSMSG_1:
 	ldi xh,0xC3                     ; D046  48c3
@@ -2799,8 +2928,12 @@ SYSMSG_2:
 
 
 ;------------------------------------------------------------------------------
-; $D049 - Copy UL bytes from (X) to (Y)
+; $D049 - Copies UL bytes from (X) to (Y)
 ; Entry at the loop test: UL = 0 copies nothing.
+;
+;   Entry parameters: X -> source, Y -> target, UL = count
+; Modified registers: X, Y -> past the areas, UL = FFH
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SYSMSG_3:
 	lop ul,SYSMSG_2                 ; D049  8803
@@ -2809,14 +2942,15 @@ SYSMSG_3:
 
 
 ;------------------------------------------------------------------------------
-; $D04C - Search the FOR stack for the frame of the variable in U
-; Walks down from FORNXT_STK_PTR in 12-byte frames (7A38H up); the first two
-; bytes of a frame are the encoded name.  Found: CY, STK_PTR_GSB_FOR ->
-; the byte after the name.  Not found: NC, STK_PTR_GSB_FOR := 38H or less.
+; $D04C - Searches the FOR stack for the frame of the variable in U
+; Walks down from FORNXT_STK_PTR in 12-byte frames (7A38H up); a frame starts
+; with the address of the loop variable.  Found: C = 1, STK_PTR_GSB_FOR -> the
+; byte after that address.  Not found: C = 0, STK_PTR_GSB_FOR := 38H.
+; PC-1600: no caller in this ROM (the Z-80 runs FOR / NEXT).
 ;
-;   Entry parameters: U = encoded variable name
+;   Entry parameters: U = address of the variable (from (CE))
 ; Modified registers: X, A, STK_PTR_GSB_FOR
-;   Error conditions: NC = no FOR frame for the variable
+;   Error conditions: C = 0: no FOR frame for the variable
 ;------------------------------------------------------------------------------
 VAR_ON_BSTK:
 	lda (FORNXT_STK_PTR)            ; D04C  a57890       top of the FOR stack
@@ -2827,11 +2961,11 @@ VAR_ON_BSTK_2:
 	sbi a,0x0C                      ; D055  b10c         one frame (12 bytes) down
 	sta xl                          ; D057  0a
 	lin x                           ; D058  45
-	cpa uh                          ; D059  a6           name byte 1 = UH?
+	cpa uh                          ; D059  a6           address high byte = UH?
 	bzr VAR_ON_BSTK_1               ; D05A  8905
 	lin x                           ; D05C  45
-	cpa ul                          ; D05D  26           name byte 2 = UL?
-	bzs PSH_BSTK_1                  ; D05E  8b1b         yes: found, CY
+	cpa ul                          ; D05D  26           address low byte = UL?
+	bzs PSH_BSTK_1                  ; D05E  8b1b         yes: found, C = 1
 	dec x                           ; D060  46
 VAR_ON_BSTK_1:
 	dec x                           ; D061  46
@@ -2841,14 +2975,14 @@ VAR_ON_BSTK_1:
 
 
 ;------------------------------------------------------------------------------
-; $D065 - (06) Read a 16-bit value (high byte first) from the BASIC stack cursor
+; $D065 - (06) Reads a 16-bit value (high byte first) at the BASIC stack cursor
 ; U := word at 7A00H+STK_PTR_GSB_FOR, then the cursor moves up by 2.
 ; Both (06) and (32) advance the cursor: it walks through a frame that
 ; VAR_ON_BSTK or the caller has positioned.
 ;
 ;   Entry parameters: STK_PTR_GSB_FOR
-; Modified registers: U, X -> next byte, A = new cursor, STK_PTR_GSB_FOR
-;   Error conditions: none
+; Modified registers: U = value, X -> next byte, A = new cursor, STK_PTR_GSB_FOR
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 POP_BSTK:
 	lda (STK_PTR_GSB_FOR)           ; D065  a57882
@@ -2863,7 +2997,12 @@ POP_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $D071 - (32) Write U (high byte first) at the BASIC stack cursor, cursor += 2
+; $D071 - (32) Writes U (high byte first) at the BASIC stack cursor, cursor += 2
+; The cursor is not checked against the GOSUB stack; the caller does that.
+;
+;   Entry parameters: U = value, STK_PTR_GSB_FOR
+; Modified registers: X -> next byte, A = new cursor, STK_PTR_GSB_FOR
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 PSH_BSTK:
 	lda (STK_PTR_GSB_FOR)           ; D071  a57882
@@ -2918,10 +3057,11 @@ DEL_DIM_VAR:
 
 
 ;------------------------------------------------------------------------------
-; $D09C - Delete the dimensioned variables if the program end reaches into them
-;   Entry parameters: none
-; Modified registers: X = BASPRG_END, A
-;   Error conditions: none
+; $D09C - Deletes the dimensioned variables if the program end reaches into them
+;
+;   Entry parameters: BASPRG_END, VAR_START
+; Modified registers: X = BASPRG_END, A, VAR_START when deleted
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 DEL_DIM_VAR_1:
 	vej 0xCC                        ; D09C  cc           X := program end
@@ -2937,7 +3077,11 @@ DEL_DIM_VAR_1:
 
 
 ;------------------------------------------------------------------------------
-; $D0AA - Zero 176 bytes from XH:50H
+; $D0AA - Zeroes 176 bytes from XH:50H (a page of string variables)
+;
+;   Entry parameters: XH = page
+; Modified registers: X = start of the next page, UL = FFH, A = 0
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 DEL_DIM_VAR_2:
 	ldi xl,0x50                     ; D0AA  4a50
@@ -2961,8 +3105,12 @@ DEL_DIM_VAR_4:
 
 
 ;------------------------------------------------------------------------------
-; $D0B4 - Set the search pointers to the line at X
-; SRCH_TOP := X, then PRG_SEARCH_1.
+; $D0B4 - Sets the search pointers to the program at X
+; SRCH_TOP := X, then PRG_SEARCH_1 takes its first line.
+;
+;   Entry parameters: X -> first line of a program
+; Modified registers: X -> text of that line, A = XL
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 PRG_SEARCH:
 	lda xh                          ; D0B4  84
@@ -2973,20 +3121,20 @@ PRG_SEARCH:
 
 
 ;------------------------------------------------------------------------------
-; $D0BC - Set the search pointers from the line header at X
-; SRCH_LINE := line number at X (2 bytes), SRCH_ADD := X+3 (past the
-; length byte, the first byte of the line text).
+; $D0BC - Sets the search pointers from the line header at X
+; SRCH_LINE := line number at X (2 bytes), SRCH_ADD := X + 3 (past the length
+; byte, the first byte of the line text).
 ;
 ;   Entry parameters: X -> line number of a program line
-; Modified registers: X -> line text, A
-;   Error conditions: none
+; Modified registers: X -> line text, A = XL
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 PRG_SEARCH_1:
 	lin x                           ; D0BC  45           SRCH_LINE := line number
 	sta (SRCH_LINE_H)               ; D0BD  ae78a8
 	lin x                           ; D0C0  45
 	sta (SRCH_LINE_L)               ; D0C1  ae78a9
-	inc x                           ; D0C4  44
+	inc x                           ; D0C4  44           skip the length byte
 	lda xh                          ; D0C5  84           SRCH_ADD := line text
 	sta (SRCH_ADD_H)                ; D0C6  ae78a6
 	lda xl                          ; D0C9  04
@@ -2997,14 +3145,14 @@ PRG_SEARCH_1:
 
 
 ;------------------------------------------------------------------------------
-; $D0D2 - Compare the numbers in AR-X and AR-Y with the relational operator in A
-; A = 0 <>, 1 <, 2 >, 4 =, 5 <=, 6 >=.  AR-X := 1 (true) or 0 (false).
+; $D0D2 - Compares the numbers in AR-X and AR-Y with the relational operator in A
+; Operator codes: 0 <>, 1 <, 2 >, 4 =, 5 <=, 6 >=.  AR-X := 1 (true) or 0 (false).
 ; Equal signs: AR-X - AR-Y decides; different signs: the sign of AR-X.
 ; PC-1600: also called by the Z-80 through CALLH (CMPNUM 01FCH, bank 3 $5D3F).
 ;
 ;   Entry parameters: A = operator code, AR-X = left, AR-Y = right (BCD)
-; Modified registers: AR-X, AR-Y, X, U, A
-;   Error conditions: none
+; Modified registers: AR-X = result, AR-Y, X, Y, U, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 COMPARE_BCD:
 	psh a                           ; D0D2  fdc8
@@ -3013,7 +3161,7 @@ COMPARE_BCD:
 	bzr COMPARE_BCD_1               ; D0DA  8908         no: the sign of AR-X decides
 	sjp SUBTR                       ; D0DC  beefb6       AR-X := AR-X - AR-Y
 	lda (0x7A02)                    ; D0DF  a57a02       difference zero?
-	bzs COMPARE_STR_8               ; D0E2  8b5e         yes: equal
+	bzs COMPARE_STR_7               ; D0E2  8b5e         yes: equal
 COMPARE_BCD_1:
 	lda (0x7A01)                    ; D0E4  a57a01
 	shl                             ; D0E7  d9           C := sign b7: 1 = left < right
@@ -3036,15 +3184,15 @@ COMPARE_BCD_4:
 
 
 ;------------------------------------------------------------------------------
-; $D0F9 - Compare the strings in AR-X and AR-Y with the relational operator in A
-; Operator codes as CMPNUM (0 <>, 1 <, 2 >, 4 =, 5 <=, 6 >=); AR-X and AR-Y hold
-; CSIs.  Compares the common length byte by byte; if that part is equal, the
-; shorter string is the smaller one.  AR-X := 1 (true) or 0 (false).
+; $D0F9 - Compares the strings in AR-X and AR-Y with the relational operator in A
+; Operator codes as COMPARE_BCD (0 <>, 1 <, 2 >, 4 =, 5 <=, 6 >=); AR-X and AR-Y
+; hold CSIs.  Compares the common length byte by byte; if that part is equal,
+; the shorter string is the smaller one.  AR-X := 1 (true) or 0 (false).
 ; PC-1600: also called by the Z-80 through CALLH (CMPSTR, bank 3 $5D47).
 ;
 ;   Entry parameters: A = operator code, AR-X = left CSI, AR-Y = right CSI
-; Modified registers: AR-X, X, Y, U, A
-;   Error conditions: none
+; Modified registers: AR-X = result, X, Y, U, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 COMPARE_STR:
 	psh a                           ; D0F9  fdc8
@@ -3084,7 +3232,7 @@ COMPARE_STR_2:
 COMPARE_STR_3:
 	shr                             ; D130  d5
 	bcs COMPARE_STR_6               ; D131  8315         set: false
-	nop                             ; D133  38           nop x3 (A01 had BZR COMPARE_STR_2 here)
+	nop                             ; D133  38           A01: SHR, BZR COMPARE_STR_2 (a bug)
 	nop                             ; D134  38
 	nop                             ; D135  38
 	pop a                           ; D136  fd8a
@@ -3099,7 +3247,7 @@ COMPARE_STR_5:
 
 ; Common part equal: UH says which string is shorter.
 	bzr COMPARE_BCD_2               ; D140  995a         no: C = 1 left shorter (UH = 2)
-COMPARE_STR_8:
+COMPARE_STR_7:
 	pop a                           ; D142  fd8a         equal: operator
 	shr                             ; D144  d5           b2 of the code -> C at COMPARE_BCD_3
 	shr                             ; D145  d5
@@ -3111,29 +3259,33 @@ COMPARE_STR_6:
 
 
 ;------------------------------------------------------------------------------
-; $D14C - VAL: convert the string of the CSI in AR-X to a number in AR-X
-; Y -> the string, UL = its length, then BCD_Y2ARX.  One inline byte:
-; the error branch (see BCD_Y2ARX).
+; $D14C - VAL: converts the string of the CSI in AR-X to a number in AR-X
+; Y -> the string, UL = its length, then falls into BCD_Y2ARX.
+;
+;       Inline bytes: D1 = error branch (see BCD_Y2ARX)
+;   Entry parameters: AR-X = CSI
+; Modified registers: as BCD_Y2ARX
+;   Error conditions: as BCD_Y2ARX
 ;------------------------------------------------------------------------------
-COMPARE_STR_7:
+VAL_ARX:
 	vej 0xDC                        ; D14C  dc           X -> string, UL = length
 	stx y                           ; D14D  fd5a
 
 
 
 ;------------------------------------------------------------------------------
-; $D14F - Convert the decimal text at Y (UL characters at most) to BCD in AR-X
+; $D14F - Converts the decimal text at Y (UL characters at most) to BCD in AR-X
 ; Accepts sign, digits, '.', 'E' with a signed exponent; blanks are skipped.
 ; It stops at the first other character, and at '+' / '-' after digits.
-; Keeps 10 digits; the decimal exponent is counted in 7A07H (starts at -1).
-; One inline byte: the error branch.  A result exponent of 100 or more:
-; error 16 via the branch (UH = 10H); below -99: AR-X := 0.
+; Keeps 10 digits; the decimal exponent is counted in 7A07H (starts at -1), of the
+; exponent part the last two digits count.  Exponent below -99: AR-X := 0.
 ; UH holds the scan state: b0 exponent part, b1 a significant digit seen,
 ; b2 after the point, b7 a digit or point seen (ends at a later sign).
 ;
+;       Inline bytes: D1 = error branch
 ;   Entry parameters: Y -> text, UL = number of characters
-; Modified registers: Y -> first character after the number, X, U, A, AR-X
-;   Error conditions: branch to the inline distance, UH = 10H (error 16)
+; Modified registers: AR-X = number, Y -> first character after it, X, U, A
+;   Error conditions: UH = 10H (error 16, exponent 100 or more), branch through D1
 ;------------------------------------------------------------------------------
 BCD_Y2ARX:
 	psh u                           ; D14F  fda8
@@ -3225,7 +3377,7 @@ BCD_Y2ARX_12:
 BCD_Y2ARX_13:
 	ldi xl,0x02                     ; D1BC  4a02
 
-; End of the text: normalise AR-X and build the binary exponent.
+; End of the text: the exponent part to binary, then added to the digit exponent.
 	ldi xh,0x7A                     ; D1BE  487a
 	lde x                           ; D1C0  47           first mantissa byte zero?
 	bzs BCD_Y2ARX_16                ; D1C1  8b25         yes: the number is 0
@@ -3244,8 +3396,8 @@ BCD_Y2ARX_15:
 	sin x                           ; D1D2  41           7A00H := exponent value, X -> 7A01H
 	lda (x)                         ; D1D3  05           sign byte: b7 exponent -, b6 mantissa -
 	shl                             ; D1D4  d9           C := exponent sign, b6 -> b7
-	sde x                           ; D1D5  43           mantissa sign -> 7A01H, X -> 7A00H
-	lda (0x7A07)                    ; D1D6  a57a07
+	sde x                           ; D1D5  43           mantissa sign -> 7A01H b7, X -> 7A00H
+	lda (0x7A07)                    ; D1D6  a57a07       digit exponent; 7A07H is cleared
 	ani (0x7A07),0x00               ; D1D9  e97a0700
 	bcr BCD_Y2ARX_17                ; D1DD  810c         positive exponent
 	sbc (x)                         ; D1DF  01           digit exponent - exponent
@@ -3280,14 +3432,14 @@ BCD_Y2ARX_20:
 BCD_Y2ARX_21:
 	shl                             ; D205  d9           something seen?
 
-; '-' : ends the number after a digit; else toggles the sign of the
-; mantissa (7A01H b6) or, in the exponent part, of the exponent (b7).
+; '-': ends the number after a digit; else toggles the sign of the mantissa
+; (7A01H b6) or, in the exponent part, of the exponent (b7).
 	bcs BCD_Y2ARX_12                ; D206  934e         yes: end of the number
 	ror                             ; D208  d1           C := b0 (exponent part)
 	ror                             ; D209  d1
-	ldi a,0x40                      ; D20A  b540
+	ldi a,0x40                      ; D20A  b540         mantissa sign ...
 	bcr BCD_Y2ARX_22                ; D20C  8101
-	shl                             ; D20E  d9
+	shl                             ; D20E  d9           ... or exponent sign
 BCD_Y2ARX_22:
 	eor (0x7A01)                    ; D20F  ad7a01       toggle the sign
 	sta (0x7A01)                    ; D212  ae7a01
@@ -3364,29 +3516,33 @@ SEARCH_LINE_ADDR_4:
 
 
 ;------------------------------------------------------------------------------
-; $D246 - List the line of the last error into the input buffer
+; $D246 - Lists the line of the last error into the input buffer
 ; Line text after the line number in ASCII, Y -> the error position in it.
-; Also the shared tail of PROC_LINE_2_INBUF / FIRST_ / LAST_LINE_2_INBUF:
-; a line of a ROM module whose header byte 7 has b7 clear is refused (UH = 1FH).
-;
-; Unreferenced in the PC-1600 (A04: called from $DC5B).
+; Tail shared by the routines up to LAST_LINE_2_INBUF: a line of a ROM module
+; whose header byte 7 has b7 clear is not listed.
+; PC-1600: not called here any more (A04: from $DC5B).
 ;
 ;   Entry parameters: ERR_ADD, ERR_TOP
-; Modified registers: X -> next line, Y -> cursor position in the buffer, U, A
-;   Error conditions: UH = 1FH (error 31?): line of a protected ROM module
+; Modified registers: C = 1: buffer filled, Y -> cursor position in it;
+;                     SRCH_ADD, X, U, A
+;   Error conditions: C = 0, UH = 1FH: line of a protected ROM module
 ;------------------------------------------------------------------------------
 ERR_LINE_2_INBUF:
-	vej 0xCC                        ; D246  cc
+	vej 0xCC                        ; D246  cc           X := error address
 	.db lo(ERR_ADD_H)               ; D247  b2
 	stx y                           ; D248  fd5a
-	vej 0xCC                        ; D24A  cc
+	vej 0xCC                        ; D24A  cc           X := start of the program with the error
 	.db lo(ERR_TOP_H)               ; D24B  b6
 	bch PROC_LINE_2_INBUF_1         ; D24C  8e06
 
 
 
 ;------------------------------------------------------------------------------
-; $D24E - List the line of the statement in progress (PREV_ADD) into the input buffer
+; $D24E - Lists the line of the statement in progress (PREV_ADD) into the input buffer
+;
+;   Entry parameters: PREV_ADD, PREV_TOP
+; Modified registers: as ERR_LINE_2_INBUF
+;   Error conditions: as ERR_LINE_2_INBUF
 ;------------------------------------------------------------------------------
 PROC_LINE_2_INBUF:
 	vej 0xCC                        ; D24E  cc
@@ -3420,12 +3576,17 @@ PROC_LINE_2_INBUF_1:
 
 
 ;------------------------------------------------------------------------------
-; $D26F - List the first program line into the input buffer
+; $D26F - Lists the first program line into the input buffer
+; FIRST_LINE_2_INBUF_1: the line at X.
+;
+;   Entry parameters: None (FIRST_LINE_2_INBUF_1: X -> line number of a line)
+; Modified registers: as ERR_LINE_2_INBUF, Y -> first character of the line text
+;   Error conditions: as ERR_LINE_2_INBUF
 ;------------------------------------------------------------------------------
 FIRST_LINE_2_INBUF:
-	vmj 0x12                        ; D26F  cd12
+	vmj 0x12                        ; D26F  cd12         X := program start
 FIRST_LINE_2_INBUF_1:
-	vej 0xCA                        ; D271  ca
+	vej 0xCA                        ; D271  ca           SRCH_ADD := the line
 	.db lo(SRCH_ADD_H)              ; D272  a6
 	stx y                           ; D273  fd5a
 	bch LAST_LINE_2_INBUF_2         ; D275  8e05
@@ -3433,9 +3594,13 @@ FIRST_LINE_2_INBUF_1:
 
 
 ;------------------------------------------------------------------------------
-; $D277 - List the last program line into the input buffer
-; LAST_LINE_2_INBUF_1: the line that contains the address X (as
+; $D277 - Lists the last program line into the input buffer
+; LAST_LINE_2_INBUF_1: the line that contains the byte before X (as
 ; SEARCH_LINE_ADDR).
+;
+;   Entry parameters: None (LAST_LINE_2_INBUF_1: X = address)
+; Modified registers: as FIRST_LINE_2_INBUF
+;   Error conditions: as ERR_LINE_2_INBUF
 ;------------------------------------------------------------------------------
 LAST_LINE_2_INBUF:
 	vej 0xCC                        ; D277  cc           X := program end
@@ -3463,9 +3628,9 @@ LAST_LINE_2_INBUF_3:
 	sjp INBUF_CLR_2                 ; D28E  bed030       clear the buffer, Y -> 7BB0H
 
 ; Line number in ASCII, then the line text, to the input buffer.
-	vej 0xCC                        ; D291  cc
+	vej 0xCC                        ; D291  cc           X := SRCH_ADD, the line
 	.db lo(SRCH_ADD_H)              ; D292  a6
-	lin x                           ; D293  45
+	lin x                           ; D293  45           U := line number
 	sta uh                          ; D294  28
 	lin x                           ; D295  45
 	sta ul                          ; D296  2a
@@ -3481,22 +3646,27 @@ LAST_LINE_2_INBUF_3:
 LAST_LINE_2_INBUF_4:
 	tin                             ; D2A5  f5
 	lop ul,LAST_LINE_2_INBUF_4      ; D2A6  8803
-	pop y                           ; D2A8  fd1a
+	pop y                           ; D2A8  fd1a         Y -> first character of the line text
 LAST_LINE_2_INBUF_5:
-	pop a                           ; D2AA  fd8a
-	adr y                           ; D2AC  fdda         Y -> cursor position
+	pop a                           ; D2AA  fd8a         cursor offset
+	adr y                           ; D2AC  fdda         Y -> cursor position; C: 1 listed, 0 not
 	rtn                             ; D2AE  9a
 LAST_LINE_2_INBUF_6:
-	ldi uh,0x1F                     ; D2AF  681f         error 31 (UH = 1FH)?
+	ldi uh,0x1F                     ; D2AF  681f         refused: C = 0, UH = 1FH
 	bch LAST_LINE_2_INBUF_5         ; D2B1  9e09
 
 
 
 ;------------------------------------------------------------------------------
-; $D2B3 - List the line after the search line (SRCH_ADD) into the input buffer
-; At the program end: A = FFH, NC, UH = 0 and nothing is listed.
-; A04 went on over the end marks into the next merged program here
-; (its CIN loop at $D2C4 is left as dead bytes).
+; $D2B3 - Lists the line after the search line (SRCH_ADD) into the input buffer
+; At the program end nothing is listed.  A04 went on over the end marks into the
+; next merged program here (its CIN loop at $D2C4 is left as dead bytes).
+; PC-1600: called by the CE-150 (LLIST, B7CDH) only.
+;
+;   Entry parameters: SRCH_ADD
+; Modified registers: as FIRST_LINE_2_INBUF
+;   Error conditions: C = 0: nothing listed (UH = 0 at the program end, 1FH
+;                     line of a protected ROM module)
 ;------------------------------------------------------------------------------
 LINE_2_INBUF:
 	vej 0xCC                        ; D2B3  cc           X -> search line
@@ -3523,8 +3693,12 @@ LINE_2_INBUF_3:
 
 
 ;------------------------------------------------------------------------------
-; $D2D0 - List the line at X - 1 into the input buffer (X -> one byte past its start)
-; Unreferenced in the PC-1600 (A04: after its end-mark skip and from $C981).
+; $D2D0 - Lists the line at X - 1 into the input buffer
+; PC-1600: called by the CE-150 (LLIST, B7C5H) only; A04 also in LIST.
+;
+;   Entry parameters: X -> one byte past the start (line number) of the line
+; Modified registers: as FIRST_LINE_2_INBUF
+;   Error conditions: as ERR_LINE_2_INBUF
 ;------------------------------------------------------------------------------
 LINE_2_INBUF_4:
 	dec x                           ; D2D0  46
@@ -3533,13 +3707,19 @@ LINE_2_INBUF_4:
 
 
 ;------------------------------------------------------------------------------
-; $D2D3 - List the line before the search line (SRCH_ADD) into the input buffer
-; Search line at the program start: UH = 0 and nothing is listed.
+; $D2D3 - Lists the line before the search line (SRCH_ADD) into the input buffer
+; Search line at the program start: nothing is listed, UH = 0, but C = 1 as after
+; a listing (A04: the cursor-up key then shows the buffer as it is).
+; PC-1600: no caller in this ROM (the Z-80 runs the editor).
+;
+;   Entry parameters: SRCH_ADD
+; Modified registers: as FIRST_LINE_2_INBUF
+;   Error conditions: as ERR_LINE_2_INBUF
 ;------------------------------------------------------------------------------
 LINE_ADDR_SEARCH:
 	vmj 0x12                        ; D2D3  cd12         X := program start
 	stx u                           ; D2D5  fd6a
-	vej 0xCC                        ; D2D7  cc
+	vej 0xCC                        ; D2D7  cc           X := search line
 	.db lo(SRCH_ADD_H)              ; D2D8  a6
 	sjp U_MINUS_X                   ; D2D9  bedfe2       U := start - SRCH_ADD
 	bcs LINE_2_INBUF_3              ; D2DC  9311         search line is the first: nothing
@@ -3548,8 +3728,14 @@ LINE_ADDR_SEARCH:
 
 
 ;------------------------------------------------------------------------------
-; $D2E0 - Search for line U from the merge start (BASPRG_EDT)
-; One inline byte: the branch if the line is not found (as (1A)).
+; $D2E0 - Searches for line number U from the merge start (BASPRG_EDT)
+; SRCH_TOP stays as it is.
+;
+;       Inline bytes: D1 = branch if the line is not found (as (1A))
+;   Entry parameters: U = line number
+; Modified registers: SRCH_LINE, SRCH_ADD, X, A; UH on an error
+;   Error conditions: UH = 0BH and branch through D1; SRCH_LINE / SRCH_ADD then
+;                     show the next higher line or the end mark
 ;------------------------------------------------------------------------------
 LINE_SEARCH:
 	vej 0xCC                        ; D2E0  cc           X := start of the last merged program
@@ -3560,17 +3746,18 @@ LINE_SEARCH:
 
 
 ;------------------------------------------------------------------------------
-; $D2E6 - (1A) Search for line number U, or for the label in AR-X if UH = FFH
-; A line number above the current line is searched from the current line,
-; else from the start of the program (SRCH_TOP); a label from the program
-; start.  Found: SRCH_LINE, SRCH_ADD (the line text), SRCH_TOP set (not
-; for a label behind an end mark, see LINE_SEARCH_3), return past the
-; inline byte, Y restored.  Not found: UH = 0BH (error 11), branch to the
-; inline distance, Y restored.
+; $D2E6 - (1A) Searches for line number U, or for the label in AR-X if UH = FFH
+; A line number above the current line is searched from the line after it, else
+; from the start of the program (SRCH_TOP); a label from the program start, also
+; in the merged programs behind it.  Found: SRCH_LINE, SRCH_ADD (the line text)
+; and SRCH_TOP are set.  PC-1600: for a label behind an end mark SRCH_TOP stays at
+; the first program, see LINE_SEARCH_3.
 ;
+;       Inline bytes: D1 = branch if nothing is found
 ;   Entry parameters: U = line number, or UH = FFH and AR-X = label CSI
-; Modified registers: X -> in the line text, U, A; label search: AR-X, AR-Y
-;   Error conditions: UH = 0BH and branch to the inline distance
+; Modified registers: X, U (kept for a line number that is found), A, Y restored;
+;                     label search: AR-X, AR-Y
+;   Error conditions: UH = 0BH (error 11) and branch through D1
 ;------------------------------------------------------------------------------
 LINE_SEARCH_1:
 	cpi uh,0xFF                     ; D2E6  6cff         label search (UH = FFH)?
@@ -3579,22 +3766,33 @@ LINE_SEARCH_1:
 
 
 ;------------------------------------------------------------------------------
-; $D2EA - Search line U (or the label) from the start of the program
+; $D2EA - Searches line U (or the label) from the start of the program
+;
+;       Inline bytes: D1 = branch if nothing is found
+;   Entry parameters: as (1A)
+; Modified registers: as (1A)
+;   Error conditions: as (1A)
 ;------------------------------------------------------------------------------
 LINE_SEARCH_2:
-	vmj 0x12                        ; D2EA  cd12
+	vmj 0x12                        ; D2EA  cd12         X := program start
 
 
 
 ;------------------------------------------------------------------------------
-; $D2EC - Search line U (or the label) from the line at X
-; A label search crosses the end marks of merged programs.
+; $D2EC - Searches line U (or the label) from the line at X
+; A line number is searched up to the first end mark or higher line; a label
+; search goes on behind the end marks of merged programs.
 ; PC-1600: the step over an end mark (P_PRGEND, patch at $D313) wraps to
 ; BASPRG_ST at the Z-80's program end PRGENDA and returns to LINE_SEARCH_5,
 ; so SRCH_TOP no longer follows into the next program (A04 set it at
 ; LINE_SEARCH_9) ***?  After the wrap a missing label is searched again
 ; from the start: it loops for ever unless the BASPRG_END test (16) at
 ; $D30D ends it first ***?
+;
+;       Inline bytes: D1 = branch if nothing is found
+;   Entry parameters: X -> first line of a program, else as (1A)
+; Modified registers: as (1A)
+;   Error conditions: as (1A)
 ;------------------------------------------------------------------------------
 LINE_SEARCH_3:
 	psh y                           ; D2EC  fd98
@@ -3619,7 +3817,7 @@ LINE_SEARCH_6:
 	bcr LINE_SEARCH_12              ; D307  8138
 	cpi uh,0xFF                     ; D309  6cff         end mark: label search?
 	bcr LINE_SEARCH_8               ; D30B  8111         no: line not found
-	vmj 0x16                        ; D30D  cd16         U := BASPRG_END - 1 - X
+	vmj 0x16                        ; D30D  cd16         U := BASPRG_END - 1 - X (bytes left)
 	bcr LINE_SEARCH_8               ; D30F  810d         past the program end: not found
 	dec x                           ; D311  46
 	dec x                           ; D312  46
@@ -3630,7 +3828,7 @@ LINE_SEARCH_8:
 	vmj 0x4A                        ; D320  cd4a
 LINE_SEARCH_9:
 	dec x                           ; D322  46           unreferenced: A04's CIN loop is patched out
-	vej 0xCA                        ; D323  ca
+	vej 0xCA                        ; D323  ca           SRCH_TOP := X
 	.db lo(SRCH_TOP_H)              ; D324  aa
 	bch LINE_SEARCH_5               ; D325  9e2a
 LINE_SEARCH_10:
@@ -3643,7 +3841,7 @@ LINE_SEARCH_10:
 	lda uh                          ; D32B  a4
 	sbc xh                          ; D32C  80
 	bcs LINE_SEARCH_11              ; D32D  8304         U above the current line: search from it
-	vej 0xCC                        ; D32F  cc           X := start of the current program
+	vej 0xCC                        ; D32F  cc           X := SRCH_TOP
 	.db lo(SRCH_TOP_H)              ; D330  aa
 	bch LINE_SEARCH_3               ; D331  9e47
 LINE_SEARCH_11:
@@ -3651,11 +3849,11 @@ LINE_SEARCH_11:
 	psh u                           ; D335  fda8
 	vej 0xCC                        ; D337  cc           X := start of the current program (CURR_TOP)
 	.db lo(CURR_TOP_H)              ; D338  9e
-	vej 0xCA                        ; D339  ca
+	vej 0xCA                        ; D339  ca           SRCH_TOP := X
 	.db lo(SRCH_TOP_H)              ; D33A  aa
 	dec y                           ; D33B  56           Y -> into the current line
-	vmj 0x20                        ; D33C  cd20         Y -> next line (after its CR)
-	nop                             ; D33E  38           nop (A04 filler)
+	vmj 0x20                        ; D33C  cd20         X, Y -> next line (after its CR)
+	nop                             ; D33E  38           filler (A01 took X := Y without (20))
 	bch LINE_SEARCH_4               ; D33F  9e4f
 LINE_SEARCH_12:
 	cpi uh,0xFF                     ; D341  6cff         label search?
@@ -3677,7 +3875,7 @@ LINE_SEARCH_13:
 	dec x                           ; D35B  46
 LINE_SEARCH_14:
 	dec x                           ; D35C  46
-	lin x                           ; D35D  45
+	lin x                           ; D35D  45           length byte: X -> next line
 	adr x                           ; D35E  fdca
 	bch LINE_SEARCH_6               ; D360  9e63
 LINE_SEARCH_15:
@@ -3687,7 +3885,7 @@ LINE_SEARCH_15:
 	lda (SRCH_LINE_L)               ; D367  a578a9
 	cpa ul                          ; D36A  26
 	bcr LINE_SEARCH_14              ; D36B  9111
-	bzr LINE_SEARCH_8               ; D36D  9951
+	bzr LINE_SEARCH_8               ; D36D  9951         bigger: not found
 LINE_SEARCH_16:
 	vmj 0x4E                        ; D36F  cd4e         found: return past it, Y restored
 
@@ -3720,19 +3918,19 @@ RES_VAR_SPACE_1:
 
 
 ;------------------------------------------------------------------------------
-; $D386 - Create a variable entry below VAR_START and clear its data
+; $D386 - Creates a variable entry below VAR_START and clears its data
 ; Entry: name (b7 of byte 1 cleared), size + 3 (2 bytes), dimensions
-; (2 bytes: U), type (CURVARTYPE), then the data.  The area grows down
+; (2 bytes: UL, UH), type (CURVARTYPE), then the data.  The area grows down
 ; and must stay above the program end.
 ;
-;   Entry parameters: Y = data size, U = dimensions, CURVARADD = name,
-;                     CURVARTYPE = type
-; Modified registers: X, Y -> the data, U, A; VAR_START
-;   Error conditions: CY and UH = 0AH (error 10): no room
+;   Entry parameters: Y = data size, U = dimensions (UL first, UH second),
+;                     CURVARADD = name, CURVARTYPE = type
+; Modified registers: C = 0: Y -> the data, X past them, U, A; VAR_START
+;   Error conditions: C = 1 and UH = 0AH (error 10): no room
 ;------------------------------------------------------------------------------
 RES_VAR_SPACE_2:
 	psh u                           ; D386  fda8
-	vej 0xF4                        ; D388  f4
+	vej 0xF4                        ; D388  f4           U := VAR_START
 	.dw VAR_START_H                 ; D389  7899
 	ldi a,0x07                      ; D38B  b507         X := size + 7 (header)
 	rec                             ; D38D  f9
@@ -3751,7 +3949,7 @@ RES_VAR_SPACE_2:
 	inc x                           ; D3A2  44
 	vej 0xCA                        ; D3A3  ca           VAR_START := new entry
 	.db lo(VAR_START_H)             ; D3A4  99
-	vej 0xF4                        ; D3A5  f4
+	vej 0xF4                        ; D3A5  f4           U := name
 	.dw CURVARADD_H                 ; D3A6  7883
 	ani a,0x7F                      ; D3A8  b97f         name byte 1, b7 cleared
 	sin x                           ; D3AA  41
@@ -3768,14 +3966,14 @@ RES_VAR_SPACE_2:
 	sin x                           ; D3B5  41           -> entry+2 (high byte first)
 	lda yl                          ; D3B6  14
 	sin x                           ; D3B7  41
-	pop y                           ; D3B8  fd1a
+	pop y                           ; D3B8  fd1a         dimensions (pushed from U)
 	lda yl                          ; D3BA  14           -> entry+4 (low byte first)
 	sin x                           ; D3BB  41
 	lda yh                          ; D3BC  94
 	sin x                           ; D3BD  41
 	lda (CURVARTYPE)                ; D3BE  a57885       type -> entry+6
 	sin x                           ; D3C1  41
-	stx y                           ; D3C2  fd5a
+	stx y                           ; D3C2  fd5a         Y -> data; fall into DELU_FROMX, U = size
 
 
 
@@ -3799,18 +3997,19 @@ DELU_FROMX_2:
 
 ; Error 10 of RES_VAR_SPACE_2: no room for the variable.
 	sec                             ; D3D1  fb
-	pop x                           ; D3D2  fd0a
+	pop x                           ; D3D2  fd0a         drop the dimensions
 	rtn                             ; D3D4  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $D3D5 - Convert the decimal number at Y to binary in U
-; Stops at the first non-digit (Y -> it).  Above FEFFH: CY, UH = 1EH.
+; $D3D5 - Converts the decimal number at Y to binary in U
+; Stops at the first non-digit (Y -> it).  Above FEFFH: error 30.
 ;
 ;   Entry parameters: Y -> first digit
-; Modified registers: U = value, Y, X, A
-;   Error conditions: CY and UH = 1EH (error 30): too big; Z = value 0
+; Modified registers: C = 0: U = value (Z = 1 if it is 0), Y -> after the number,
+;                     X, A
+;   Error conditions: C = 1 and UH = 1EH (error 30): too big
 ;------------------------------------------------------------------------------
 DEC_2_HEX:
 	ldi xl,0x00                     ; D3D5  4a00
@@ -3830,18 +4029,18 @@ DEC_2_HEX_1:
 	pop a                           ; D3EC  fd8a
 	ldi uh,0x1E                     ; D3EE  681e         error 30, if any
 	pop y                           ; D3F0  fd1a
-	bcs DEC_2_HEX_3                 ; D3F2  8312         overflow: CY
+	bcs DEC_2_HEX_3                 ; D3F2  8312         overflow: C = 1
 	cpi xh,0xFF                     ; D3F4  4cff         FFxxH?
-	bzs DEC_2_HEX_3                 ; D3F6  8b0e         yes: error 30 (CY from the CPI)
+	bzs DEC_2_HEX_3                 ; D3F6  8b0e         yes: error 30 (C = 1 from the CPI)
 	ani a,0x0F                      ; D3F8  b90f
 	adr x                           ; D3FA  fdca         + digit
 	bch DEC_2_HEX_1                 ; D3FC  9e25
 DEC_2_HEX_2:
-	vej 0xC6                        ; D3FE  c6
+	vej 0xC6                        ; D3FE  c6           back to the character that is no digit
 
 ; Not a digit: the number ends.
-	pop u                           ; D3FF  fd2a
-	lda ul                          ; D401  24           NC; Z = value is 0
+	pop u                           ; D3FF  fd2a         U := the value
+	lda ul                          ; D401  24           C = 0; Z = value is 0
 	rec                             ; D402  f9
 	bzr DEC_2_HEX_3                 ; D403  8901
 	lda uh                          ; D405  a4
@@ -3851,16 +4050,16 @@ DEC_2_HEX_3:
 
 
 ;------------------------------------------------------------------------------
-; $D407 - Read the variable name at Y and encode it in U
+; $D407 - Reads the variable name at Y and encodes it in U
 ; UH = first letter (or '@'), UL = second letter, or digit as 10H-19H, or 0;
 ; further letters and digits are skipped.  '$' adds 20H, '(' adds 80H to UL
 ; (Y then past it).  The TIME token (F15BH) is accepted as a name.
-; One inline byte: the error branch.  Errors: 20 '@' with a letter or digit
-; or without '(', 21 no name.
 ;
+;       Inline bytes: D1 = error branch
 ;   Entry parameters: Y -> first character of the name
 ; Modified registers: U = encoded name, Y -> after the name, X, A
-;   Error conditions: UH = error code, branch to the inline distance
+;   Error conditions: UH = error code, branch through D1: 20 '@' with a letter
+;                     or digit or without '(', 21 no name
 ;------------------------------------------------------------------------------
 GET_VAR_NAME:
 	vej 0xC0                        ; D407  c0           first character / token -> U
@@ -3872,11 +4071,12 @@ GET_VAR_NAME:
 
 
 ;------------------------------------------------------------------------------
-; $D40D - Encode a variable name whose first letter is in UL, Y -> second character
-; One inline byte: the error branch (as GET_VAR_NAME).
+; $D40D - Encodes a variable name whose first letter is in UL, Y -> second character
+;
+;       Inline bytes: D1 = error branch
 ;   Entry parameters: UL = first letter, Y -> next character
-; Modified registers: like GET_VAR_NAME
-;   Error conditions: like GET_VAR_NAME
+; Modified registers: as GET_VAR_NAME
+;   Error conditions: as GET_VAR_NAME
 ;------------------------------------------------------------------------------
 GET_VAR_NAME_1:
 	lda ul                          ; D40D  24           XH := first letter, XL := 0 (none yet)
@@ -3884,7 +4084,7 @@ GET_VAR_NAME_1:
 	ldi xl,0x00                     ; D40F  4a00
 GET_VAR_NAME_2:
 	psh x                           ; D411  fd88
-	vmj 0x02                        ; D413  cd02
+	vmj 0x02                        ; D413  cd02         next character a letter?
 	.db 0x41                        ; D415  41
 	.db 0x5B                        ; D416  5b
 	.db GET_VAR_NAME_3-$-1          ; D417  02
@@ -3925,7 +4125,7 @@ GET_VAR_NAME_7:
 	ldi a,0x20                      ; D440  b520         string: UL + 20H
 	adr u                           ; D442  fdea
 	psh u                           ; D444  fda8
-	vej 0xC0                        ; D446  c0
+	vej 0xC0                        ; D446  c0           character after the '$'
 GET_VAR_NAME_8:
 	vej 0xC4                        ; D447  c4           '('?
 	.db 0x28                        ; D448  28
@@ -3946,25 +4146,27 @@ GET_VAR_NAME_10:
 
 
 ;------------------------------------------------------------------------------
-; $D45D - (CE) Find the variable named at Y; its value or CSI -> AR-X
-; Reads the name (GET_VAR_NAME), then as (0E) GET_VAR_ADDR_1.  No name: branch
-; through D2.  Two inline bytes: D1 = what is allowed and wanted, D2 = error
-; branch.  D1 b7-b6 (array bit of the name XORed into b7): b6 simple and
-; arrays, b7 alone simple only, neither arrays only; b5-b4 the same for
-; strings (b4 both, b5 alone numbers, neither strings), else error 7.
+; $D45D - (CE) Finds the variable named at Y; its value or CSI -> AR-X
+; Reads the name (GET_VAR_NAME), then as (0E) GET_VAR_ADDR_1.
+; D1 b7-b6 (array bit of the name XORed into b7): b6 simple and arrays, b7
+; alone simple only, neither: arrays only.  D1 b5-b4 the same for strings: b4
+; both, b5 alone numbers, neither: strings.  Else error 7.
 ; D1 b0: return only the address (U) and the kind (A); b1: the indices are
 ; already evaluated (expression evaluator); b2: must not exist yet (DIM):
 ; error 5; b3: leave the CSI in AR-X, do not load the value.  With D1 b2-b0
-; clear an unknown simple variable is not created (it reads as 0 / "").
-; Common values: 58H all types, 48H strings only, 68H numbers only, 14H DIM.
+; clear an unknown simple variable is not created: U = its name with UH b7 set,
+; it reads as 0 / "".
+; Common values: 58H all types, 48H strings only, 68H numbers only, 14H DIM (A04).
 ;
+;       Inline bytes: D1 = what is allowed and wanted, D2 = error branch
 ;   Entry parameters: Y -> variable name
-; Modified registers: Y -> after the name (and index), U, X, A, AR-X
-;   Error conditions: UH = error code, branch through D2.  Errors: 5 already
+; Modified registers: U = address of the variable, AR-X = value or CSI, Y ->
+;                     after the name (and index), X, A
+;   Error conditions: UH = error code, branch through D2: 1 syntax, 5 already
 ;                     dimensioned, 6 array not dimensioned, 7 wrong type,
 ;                     8 / 9 index, 10 no room, 17 / 19 @ index, 20 / 21
-;                     name, 21 new variable while 7879H b7 is clear (?),
-;                     110 not a standard variable in MODE 0, 1 syntax
+;                     name, 21 also: new variable while 7879H b7 is clear;
+;                     PC-1600: 110 not a standard variable in MODE 0
 ;------------------------------------------------------------------------------
 GET_VAR_ADDR:
 	sjp GET_VAR_NAME                ; D45D  bed407
@@ -3973,26 +4175,27 @@ GET_VAR_ADDR:
 
 
 ;------------------------------------------------------------------------------
-; $D461 - (0E) Find the variable whose encoded name is in U; inline D1, D2 as (CE)
+; $D461 - (0E) Finds the variable whose encoded name is in U
 ; Fixed variables: A-Z at 7900H-79CFH, A$-D$ 78C0H-78FFH, E$-O$ 7650H-76FFH,
 ; P$-Z$ 7750H-77FFH; @(n) is the fixed variable n.  Others are searched in the
 ; variable area from VAR_START up to the RAM end.  With D1 b0 the result is
 ; U = address (a fixed variable itself; in the variable area entry + 2, the
 ; size field), A = kind (0 fixed, 1 variable area, 21H array(*), 10H @(*),
-; + 8 for a string); else the CSI (and maybe the value) in AR-X.
+; + 8 for a string); else the CSI or the value in AR-X and U = data address.
 ; PC-1600: in MODE 0 only standard variables are allowed (P_VARNAME, patch at $D46A).
 ;
+;       Inline bytes: D1, D2 as (CE)
 ;   Entry parameters: U = encoded name (from GET_VAR_NAME)
-; Modified registers: like (CE)
-;   Error conditions: like (CE)
+; Modified registers: as (CE)
+;   Error conditions: as (CE)
 ;------------------------------------------------------------------------------
 GET_VAR_ADDR_1:
-	pop x                           ; D461  fd0a
+	pop x                           ; D461  fd0a         X -> D1 of the caller
 	lin x                           ; D463  45
-	psh x                           ; D464  fd88
+	psh x                           ; D464  fd88         return address -> D2
 	dec x                           ; D466  46
 	psh a                           ; D467  fdc8
-	lda ul                          ; D469  24           name byte 2 for the MODE 0 check
+	lda ul                          ; D469  24           name byte 2: b7 array, b5 string
 	jmp P_VARNAME                   ; D46A  bac34f       A := D1 XOR (array and string bits)
 
 ; Back from P_VARNAME: is the type allowed by D1?
@@ -4060,13 +4263,13 @@ GET_VAR_ADDR_8:
 	psh a                           ; D4C0  fdc8
 	lin x                           ; D4C2  45
 	rec                             ; D4C3  f9
-	adc xl                          ; D4C4  02           X -> next entry
+	adc xl                          ; D4C4  02           X -> next entry, A = its high byte
 	sta xl                          ; D4C5  0a
 	pop a                           ; D4C6  fd8a
 	adc xh                          ; D4C8  82
 	sta xh                          ; D4C9  08
 GET_VAR_ADDR_9:
-	cpa (RAM_END_H)                 ; D4CA  a77864       reached the RAM end?
+	cpa (RAM_END_H)                 ; D4CA  a77864       past the last entry (RAM end)?
 	bcs DEFAULT_VAR_12              ; D4CD  83da         yes: not found
 	lin x                           ; D4CF  45
 	cpa uh                          ; D4D0  a6           name byte 1?
@@ -4133,7 +4336,7 @@ GET_VAR_ADDR_17:
 	ldi uh,0x10                     ; D51F  6810
 	cpi ul,0xA0                     ; D521  6ea0         @$?
 	bcs GET_VAR_ADDR_13             ; D523  932f
-	sta xl                          ; D525  0a           @(*): 7900H (A = 0 for D1 b2-b1 clear)?
+	sta xl                          ; D525  0a           @(*): 7900H (A = 0: D1 b2-b1 are clear)
 	ldi xh,0x79                     ; D526  4879
 	bch GET_VAR_ADDR_13             ; D528  9e34         expect '*' ')'
 
@@ -4141,15 +4344,15 @@ GET_VAR_ADDR_17:
 
 ;------------------------------------------------------------------------------
 ; $D52A - @(n) from the expression evaluator: the index n is already in AR-X
-; Converts it (1-26, error 19), then the fixed variable n as GET_VAR_ADDR.
-; A = D1 (0 from the evaluator); one inline byte: the error branch, used
-; by every exit ((4C) and (48)): at the only caller $D817 it is D81AH,
-; the branch to GET_VAR_INDEX_34.
+; Converts it (1-26), then the fixed variable n as GET_VAR_ADDR_1.
 ; DEFAULT_VAR_1 ($D533) evaluates the index itself, from Y, up to ')'.
 ;
-;   Entry parameters: U = name ('@', UL b5 for @$), A = D1, AR-X = index
-; Modified registers: U, X, Y, A, AR-X
-;   Error conditions: UH = error, branch to the inline distance (18, 17 / 19)
+;       Inline bytes: D1 = error branch
+;   Entry parameters: U = name ('@', UL b5 for @$), A = mode as D1 of (CE) (0
+;                     from the evaluator), AR-X = index
+; Modified registers: U, X, A, AR-X
+;   Error conditions: UH = error code, branch through D1: 18 two indices, 17 / 19
+;                     index no number / out of range
 ;------------------------------------------------------------------------------
 DEFAULT_VAR:
 	psh a                           ; D52A  fdc8
@@ -4207,7 +4410,7 @@ DEFAULT_VAR_7:
 	psh x                           ; D563  fd88
 
 ; Array with its index list in the text: evaluate it.
-	vmj 0x2C                        ; D565  cd2c         index list -> U (FUNC_2_ARX)
+	vmj 0x2C                        ; D565  cd2c         index list -> U (EVAL_INDEX_LIST)
 	.db DEFAULT_VAR_19-$-1          ; D567  8d
 DEFAULT_VAR_8:
 	pop x                           ; D568  fd0a
@@ -4265,7 +4468,7 @@ DEFAULT_VAR_12:
 	pop a                           ; D5AB  fd8a
 	bcr DEFAULT_VAR_13              ; D5AD  8108         no: simple variable
 	bii a,0x04                      ; D5AF  bf04         DIM (b2)?
-	bzr GET_VAR_ADDR_15             ; D5B1  99a9         yes: fine, return
+	bzr GET_VAR_ADDR_15             ; D5B1  99a9         yes: fine, return with U = name
 	ldi uh,0x06                     ; D5B3  6806         error 6: array not dimensioned
 	vmj 0x48                        ; D5B5  cd48
 DEFAULT_VAR_13:
@@ -4324,23 +4527,24 @@ DEFAULT_VAR_19:
 
 
 ;------------------------------------------------------------------------------
-; $D5F9 - (D0) Convert AR-X to an integer in U, checked against a range given by D1
-; Two inline bytes: D1 = range, D2 = error branch.  D1 b4-b1 select the
-; limit from ARX_2_INT_13: 0 none, 1 FEFFH, 2 / 3 7FFFH, 4 255, 5 155,
-; 6 80, 7 26, 8 25; D1 b0: 0 not allowed; D1 & 1FH = 4: -32768..32767.
+; $D5F9 - (D0) Converts AR-X to an integer in U, checked against a range given by D1
+; D1 b4-b1 select the upper limit from ARX_2_INT_13: 0 none, 1 FEFFH, 2 / 3 7FFFH,
+; 4 255, 5 155, 6 80, 7 26, 8 25; D1 b0: 0 not allowed; D1 & 1FH = 4:
+; -32768..32767, negative numbers in two's complement.
 ; Fractions are cut off; an integer in the ARUINT2ARX form (7A04H = B2H) is
-; taken as it is.  D1 b7: a string is accepted: a CHR$ result (marker C1H)
-; gives its character code if D1 b6, else the string is returned with
-; UH = FFH, UL = the marker; without D1 b7 error 17.  U also goes to AR-X
-; as an integer (ARUINT2ARX).  Out of range: UH = 13H (error 19).
+; taken as it is.  D1 b7: a string is accepted: with D1 b6 a string with marker
+; C1H gives the code of its first character, any other is returned with
+; UH = FFH, UL = the marker.  Without D1 b7 a string is error 17.
 ;
-;   Entry parameters: AR-X = number
-; Modified registers: U = value, A, X, AR-X; Y kept
-;   Error conditions: UH = error code (17, 19), branch through D2, Y restored
+;       Inline bytes: D1 = range, D2 = error branch
+;   Entry parameters: AR-X = number (or CSI)
+; Modified registers: U = value, A = UL, AR-X = the value as an integer (7A04H-
+;                     7A06H), X; Y kept
+;   Error conditions: UH = error code (17 type, 19 range), branch through D2
 ;------------------------------------------------------------------------------
 ARX_2_INT:
 	pop x                           ; D5F9  fd0a
-	lin x                           ; D5FB  45
+	lin x                           ; D5FB  45           A := D1, return address -> D2
 	psh x                           ; D5FC  fd88
 	psh y                           ; D5FE  fd98
 	psh a                           ; D600  fdc8
@@ -4367,7 +4571,7 @@ ARX_2_INT_1:
 ; A string in AR-X: allowed by D1 b7?
 	pop a                           ; D621  fd8a
 	rol                             ; D623  db           C := D1 b7
-	ldi uh,0x11                     ; D624  6811
+	ldi uh,0x11                     ; D624  6811         error 17, if strings are not allowed
 	bcr ARX_2_INT_12                ; D626  8183         no strings: error 17 (type)
 	cpi ul,0xC1                     ; D628  6ec1         marker C1H?
 	ldi uh,0xFF                     ; D62A  68ff         UH := FFH: string returned as is
@@ -4456,7 +4660,7 @@ ARX_2_INT_9:
 	sjp TWOSCOMP                    ; D696  bedaa8       U := -U
 	cpi uh,0x80                     ; D699  6c80         magnitude 8000H or less?
 	bcr ARX_2_INT_10                ; D69B  810a         no: error 19
-	pop a                           ; D69D  fd8a
+	pop a                           ; D69D  fd8a         magnitude fits: A := D1
 	ani a,0x1F                      ; D69F  b91f
 	cpi a,0x04                      ; D6A1  b704         negative allowed (D1 & 1FH = 4)?
 	bzs ARX_2_INT_6                 ; D6A3  9b3e         yes: take it
@@ -4464,9 +4668,18 @@ ARX_2_INT_9:
 ARX_2_INT_10:
 	pop a                           ; D6A7  fd8a
 ARX_2_INT_11:
-	ldi uh,0x13                     ; D6A9  6813
+	ldi uh,0x13                     ; D6A9  6813         error 19
 ARX_2_INT_12:
 	vmj 0x4A                        ; D6AB  cd4a
+
+
+
+;------------------------------------------------------------------------------
+; $D6AD - Range limits for (D0), selected by D1 b4-b1
+; Words, low byte first, that carry when added to a value above the limit.
+; Limits: none, 65279, 32767, 32767, 255, 155, 80, 26, 25.  The last byte (38H) is
+; filler.
+;------------------------------------------------------------------------------
 ARX_2_INT_13:
 	.db 0x00, 0x00, 0x00, 0x01, 0x00, 0x80, 0x00, 0x80 ; D6AD
 	.db 0x00, 0xFF, 0x64, 0xFF, 0xAF, 0xFF, 0xE5, 0xFF ; D6B5
@@ -4475,21 +4688,21 @@ ARX_2_INT_13:
 
 
 ;------------------------------------------------------------------------------
-; $D6C0 - (2E) Evaluate the expression at Y -> AR-X
+; $D6C0 - (2E) Evaluates the expression at Y -> AR-X
 ; A plain decimal integer (not 0, not followed by '.' or 'E') is taken by
-; DEC_2_HEX as the first operand; otherwise as (DE) from Y.  One inline byte:
-; the error branch.
+; DEC_2_HEX as the first operand; otherwise as (DE) from Y.
 ;
+;       Inline bytes: D1 = error branch
 ;   Entry parameters: Y -> expression
-; Modified registers: Y -> after the expression, U, X, A, AR-X ...
-;   Error conditions: UH = error code, branch to the inline distance
+; Modified registers: as (DE)
+;   Error conditions: as (DE)
 ;------------------------------------------------------------------------------
 CALC_EXPR:
 	psh y                           ; D6C0  fd98
 	sjp DEC_2_HEX                   ; D6C2  bed3d5       decimal integer -> U?
 	bcs CALC_EXPR_2                 ; D6C5  8316         too big: full evaluation
 	bzs CALC_EXPR_2                 ; D6C7  8b14         0: full evaluation
-	sjp ARUINT2ARX                  ; D6C9  bed9e7
+	sjp ARUINT2ARX                  ; D6C9  bed9e7       AR-X := U as an integer
 	vej 0xC2                        ; D6CC  c2           '.' follows?
 	.db 0x2E                        ; D6CD  2e
 	.db CALC_EXPR_24-$-1            ; D6CE  02
@@ -4500,30 +4713,32 @@ CALC_EXPR_24:
 	.db CALC_EXPR_25-$-1            ; D6D3  02
 	bch CALC_EXPR_2                 ; D6D4  8e07
 CALC_EXPR_25:
-	pop x                           ; D6D6  fd0a
+	pop x                           ; D6D6  fd0a         drop the saved Y
 	vej 0xC6                        ; D6D8  c6           back to the character after the number
 CALC_EXPR_1:
 	ldi a,0x02                      ; D6D9  b502         state 2: an operand was read
 	bch CALC_EXPR_4                 ; D6DB  8e04
 CALC_EXPR_2:
-	pop y                           ; D6DD  fd1a
+	pop y                           ; D6DD  fd1a         number not usable: back to the start
 
 
 
 ;------------------------------------------------------------------------------
-; $D6DF - (DE) Evaluate the expression at Y -> AR-X (number or CSI)
+; $D6DF - (DE) Evaluates the expression at Y -> AR-X (number or CSI)
 ; Operator precedence evaluation with two stacks in page 7AH: operands
 ; from BAS_DATA_STK_L (above the FOR stack) and pending operators from
 ; BAS_PENOP_STK_L (from the GOSUB stack pointer down).  (7881H) holds the
 ; state: 01H start, after '(' or ','; 02H after an operand; 04H after * / ^
-; or a sign; 08H after + - or a relation; 10H after a function; 20H after
-; ')'.  Operand allowed: state & 1DH; operator allowed: state & 22H.
-; (7889H) b0 is set while an argument / index list is evaluated (FUNC_2_ARX).
-; One inline byte: the error branch.
+; or a sign; 08H after + -, a relation, AND / OR; 10H after a function; 20H
+; after ')'.  Operand allowed: state & 1DH; operator allowed: state & 22H.
+; (7889H) b0 is set while an argument / index list is evaluated (EVAL_INDEX_LIST).
+; The string buffer is emptied first.
 ;
+;       Inline bytes: D1 = error branch
 ;   Entry parameters: Y -> expression
-; Modified registers: Y -> first character after the expression, U, X, A, AR-X
-;   Error conditions: UH = error code, branch to the inline distance
+; Modified registers: AR-X = result, Y -> first character after the expression, X,
+;                     U, A, AR-Y, NUMARGS
+;   Error conditions: UH = error code, branch through D1
 ;------------------------------------------------------------------------------
 CALC_EXPR_3:
 	ldi a,0x01                      ; D6DF  b501         state 1: start
@@ -4538,7 +4753,7 @@ CALC_EXPR_5:
 	sta xh                          ; D6ED  08
 	vej 0xCA                        ; D6EE  ca           BAS_DATA_STK_L / BAS_PENOP_STK_L := them
 	.db lo(BAS_DATA_STK_L)          ; D6EF  92
-	inc u                           ; D6F0  64
+	inc u                           ; D6F0  64           U -> STR_BUF_PTR_L
 	ldi a,0x10                      ; D6F1  b510         string buffer empty (10H)
 	sta (u)                         ; D6F3  2e
 	jmp GET_VAR_INDEX_9             ; D6F4  bad826
@@ -4588,19 +4803,19 @@ CALC_EXPR_13:
 	lda ul                          ; D738  24
 
 ; An operator character: FVAL_TBLE entries are char, code (-> UH),
-; allowed states, A value, handler offset from OP_ADDSUB.
+; allowed states, A value, handler offset from $D755.
 ; Not found: as ENTER (end of the expression).
 	ldi ul,0x10                     ; D739  6a10         17 entries
 	sjp SEARCH_OP_TBL               ; D73B  beda98
 	sta ul                          ; D73E  2a
-	lin x                           ; D73F  45           UH := operator code
+	lin x                           ; D73F  45           UH := priority of the operator
 	sta uh                          ; D740  28
 	lin x                           ; D741  45           allowed in this state?
 	and (0x7881)                    ; D742  a97881
 	bzs CALC_EXPR_6                 ; D745  9b50         no: error 1
 	lin x                           ; D747  45           A value of the entry
 	psh a                           ; D748  fdc8
-	lin x                           ; D74A  45
+	lin x                           ; D74A  45           handler = D755H + offset
 	ldi xh,0xD7                     ; D74B  48d7
 	ldi xl,0x55                     ; D74D  4a55
 	adr x                           ; D74F  fdca
@@ -4609,17 +4824,17 @@ CALC_EXPR_13:
 OP_ADDSUB:
 	bii (0x7881),0x1D               ; D755  ed78811d     FVAL_TBLE: + - ; operand expected (unary)?
 	bzs GET_VAR_INDEX_11            ; D759  8bdc         no: binary, state := 08H
-	ldi uh,0x83                     ; D75B  6883         unary sign: operator 83H
+	ldi uh,0x83                     ; D75B  6883         unary sign: priority 83H
 	ldi a,0x04                      ; D75D  b504         state 04H
 CALC_EXPR_14:
 	sta (0x7881)                    ; D75F  ae7881       state := A ('(' and functions too)
 	sjp UREG_2_BSTK                 ; D762  bedbe0       operator -> pending stack
-	vcs 0x48                        ; D765  c348
+	vcs 0x48                        ; D765  c348         stack full: error 14
 CALC_EXPR_15:
 	jmp GET_VAR_INDEX_23            ; D767  bad89d
 OP_LESS:
 	ldi ul,0x01                     ; D76A  6a01         FVAL_TBLE: < ; code 1
-	cpa (y)                         ; D76C  17           '<=' (A = '=')?
+	cpa (y)                         ; D76C  17           '<=' (A = '=' from the table)?
 	bzr CALC_EXPR_16                ; D76D  8904
 	ldi ul,0x05                     ; D76F  6a05         code 5
 	bch CALC_EXPR_17                ; D771  8e06
@@ -4654,16 +4869,16 @@ CALC_EXPR_19:
 	.db CALC_EXPR_20-$-1            ; D793  02
 	bch OP_AMP_1                    ; D794  8e07
 CALC_EXPR_20:
-	vmj 0x00                        ; D796  cd00         A-F?
+	vmj 0x00                        ; D796  cd00         A-F? (C = 0 if so)
 	.db 0x41                        ; D798  41
 	.db 0x47                        ; D799  47
 	.db CALC_EXPR_21-$-1            ; D79A  16           no: end of the constant
-	adi a,0x09                      ; D79B  b309         A-F: low nibble 10-15
+	adi a,0x09                      ; D79B  b309         'A'-'F': low nibble := 10-15
 OP_AMP_1:
 	ldi xl,0x06                     ; D79D  4a06
 	ldi xh,0x7A                     ; D79F  487a
-	aex                             ; D7A1  f1
-	drl (x)                         ; D7A2  d7
+	aex                             ; D7A1  f1           digit to the high nibble
+	drl (x)                         ; D7A2  d7           shift it into 7A05H-7A06H
 	dec x                           ; D7A3  46
 	drl (x)                         ; D7A4  d7
 	ani a,0xF0                      ; D7A5  b9f0         a digit pushed out (5 digits)?
@@ -4673,7 +4888,7 @@ OP_AMP_1:
 OP_POINT:
 	bch CALC_EXPR_8                 ; D7AD  9eaa         FVAL_TBLE: . ; number literal
 OP_PI:
-	bch GET_VAR_INDEX_24            ; D7AF  8eef         FVAL_TBLE: pi (U = F15DH, as a token?)
+	bch GET_VAR_INDEX_24            ; D7AF  8eef         FVAL_TBLE: pi (U = F15DH, the token PI)
 CALC_EXPR_21:
 	vej 0xC6                        ; D7B1  c6           Y back to the character after it
 
@@ -4683,7 +4898,7 @@ CALC_EXPR_21:
 	.db 0x00                        ; D7B6  00           inline mode byte 00H of CONV_UREG_1
 	bch GET_VAR_INDEX_8             ; D7B7  8e68
 OP_SQRT:
-	ldi ul,0x6B                     ; D7B9  6a6b         FVAL_TBLE: square root (U := F16BH, SQR?)
+	ldi ul,0x6B                     ; D7B9  6a6b         FVAL_TBLE: square root (U := F16BH, SQR)
 	bch CALC_EXPR_14                ; D7BB  9e5e         state 10H, push as a function
 CALC_EXPR_22:
 	vej 0xCC                        ; D7BD  cc           A := operator stack pointer
@@ -4694,52 +4909,55 @@ CALC_EXPR_23:
 ; Apply pending operators: is the operator stack empty?
 	bzr GET_VAR_INDEX_4             ; D7C2  8934
 	bii (0x7889),0x01               ; D7C4  ed788901     inside an argument list?
-	bzs GET_VAR_INDEX_14            ; D7C8  8b8e         no: end of the expression
+	bzs GET_VAR_INDEX_14            ; D7C8  8b8e         no: end; else fall into GET_VAR_INDEX
 
 
 
 ;------------------------------------------------------------------------------
 ; $D7CA - Convert the index list (1 or 2 values, 0-255 each) to U
-; One index: UL = it.  Two: UH = first, UL = second (the first is taken
-; from the operand stack).  NUMARGS = number of indices; 3 or more: error 8.
-; One inline byte: the error branch.  Also the end of an argument list in
-; the evaluator.
+; One index: UL = it, UH = 0.  Two: UH = first, UL = second (the first is popped
+; from the data stack).  NUMARGS = number of indices; 3 or more: error 8.
+; Called by DEFAULT_VAR_6; the evaluator falls in from $D7C8 at the ')' of an
+; index list ((2C)).  From $D7F5 on the evaluator (CALC_EXPR_3) goes on: its
+; error exit GET_VAR_INDEX_2 and its main loop.
+;
+;       Inline bytes: D1 = distance to the error branch
 ;
 ;   Entry parameters: AR-X = last index, NUMARGS = count
-; Modified registers: U, X, A, AR-X, NUMARGS
-;   Error conditions: UH = error code (8, 19), branch to the inline distance
+; Modified registers: U = indices; X-Reg, A, AR-X, NUMARGS (count - 2)
+;   Error conditions: UH = error code (8, 17 string, 19 range, 37), branch to D1
 ;------------------------------------------------------------------------------
 GET_VAR_INDEX:
-	adi (NUMARGS),0xFD              ; D7CA  ef788cfd     NUMARGS - 3
-	ldi uh,0x08                     ; D7CE  6808
+	adi (NUMARGS),0xFD              ; D7CA  ef788cfd     NUMARGS - 3: three or more (C = 1)?
+	ldi uh,0x08                     ; D7CE  6808         error 8: too many indices
 	vcs 0x48                        ; D7D0  c348
-	sjp ARX_INT_2_BCD               ; D7D2  bef92b       round a BCD AR-X to 10 digits
-	vcs 0x48                        ; D7D5  c348
+	sjp ARX_RND_10DIG               ; D7D2  bef92b       round a BCD AR-X to 10 digits
+	vcs 0x48                        ; D7D5  c348         overflow while rounding: error 37
 	vej 0xD0                        ; D7D7  d0           index 0-255 -> U
 	.db 0x08                        ; D7D8  08
 	.db GET_VAR_INDEX_2-$-1         ; D7D9  19
 	adi (NUMARGS),0x01              ; D7DA  ef788c01     NUMARGS + 1 (n - 2): one index (NC)?
-	vcr 0x4C                        ; D7DE  c14c
-	psh u                           ; D7E0  fda8
+	vcr 0x4C                        ; D7DE  c14c         one index: U = it, return
+	psh u                           ; D7E0  fda8         keep the second index
 	vmj 0x30                        ; D7E2  cd30         first index from the operand stack
-	sjp ARX_INT_2_BCD               ; D7E4  bef92b
-	vcs 0x48                        ; D7E7  c348
-	vej 0xD0                        ; D7E9  d0           0-255 -> A
+	sjp ARX_RND_10DIG               ; D7E4  bef92b
+	vcs 0x48                        ; D7E7  c348         overflow: returns with U on the stack ***
+	vej 0xD0                        ; D7E9  d0           first index 0-255 -> U and A
 	.db 0x08                        ; D7EA  08
 	.db GET_VAR_INDEX_1-$-1         ; D7EB  05
 	pop u                           ; D7EC  fd2a
 	sta uh                          ; D7EE  28           UH := first index
 	vmj 0x4C                        ; D7EF  cd4c
 GET_VAR_INDEX_1:
-	pop x                           ; D7F1  fd0a
+	pop x                           ; D7F1  fd0a         error in the first index: drop the second
 GET_VAR_INDEX_2:
-	vmj 0x48                        ; D7F3  cd48
+	vmj 0x48                        ; D7F3  cd48         (48) error branch, also of CALC_EXPR
 GET_VAR_INDEX_3:
 	jmp CALC_EXPR_7                 ; D7F5  bad6fa       character item
 GET_VAR_INDEX_4:
 	sjp UREG_FRM_BSTK               ; D7F8  bedbd3       U := pending operator
 
-; Take the next pending operator from the stack.
+; Pop pending operators down to the '(' of this ')'.
 	cpi uh,0x60                     ; D7FB  6c60         ',' (60H): one more argument?
 	bzr GET_VAR_INDEX_5             ; D7FD  8906
 	adi (NUMARGS),0x01              ; D7FF  ef788c01     a comma was popped: one more argument
@@ -4747,33 +4965,34 @@ GET_VAR_INDEX_4:
 GET_VAR_INDEX_5:
 	cpi uh,0x20                     ; D805  6c20         '(' reached?
 	bzs GET_VAR_INDEX_23            ; D807  8b94         yes: the ')' is consumed, next character
-	ldi xh,0x10                     ; D809  4810         XH = 10H: go on with ')' after the call
+	ldi xh,0x10                     ; D809  4810         X = 10xxH: meet the ')' again after it
 	cpi uh,0x5B                     ; D80B  6c5b         5BH or more (an operator or a token)?
 	bcs GET_VAR_INDEX_19            ; D80D  836b         yes: execute it
-	cpi uh,0x40                     ; D80F  6c40         below 40H: execute it too ?
+	cpi uh,0x40                     ; D80F  6c40         below 40H: execute it too (none known) ?
 	bcr GET_VAR_INDEX_19            ; D811  8167         yes: execute it
 	bzr GET_VAR_INDEX_7             ; D813  8908         41H..5AH: array A( ) .. Z( )
 	ldi a,0x00                      ; D815  b500         40H: @( ), the fixed variables
 	sjp DEFAULT_VAR                 ; D817  bed52a       element of @( ) (DEFAULT_VAR)
-	.db GET_VAR_INDEX_34-$-1        ; D81A  dc           inline error branch of DEFAULT_VAR (D8F7H)
+	.db GET_VAR_INDEX_34-$-1        ; D81A  dc           distance byte: errors go to $D8F7
 GET_VAR_INDEX_6:
 	bch GET_VAR_INDEX_8             ; D81B  8e04
 GET_VAR_INDEX_7:
-	vmj 0x0E                        ; D81D  cd0e         (0E) type 52H: array element address
+	vmj 0x0E                        ; D81D  cd0e         (0E) 52H: element value or CSI -> AR-X
 	.db 0x52                        ; D81F  52
 	.db GET_VAR_INDEX_34-$-1        ; D820  d6
 GET_VAR_INDEX_8:
 	ldi a,0x02                      ; D821  b502         state 02H: operand done
 
 ; The operand is complete: state 02H (an operator expects). A string operand
-; that lies in the string buffer is copied up to the buffer pointer again.
+; is copied to the end of the string buffer; if it already lies there, the
+; buffer pointer is first set back to its start, so the room is used again.
 	sta (0x7881)                    ; D823  ae7881
 GET_VAR_INDEX_9:
 	vej 0xCC                        ; D826  cc
 	.db 0x81                        ; D827  81
 	shr                             ; D828  d5           b0 set (operand expected)?
 	bcs GET_VAR_INDEX_10            ; D829  8308         yes: nothing to copy
-	sjp ARX_IN_STRBUF               ; D82B  bedb95       string?  no: GET_VAR_INDEX_10
+	sjp ARX_IN_STRBUF               ; D82B  bedb95       a string?  no: GET_VAR_INDEX_10
 	.db GET_VAR_INDEX_10-$-1        ; D82E  04
 	sjp STR_2_STRBUF                ; D82F  bedfa0       copy it into the string buffer
 	.db GET_VAR_INDEX_34-$-1        ; D832  c4
@@ -4811,18 +5030,25 @@ GET_VAR_INDEX_13:
 
 
 ;------------------------------------------------------------------------------
-; $D858 - The expression is complete (Y back on the end character): one value only,
-; a binary integer turned back into BCD, then return past the inline byte.
+; $D858 - The expression is complete
+; Y goes back onto the end character.  Exactly one value must be left; a BCD
+; value is rounded to 10 digits (a binary integer or a CSI stays as it is),
+; then (4C) returns past the inline byte of the evaluator's caller.
+; GET_VAR_INDEX_15 ($D859) is the entry with Y already there.
+;
+;   Entry parameters: AR-X = value, NUMARGS = number of values
+; Modified registers: AR-X = result, Y -> end character, X-Reg, U-Reg, A
+;   Error conditions: UH = 12H (error 18), 25H (error 37): (48)
 ;------------------------------------------------------------------------------
 GET_VAR_INDEX_14:
 	dec y                           ; D858  56           Y back onto the end character
 GET_VAR_INDEX_15:
 	vmj 0x28                        ; D859  cd28         (28) not one value: error 18
 	.db GET_VAR_INDEX_34-$-1        ; D85B  9b
-	sjp ARX_INT_2_BCD               ; D85C  bef92b       round a BCD AR-X to 10 digits
+	sjp ARX_RND_10DIG               ; D85C  bef92b       round a BCD AR-X to 10 digits
 	vcs 0x48                        ; D85F  c348         error: (48)
 	vmj 0x4C                        ; D861  cd4c
-	.db 0x38                        ; D863  38           unused
+	.db 0x38                        ; D863  38           unused byte (NOP)
 GET_VAR_INDEX_16:
 	sta xl                          ; D864  0a           X -> the top entry, 7A00H + pointer
 	ldi xh,0x7A                     ; D865  487a
@@ -4839,7 +5065,7 @@ GET_VAR_INDEX_17:
 	cpi uh,0x70                     ; D873  6c70         priority 70H or more?
 	bcs GET_VAR_INDEX_19            ; D875  8303         yes: execute it
 GET_VAR_INDEX_18:
-	jmp BCMD_RLM_STR_3              ; D877  bada25       '(' or ',' left over: error 1
+	jmp BCMD_RLM_STR_3              ; D877  bada25       '(' or ',' left over, bad state: error 1
 GET_VAR_INDEX_19:
 	psh x                           ; D87A  fd88
 GET_VAR_INDEX_20:
@@ -4857,7 +5083,7 @@ GET_VAR_INDEX_21:
 	cpi uh,0x60                     ; D88B  6c60         same priority: ','?
 	bzs GET_VAR_INDEX_22            ; D88D  8b04         yes: push it too
 	cpi uh,0x84                     ; D88F  6c84         '^' (84H)?
-	bzr GET_VAR_INDEX_17            ; D891  9925         no: execute the top one first (left to right)
+	bzr GET_VAR_INDEX_17            ; D891  9925         no: top one first ('^': right to left)
 GET_VAR_INDEX_22:
 	sjp UREG_2_BSTK                 ; D893  bedbe0       operator -> pending-op stack
 
@@ -4917,7 +5143,7 @@ GET_VAR_INDEX_30:
 	bzr GET_VAR_INDEX_36            ; D8DC  892b         no: GET_VAR_INDEX_36
 	vej 0xD2                        ; D8DE  d2           string: UH = 83H stays, error 131? ***
 	.db GET_VAR_INDEX_33-$-1        ; D8DF  12
-	.db 0x80                        ; D8E0  80
+	.db 0x80                        ; D8E0  80           format byte: signed integer -> BCD
 	cpi yl,0x2D                     ; D8E1  5e2d         '+' (2BH, below '-')?
 	bcr GET_VAR_INDEX_32            ; D8E3  810b         yes: nothing to do
 	ldi xl,0x02                     ; D8E5  4a02
@@ -4932,13 +5158,17 @@ GET_VAR_INDEX_31:
 
 
 ;------------------------------------------------------------------------------
-; $D8F0 - Common exit of all operators: UH = 0 done, else UH = error code
+; $D8F0 - Common exit of all operators and functions
+; GET_VAR_INDEX_32: done, UH := 0.  GET_VAR_INDEX_33: UH = error code or 0.
+; On the stack: Y-Reg (text pointer) and X-Reg (the next operator), pushed by
+; GET_VAR_INDEX_19 / _20.  GET_VAR_INDEX_34 is also the inline error branch
+; of the evaluator's own calls (Z = 0 from (48), UH = error code).
 ;------------------------------------------------------------------------------
 GET_VAR_INDEX_32:
 	ldi uh,0x00                     ; D8F0  6800         UH := 0: no error
 GET_VAR_INDEX_33:
-	pop y                           ; D8F2  fd1a
-	pop x                           ; D8F4  fd0a
+	pop y                           ; D8F2  fd1a         text pointer
+	pop x                           ; D8F4  fd0a         the next operator
 	lda uh                          ; D8F6  a4           error?
 GET_VAR_INDEX_34:
 	vzr 0x48                        ; D8F7  c948         yes: (48) exit with UH
@@ -4947,7 +5177,7 @@ GET_VAR_INDEX_34:
 	cpi xl,0x60                     ; D8FD  4e60         below xx60H (function without argument)?
 	bcr GET_VAR_INDEX_6             ; D8FF  91e6         yes: it was the operand, state 02H
 GET_VAR_INDEX_35:
-	inc a                           ; D901  dd
+	inc a                           ; D901  dd           A was 0 (no error)
 	sta (NUMARGS)                   ; D902  ae788c       NUMARGS := 1
 	stx u                           ; D905  fd6a
 	bch GET_VAR_INDEX_12            ; D907  9ecf         back into the reduce loop
@@ -4956,8 +5186,8 @@ GET_VAR_INDEX_36:
 	psh y                           ; D90B  fd98
 	sjp ARX_IN_STRBUF               ; D90D  bedb95       right operand a string?  no: numeric
 	.db STR_CONCAT_10-$-1           ; D910  3e
-	vej 0xE6                        ; D911  e6
-	vmj 0x30                        ; D912  cd30
+	vej 0xE6                        ; D911  e6           (E6) right string's CSI -> AR-Y
+	vmj 0x30                        ; D912  cd30         (30) left operand from the data stack
 	sjp ARX_IN_STRBUF               ; D914  bedb95       left a string too?  no: error 17
 	.db STR_CONCAT_12-$-1           ; D917  55
 	pop y                           ; D918  fd1a
@@ -4972,28 +5202,28 @@ GET_VAR_INDEX_36:
 
 
 ;------------------------------------------------------------------------------
-; $D925 - Concatenate two strings
-; The text of the right string (AR-Y) is copied into the string buffer behind
-; the left one, which STR_2_STRBUF has put there first.  Errors: 15 string
-; buffer full.
+; $D925 - Operator '+' on two strings: concatenate them
+; The left string is copied into the string buffer first, then the text of the
+; right one (AR-Y) behind it; the result is one CSI over both copies.  Leaves
+; through the common operator exit GET_VAR_INDEX_32 / _33.
 ;
 ;   Entry parameters: left CSI in AR-X, right CSI in AR-Y
 ; Modified registers: all; AR-X = CSI of the result
-;   Error conditions: UH = error code
+;   Error conditions: UH = 0FH (error 15: string buffer full)
 ;------------------------------------------------------------------------------
 STR_CONCAT:
 	sjp STR_2_STRBUF                ; D925  bedfa0       left string -> string buffer
 	.db STR_CONCAT_7-$-1            ; D928  48
-	vej 0xDC                        ; D929  dc
-	stx y                           ; D92A  fd5a
-	psh u                           ; D92C  fda8
+	vej 0xDC                        ; D929  dc           X -> the left copy, UL = its length
+	stx y                           ; D92A  fd5a         Y := its start, kept by the next call
+	psh u                           ; D92C  fda8         keep the left length
 	ldi ul,0x15                     ; D92E  6a15         UL = 15H: the CSI in AR-Y (7A15H)
 	sjp CSI_ARX_2_XREG_1            ; D930  bedebe       X -> right text, UL = its length
 	sjp STR_2_STRBUF_1              ; D933  bedfa1       append it; full: error 15
 	.db BCMD_RLM_STR_4-$-1          ; D936  f2
-	lda (0x7A07)                    ; D937  a57a07       left length + right length
+	lda (0x7A07)                    ; D937  a57a07       A = right length
 	pop u                           ; D93A  fd2a
-	adc ul                          ; D93C  22
+	adc ul                          ; D93C  22           + left length
 	ldx y                           ; D93D  fd18
 	vmj 0x24                        ; D93F  cd24         (24) CSI of the result -> AR-X
 STR_CONCAT_1:
@@ -5011,30 +5241,30 @@ STR_CONCAT_3:
 STR_CONCAT_10:
 	vej 0xD2                        ; D94F  d2           (D2) right: integer -> BCD
 	.db STR_CONCAT_11-$-1           ; D950  01
-	.db 0x80                        ; D951  80
+	.db 0x80                        ; D951  80           format byte: signed integer -> BCD
 STR_CONCAT_11:
-	vej 0xE6                        ; D952  e6
-	vmj 0x30                        ; D953  cd30
+	vej 0xE6                        ; D952  e6           (E6) right -> AR-Y
+	vmj 0x30                        ; D953  cd30         (30) left operand -> AR-X
 	vej 0xD2                        ; D955  d2           (D2) left a string: error 17
 	.db STR_CONCAT_12-$-1           ; D956  16
-	.db 0x80                        ; D957  80
+	.db 0x80                        ; D957  80           format byte: signed integer -> BCD
 	pop y                           ; D958  fd1a
 	lda yh                          ; D95A  94           dispatch on the class YH
 	dec a                           ; D95B  df
 	bhr STR_CONCAT_3                ; D95C  9515         80H: compare
 	dec a                           ; D95E  df
 	bhs STR_CONCAT_4                ; D95F  8703         82H or 84H?
-	jmp OUTBUF_CLR_3                ; D961  baef94       81H: + or -
+	jmp OP_ADD_SUB                  ; D961  baef94       81H: + or -
 STR_CONCAT_4:
 	dec a                           ; D964  df           84H?
 	bhs STR_CONCAT_5                ; D965  8703
-	jmp OUTBUF_CLR_6                ; D967  baefa5       82H: * or /
+	jmp OP_MUL_DIV                  ; D967  baefa5       82H: * or /
 STR_CONCAT_5:
-	jmp OUTBUF_CLR_8                ; D96A  baefb1       84H: ^
+	jmp OP_POWER                    ; D96A  baefb1       84H: ^
 STR_CONCAT_12:
-	pop y                           ; D96D  fd1a
+	pop y                           ; D96D  fd1a         drop the saved operator
 STR_CONCAT_6:
-	ldi uh,0x11                     ; D96F  6811         error 17
+	ldi uh,0x11                     ; D96F  6811         error 17: wrong type
 STR_CONCAT_7:
 	bch GET_VAR_INDEX_33            ; D971  9e81
 STR_CONCAT_8:
@@ -5044,7 +5274,7 @@ STR_CONCAT_8:
 
 ; AND / OR: both operands as integers -32768..32767 (else error 19 / 17),
 ; the result is the bitwise AND / OR in the integer of AR-X.
-	psh u                           ; D976  fda8
+	psh u                           ; D976  fda8         keep the right operand
 	vmj 0x30                        ; D978  cd30
 	vej 0xD0                        ; D97A  d0           (D0) 04H: left integer, AR-X = B2H form
 	.db 0x04                        ; D97B  04
@@ -5070,10 +5300,13 @@ STR_CONCAT_9:
 
 
 ;------------------------------------------------------------------------------
-; $D993 - Basic commands PEEK#/PEEK
-; Read the byte at the address in AR-X: PEEK (YL = 6FH) from ME0, PEEK# (6EH)
-; from ME1.  Result in AR-X as an integer.  Errors: 19 address out of range.
+; $D993 - Basic functions PEEK and PEEK#
+; The byte at the address in AR-X: PEEK (YL = 6FH) from ME0, PEEK# (6EH) from ME1.
 ; PC-1600: reached through BCMD_PEEK_1600 ($DC9A), which maps the program bank.
+;
+;   Entry parameters: AR-X = address, YL = low byte of the token
+; Modified registers: AR-X = the byte as an integer, X-Reg, U-Reg, A, YL; UH = 0
+;   Error conditions: UH = 13H (error 19: address out of range) or 11H (17)
 ;------------------------------------------------------------------------------
 BCMD_PEEK:
 	vej 0xD0                        ; D993  d0           (D0) address 0..65535 -> U
@@ -5084,13 +5317,17 @@ BCMD_PEEK:
 	bhs BCMD_PEEK_1                 ; D998  8702         PEEK: done
 	lda #(u)                        ; D99A  fd25         PEEK# (6EH): the byte in ME1
 BCMD_PEEK_1:
-	bch BCMD_LEN_2                  ; D99C  8e46         A -> U, integer -> AR-X
+	bch BCMD_LEN_2                  ; D99C  8e46         A -> AR-X as an integer, UH := 0
 
 
 
 ;------------------------------------------------------------------------------
-; $D99E - Basic command NOT
-; NOT n = -n - 1, n in -32768..32767.  Errors: 19, 17.
+; $D99E - Basic function NOT
+; NOT n = -n - 1, n in -32768..32767.
+;
+;   Entry parameters: AR-X = n
+; Modified registers: AR-X = result as an integer, X-Reg, U-Reg, A; UH = 0
+;   Error conditions: UH = 13H (error 19: out of range) or 11H (17: string)
 ;------------------------------------------------------------------------------
 BCMD_NOT:
 	vej 0xD0                        ; D99E  d0           (D0) 04H: n -> U
@@ -5104,8 +5341,12 @@ BCMD_NOT:
 
 
 ;------------------------------------------------------------------------------
-; $D9AA - Basic INKEY$ command
+; $D9AA - Basic function INKEY$
 ; The key code as a string of one character, or "" when no key is down.
+;
+;   Entry parameters: None
+; Modified registers: AR-X = CSI with marker D0H, X-Reg, Y-Reg, U-Reg, A; UH = 0
+;   Error conditions: UH = 0FH (error 15: string buffer full)
 ;------------------------------------------------------------------------------
 BCMD_INKY:
 	sjp KEY_2_ASCII                 ; D9AA  bee42c       A = ASCII code of the key, 0 = none
@@ -5115,9 +5356,12 @@ BCMD_INKY:
 
 
 ;------------------------------------------------------------------------------
-; $D9B1 - Basic CHR$ Command
+; $D9B1 - Basic function CHR$
 ; A one-character string in the string buffer.  CHR$ 0 gives "" (length 0).
-; Errors: 19 code above 255, 15 string buffer full.
+;
+;   Entry parameters: AR-X = character code
+; Modified registers: AR-X = CSI with marker C1H, X-Reg, Y-Reg, U-Reg, A; UH = 0
+;   Error conditions: UH = 13H (error 19: code above 255), 11H (17), 0FH (15)
 ;------------------------------------------------------------------------------
 BCMD_CHR:
 	vej 0xD0                        ; D9B1  d0           (D0) 08H: code 0..255 -> U
@@ -5125,61 +5369,73 @@ BCMD_CHR:
 	.db ARUINT2ARX_1-$-1            ; D9B3  3e
 	ldi xh,0xC1                     ; D9B4  48c1         XH = C1H: CHR$ marks its CSI with C1H
 BCMD_CHR_1:
-	sta xl                          ; D9B6  0a
+	sta xl                          ; D9B6  0a           XL := the character
 	sta ul                          ; D9B7  2a
-	lda ul                          ; D9B8  24
+	lda ul                          ; D9B8  24           Z: code 0?
 	bzs BCMD_CHR_2                  ; D9B9  8b02         code 0: length 0
 	ldi a,0x01                      ; D9BB  b501         else length 1
 BCMD_CHR_2:
-	sjp STRBUF_2FULL                ; D9BD  bedfb4       room in the string buffer?
+	sjp STRBUF_2FULL                ; D9BD  bedfb4       room?  Y -> buffer pointer, UL = length
 	bcs ARUINT2ARX_1                ; D9C0  8330         no: return, UH = 0FH (error 15)
 	lda xl                          ; D9C2  04
 	bzs BCMD_CHR_3                  ; D9C3  8b01
-	sin y                           ; D9C5  51
+	sin y                           ; D9C5  51           the character into the buffer
 BCMD_CHR_3:
-	lda xh                          ; D9C6  84
+	lda xh                          ; D9C6  84           marker, kept in YH over the call
 	sta yh                          ; D9C7  18
 	sjp STRBUF_2_ARX_1              ; D9C8  bedfc5       CSI of the buffer text -> AR-X
 	lda yh                          ; D9CB  94           7A04H := C1H (CHR$) / D0H (INKEY$)
-	sta (u)                         ; D9CC  2e
-	bch BCMD_RLM_STR_11             ; D9CD  8e72
-BCMD_CHR_4 = $ - 1
+	sta (u)                         ; D9CC  2e           7A04H := marker C1H (CHR$) or D0H (INKEY$)
+	bch BCMD_RLM_STR_11             ; D9CD  8e72         offset byte 72H is also the entry of STR$
+BCMD_STR = $ - 1
 
 
 
 ;------------------------------------------------------------------------------
-; $D9CF - Basic STRS command
-; STR$: the number in AR-X as text in the string buffer (USING_2_STK_4).
-; The keyword table entry points to D9CEH, the operand of BCMD_CHR's BCH
-; (72H): a quirk kept from A04.
+; $D9CF - Basic function STR$
+; The number as text in the string buffer.  The keyword table enters it at $D9CE,
+; the offset byte 72H of the BCH above: as an opcode DEC VL, which only sets flags
+; that (D2) overwrites at once, so it has no effect.
+;
+;   Entry parameters: AR-X = number (BCD or integer)
+; Modified registers: AR-X = CSI of the text, all others; UH = 0
+;   Error conditions: UH = 0FH (error 15: string buffer full)
 ;------------------------------------------------------------------------------
-BCMD_STR:
+BCMD_STR_1:
 	vej 0xD2                        ; D9CF  d2           (D2) integer -> BCD; a string: return
 	.db ARUINT2ARX_1-$-1            ; D9D0  21
-	.db 0x80                        ; D9D1  80
-	sjp USING_2_STK_4               ; D9D2  beef1b       the number as text (USING), CSI -> AR-X
+	.db 0x80                        ; D9D1  80           format byte: signed integer -> BCD
+	sjp ARX_2_STRNG                 ; D9D2  beef1b       the number as text (USING), CSI -> AR-X
 	bch BCMD_RLM_STR_10             ; D9D5  8e66
 
 
 
 ;------------------------------------------------------------------------------
-; $D9D7 - Basic VAL command
-; The number at the start of the string -> AR-X (COMPARE_STR_7, which
-; goes on into BCD_Y2ARX).  Its inline byte 17H sends an error to the RTN
-; at D9F2H with UH = error code.
+; $D9D7 - Basic function VAL
+; The number at the start of the string -> AR-X (VAL_ARX, which goes on into
+; BCD_Y2ARX).  Its inline byte 17H sends an error to the RTN at $D9F2 with
+; UH = error code.
+;
+;   Entry parameters: AR-X = CSI of the text
+; Modified registers: AR-X = number, all others; UH = 0
+;   Error conditions: UH = 10H (error 16: exponent too large)
 ;------------------------------------------------------------------------------
-BCMD_LEN:
-	sjp COMPARE_STR_7               ; D9D7  bed14c       the number in the text -> AR-X
+BCMD_VAL:
+	sjp VAL_ARX                     ; D9D7  bed14c       the number in the text -> AR-X
 	.db ARUINT2ARX_1-$-1            ; D9DA  17           inline 17H: error -> RTN at D9F2H
 	bch BCMD_RLM_STR_11             ; D9DB  8e64
 
 
 
 ;------------------------------------------------------------------------------
-; $D9DD - Basic LEN / ASC Command
-; YL = 60H ASC (code of the first character, 0 for ""), 64H LEN.
+; $D9DD - Basic functions LEN and ASC
+; ASC: the code of the first character, 0 for "".
+;
+;   Entry parameters: AR-X = CSI, YL = low byte of the token (60H ASC, 64H LEN)
+; Modified registers: AR-X = result as an integer, X-Reg, U-Reg, A, YL; UH = 0
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-BCMD_LEN_1:
+BCMD_LEN:
 	vej 0xDC                        ; D9DD  dc           (DC) X -> text, A = UL = length; ""?
 	bzs BCMD_LEN_3                  ; D9DE  8b05         yes: result 0
 	dec yl                          ; D9E0  52           YL - 1: H = 0 for 60H (ASC)
@@ -5188,13 +5444,17 @@ BCMD_LEN_1:
 BCMD_LEN_2:
 	sta ul                          ; D9E4  2a
 BCMD_LEN_3:
-	ldi uh,0x00                     ; D9E5  6800
+	ldi uh,0x00                     ; D9E5  6800         result below 256, and no error (UH = 0)
 
 
 
 ;------------------------------------------------------------------------------
 ; $D9E7 - Transfers U-Reg as an integer to AR-X in the format 'B2 UH UL'
-; Fixed: the old header said 82H.  7A04H := B2H, 7A05H := UH, 7A06H := UL.
+; 7A04H := B2H, 7A05H := UH, 7A06H := UL.
+;
+;   Entry parameters: U-Reg = value
+; Modified registers: AR-X, X-Reg = 7A06H, A = UL
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARUINT2ARX:
 	ldi xl,0x04                     ; D9E7  4a04
@@ -5211,26 +5471,30 @@ ARUINT2ARX_1:
 
 
 ;------------------------------------------------------------------------------
-; $D9F3 - Basic RIGHT$ / LEFT$ / MID$ Commands
-; YL = 02H RIGHT$, 7AH LEFT$, 7BH MID$.  The arguments are on the data stack
-; (the string, MID$ start) and in AR-X (the length).  The CSI in AR-X is cut
-; down in place (address + offset, new length), then copied into the string
-; buffer.  Errors: 18 number of arguments, 19 length / start out of range,
-; 17 not a string, 15 string buffer full.
+; $D9F3 - Basic functions RIGHT$, LEFT$, MID$
+; YL = 72H RIGHT$, 7AH LEFT$, 7BH MID$ (low byte of the token).  The arguments are
+; on the data stack (the string, MID$ start) and in AR-X (the length).  The CSI is
+; cut down in place (address + offset, new length), then copied into the string
+; buffer.  Asking for more than there is gives what is left.
+;
+;   Entry parameters: AR-X, data stack = arguments, NUMARGS = count, YL = token
+; Modified registers: AR-X = CSI of the result, X-Reg, U-Reg, A, YH; UH = 0
+;   Error conditions: UH = 12H (error 18: number of arguments), 13H (19: length
+;                     not 0-80, start not 1-80), 11H (17: type), 0FH (15)
 ;------------------------------------------------------------------------------
 BCMD_RLM_STR:
 	lda yl                          ; D9F3  14           A = 2 (RIGHT$ / LEFT$) or 3 (MID$)
 	ani a,0x03                      ; D9F4  b903
-	sjp S_VAR_1DIM_1                ; D9F6  bedbb3       that many arguments?  no: error 18
+	sjp CHK_N_ARGS                  ; D9F6  bedbb3       that many arguments?  no: error 18
 	.db MULT_16x16_6-$-1            ; D9F9  9d
 	vej 0xD0                        ; D9FA  d0           (D0) 0CH: length 0..80 -> U
 	.db 0x0C                        ; D9FB  0c
 	.db MULT_16x16_6-$-1            ; D9FC  9a
 	sta yh                          ; D9FD  18           YH = n, the length wanted
-	ldi uh,0x00                     ; D9FE  6800
+	ldi uh,0x00                     ; D9FE  6800         offset 0 (LEFT$)
 	cpi yl,0x7B                     ; DA00  5e7b         MID$?
 	bzr BCMD_RLM_STR_1              ; DA02  8907
-	vmj 0x30                        ; DA04  cd30
+	vmj 0x30                        ; DA04  cd30         MID$: the start from the data stack
 	vej 0xD0                        ; DA06  d0           (D0) 0DH: start 1..80
 	.db 0x0D                        ; DA07  0d
 	.db MULT_16x16_6-$-1            ; DA08  8e
@@ -5259,6 +5523,12 @@ BCMD_RLM_STR_2:
 
 ;------------------------------------------------------------------------------
 ; $DA25 - Shared exit: error 1 (also used by the expression evaluator)
+; BCMD_RLM_STR_4 (drop the U pushed by the caller) and BCMD_RLM_STR_5 are error
+; exits of AND / OR and of STR_CONCAT, to GET_VAR_INDEX_33.
+;
+;   Entry parameters: Return address on the stack as for (48)
+; Modified registers: UH = 01H, X-Reg, A
+;   Error conditions: UH = 01H (error 1), branch to the caller's distance byte
 ;------------------------------------------------------------------------------
 BCMD_RLM_STR_3:
 	ldi uh,0x01                     ; DA25  6801         error 1
@@ -5266,13 +5536,13 @@ BCMD_RLM_STR_3:
 BCMD_RLM_STR_4:
 	pop x                           ; DA29  fd0a         drop the U pushed by the caller
 BCMD_RLM_STR_5:
-	bch STR_CONCAT_7                ; DA2B  9ebc
+	bch STR_CONCAT_7                ; DA2B  9ebc         error UH: common exit of the operators
 BCMD_RLM_STR_3_1:
-	bch STR_CONCAT_1                ; DA2D  9eee         unreferenced code (A04)
+	bch STR_CONCAT_1                ; DA2D  9eee         unreferenced (to the exit without error)
 BCMD_RLM_STR_6:
 	adc yh                          ; DA2F  92           A = the rest, length - offset
 BCMD_RLM_STR_7:
-	sde x                           ; DA30  43
+	sde x                           ; DA30  43           new length; A = address low
 	lda (x)                         ; DA31  05
 	rec                             ; DA32  f9
 	adc uh                          ; DA33  a2           address low + offset -> 7A06H
@@ -5288,7 +5558,7 @@ BCMD_RLM_STR_10:
 	sjp STR_2_STRBUF                ; DA3D  bedfa0       copy the result into the string buffer
 	.db SEARCH_OP_TBL_2-$-1         ; DA40  66
 BCMD_RLM_STR_11:
-	ldi uh,0x00                     ; DA41  6800
+	ldi uh,0x00                     ; DA41  6800         no error
 	rtn                             ; DA43  9a
 
 
@@ -5335,8 +5605,9 @@ BCMD_MEM_3:
 ; Shift-and-add over the bits of U.
 ;
 ;   Entry parameters: U-Reg, Y-Reg = the factors
-; Modified registers: X-Reg = Y-Reg = the product, U-Reg, A
-;   Error conditions: C=1 when the product does not fit 16 bits
+; Modified registers: X-Reg = Y-Reg = the product, U-Reg = 0, A
+;   Error conditions: C = 1 when the product does not fit 16 bits (X, Y, U
+;                     then undefined), else C = 0
 ;------------------------------------------------------------------------------
 MULT_16x16:
 	ldi xl,0x00                     ; DA71  4a00
@@ -5363,7 +5634,7 @@ MULT_16x16_2:
 	lda uh                          ; DA89  a4
 	bzs MULT_16x16_5                ; DA8A  8b09
 MULT_16x16_3:
-	lda yl                          ; DA8C  14
+	lda yl                          ; DA8C  14           Y <<= 1; carry with bits of U left: overflow
 	shl                             ; DA8D  d9
 	sta yl                          ; DA8E  1a
 	lda yh                          ; DA8F  94
@@ -5375,7 +5646,7 @@ MULT_16x16_4:
 MULT_16x16_5:
 	stx y                           ; DA95  fd5a         Y := X, the product (C = 0)
 MULT_16x16_6:
-	rtn                             ; DA97  9a
+	rtn                             ; DA97  9a           also the error exit of RIGHT$ / LEFT$ / MID$
 
 
 
@@ -5401,13 +5672,17 @@ SEARCH_OP_TBL_1:
 	lop ul,SEARCH_OP_TBL_1          ; DAA3  8809
 	ldi xl,0xD4                     ; DAA5  4ad4         not found: X := C3D4H, the ENTER entry + 1
 SEARCH_OP_TBL_2:
-	rtn                             ; DAA7  9a
+	rtn                             ; DAA7  9a           also error exit of the string functions
 
 
 
 ;------------------------------------------------------------------------------
 ; $DAA8 - Forms a two's complement of U-Reg
 ; U := -U (invert both bytes, + 1).
+;
+;   Entry parameters: U-Reg = value
+; Modified registers: U-Reg = -value, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TWOSCOMP:
 	lda uh                          ; DAA8  a4
@@ -5422,12 +5697,12 @@ TWOSCOMP:
 
 
 ;------------------------------------------------------------------------------
-; $DAB2 - Y-Reg points to a string with USING parameters. Evaluation and transfer to
-; the using pointers.
-; A = 0 -> 7882H b0 = 0: a ';' must follow the format (PRINT USING ?);
-; b0 = 1: the statement must end there (USING ?).  DAB2H / DAB4H are
-; unreferenced in this ROM; the Z-80 enters at EVAL_USING_1_1 (X_USING), so
-; 7882H holds whatever is there then.
+; $DAB2 - Evaluates the USING format at Y-Reg for PRINT / LPRINT USING
+; EVAL_USING_1 with the end flag 0: a ';' must follow the format.  Called by
+; the LPRINT of the CE-150 and the CE-158.
+; Inline byte, registers and errors as there.
+; PC-1600: not called in this ROM; the Z-80 (SUSING2, 006DH) sets the end flag
+; in 7882H (its F882H) itself and enters at EVAL_USING_1_1 through X_USING.
 ;------------------------------------------------------------------------------
 EVAL_USING:
 	ldi a,0x00                      ; DAB2  b500         7882H b0 = 0: a ';' must follow
@@ -5435,33 +5710,38 @@ EVAL_USING:
 
 
 ;------------------------------------------------------------------------------
-; $DAB4 - Read USING parameters and update in memory. Jump in case of error
+; $DAB4 - Evaluates a USING format string into the format cells
 ; The format string is parsed into UH = flags (b0 digits, b4 ',', b5 '+',
 ; b6 '*', b7 '^'), 7A08H = integer places, 7A09H = decimal places + 1,
 ; 7A0AH = '&' count, then stored into USINGF (7895H), USINGM (7896H),
-; USING_CHR (7897H) and USINGMD (7898H).  USING without a string clears them.
+; USING_CHR (7897H) and USINGMD (7898H).  USING without a string clears them;
+; a format without '&' keeps USING_CHR, one with only '&' keeps the other three.
 ; STK_PTR_GSB_FOR (7882H) is used as a scratch flag.
+; PC-1600: X_USING ($C405) enters at EVAL_USING_1_1 ($DABB), with AR-X = CSI of
+; the format already evaluated by the Z-80.
 ;
-;   Entry parameters: Y-Reg -> the format in the program, A = flag (see above)
-; Modified registers: X-Reg, Y-Reg (after the format), U-Reg, A, AR-X
-;   Error conditions: through the inline byte with UH = error (12 bad format,
-;                     1 syntax)
+;       Inline bytes: D1 = distance to the error branch
+;   Entry parameters: Y-Reg -> the format in the program; A = 0: a ';' must
+;                     follow, A = 1: the statement must end (A04: USING command)
+; Modified registers: Y-Reg after the ';', ':' or 0DH; X-Reg, U-Reg, A, AR-X
+;   Error conditions: UH = 0CH (error 12: bad format), 01H (error 1: syntax) or
+;                     the error of (CE), branch to D1
 ;------------------------------------------------------------------------------
 EVAL_USING_1:
 	sta (STK_PTR_GSB_FOR)           ; DAB4  ae7882       7882H := A, the end flag
 	vmj 0x36                        ; DAB7  cd36         (36) a string?  CSI -> AR-X
 	bcr EVAL_USING_2                ; DAB9  8105
 EVAL_USING_1_1:
-	psh y                           ; DABB  fd98         X_USING (C405H) enters here
+	psh y                           ; DABB  fd98         Y -> after the format
 	vej 0xDC                        ; DABD  dc           (DC) X -> the format text, UL = length
 	bch EVAL_USING_3                ; DABE  8e08
 EVAL_USING_2:
-	psh x                           ; DAC0  fd88
+	psh x                           ; DAC0  fd88         X = Y from before: no format taken
 	cpi uh,0x15                     ; DAC2  6c15         (36) found nothing (15H)?
 	bzr EVAL_USING_16               ; DAC4  897e         no: (4A) exit with that error
 	ldi ul,0x00                     ; DAC6  6a00         no format: length 0, all cleared
 EVAL_USING_3:
-	ldi a,0x00                      ; DAC8  b500
+	ldi a,0x00                      ; DAC8  b500         flags and 7A08H..7A0AH := 0
 	ldi yl,0x08                     ; DACA  5a08
 	ldi yh,0x7A                     ; DACC  587a
 	sta uh                          ; DACE  28
@@ -5477,16 +5757,16 @@ EVAL_USING_4:
 	lin y                           ; DAD7  55
 	cpi a,0xE0                      ; DAD8  b7e0         a token?
 	bcr EVAL_USING_6                ; DADA  8105
-	inc y                           ; DADC  54
+	inc y                           ; DADC  54           skip the token: error 1
 EVAL_USING_5:
 	ldi uh,0x01                     ; DADD  6801         error 1
 	vmj 0x48                        ; DADF  cd48
 EVAL_USING_6:
 	cpi a,0x3B                      ; DAE1  b73b         ';'?
 	bzs EVAL_USING_8                ; DAE3  8b09         yes: C = 1
-	cpi a,0x3A                      ; DAE5  b73a
+	cpi a,0x3A                      ; DAE5  b73a         ':'?
 	bzs EVAL_USING_7                ; DAE7  8b04
-	cpi a,0x0D                      ; DAE9  b70d
+	cpi a,0x0D                      ; DAE9  b70d         end of the line?
 	bzr EVAL_USING_5                ; DAEB  9910         anything else: error 1
 EVAL_USING_7:
 	rec                             ; DAED  f9           C = 0: the statement ends
@@ -5496,16 +5776,16 @@ EVAL_USING_8:
 	ror                             ; DAF2  d1
 	bcr EVAL_USING_5                ; DAF3  9118         wrong end for this use: error 1
 	psh y                           ; DAF5  fd98
-	ldi yl,0x95                     ; DAF7  5a95
+	ldi yl,0x95                     ; DAF7  5a95         Y -> USINGF (7895H)
 	ldi yh,0x78                     ; DAF9  5878
-	ldi xl,0x0A                     ; DAFB  4a0a
+	ldi xl,0x0A                     ; DAFB  4a0a         X -> 7A0AH, the '&' count
 	ldi xh,0x7A                     ; DAFD  487a
 	lda uh                          ; DAFF  a4           no numeric part (UH = 0)?
 	bzs EVAL_USING_10               ; DB00  8b0d
 	sin y                           ; DB02  51           USINGF := flags
 	ldi xl,0x08                     ; DB03  4a08         USINGM := integer places (7A08H)
 	tin                             ; DB05  f5
-	lin x                           ; DB06  45
+	lin x                           ; DB06  45           A := decimal places (7A09H)
 	inc y                           ; DB07  54
 	sde y                           ; DB08  53           USINGMD (7898H) := A, Y -> 7897H
 	lda (x)                         ; DB09  05           A = '&' count (7A0AH)
@@ -5517,16 +5797,16 @@ EVAL_USING_10:
 	ldi yl,0x97                     ; DB0F  5a97         only '&': Y -> USING_CHR (7897H)
 	lda (x)                         ; DB11  05           '&' count; 0: clear 7895H..7898H
 	bzr EVAL_USING_9                ; DB12  9908
-	inc y                           ; DB14  54           clear 7898H, 7897H, 7896H
+	inc y                           ; DB14  54           no format at all: 7898H..7896H := 0
 	sde y                           ; DB15  53
 	sde y                           ; DB16  53
 	sde y                           ; DB17  53
-	bch EVAL_USING_9                ; DB18  9e0e
+	bch EVAL_USING_9                ; DB18  9e0e         and 7895H
 EVAL_USING_11:
 	adi (y),0x01                    ; DB1A  5f01         one more '&'
 
-; '&' run: counted in 7A0AH.  A run that ends before the end of the format
-; after numeric places: error 12.
+; '&' run: counted in 7A0AH.  Anything behind a run that itself follows numeric
+; places is error 12.
 	dec ul                          ; DB1C  62           end of the format?
 	bcr EVAL_USING_4                ; DB1D  914a         yes: check what follows
 	cin                             ; DB1F  f7           next one '&' too?
@@ -5570,7 +5850,7 @@ EVAL_USING_18:
 	lda (y)                         ; DB49  15           '#': one more place
 	inc a                           ; DB4A  dd
 	bhs EVAL_USING_19               ; DB4B  8701         15 places reached: keep 0FH
-	sta (y)                         ; DB4D  1e
+	sta (y)                         ; DB4D  1e           max. 15
 EVAL_USING_19:
 	cpi uh,0x80                     ; DB4E  6c80         '^' already given?
 	bcs EVAL_USING_14               ; DB50  9312         yes: error 12
@@ -5586,7 +5866,7 @@ EVAL_USING_21:
 	ori a,0x20                      ; DB5D  bb20         '+': b5
 EVAL_USING_22:
 	sta uh                          ; DB5F  28
-	bch EVAL_USING_19               ; DB60  9e14
+	bch EVAL_USING_19               ; DB60  9e14         b0 := 1 there
 EVAL_USING_23:
 	cpi yl,0x08                     ; DB62  5e08         '.': the first one?
 	bzr EVAL_USING_14               ; DB64  9926         no: error 12
@@ -5616,45 +5896,49 @@ EVAL_USING_26:
 
 
 ;------------------------------------------------------------------------------
-; $DB87 - (26) Branches with error 17 if AR-X holds a string
-; Fixed: the old header (as Schlieker) had it the other way round.  A number
-; (BCD, or B2H integer) continues after D1 with C = 1, A = B2H; a string
-; (7A04H above B2H) branches to D1 with UH = 11H, C = 0, A = D1.
-;       Inline bytes: D1 = distance address
+; $DB87 - (26) Checks AR-X for a number; a string: error 17
+; A number (BCD, or an integer with B2H in 7A04H) continues after D1 with C = 1,
+; A = B2H; a string (7A04H above B2H) branches through D1 with C = 0.
+;
+;       Inline bytes: D1 = distance to the branch for a string
 ;
 ;   Entry parameters: AR-X = value
-; Modified registers: X-Reg, A (UH on the branch)
+; Modified registers: X-Reg = return address, A (string: UH)
 ;   Error conditions: string: UH = 11H (error 17), branch to D1
 ;------------------------------------------------------------------------------
 IS_ARX_BCD:
 	ldi a,0xB2                      ; DB87  b5b2         7A04H above B2H (a CSI)?
-	cpa (0x7A04)                    ; DB89  a77a04
+	cpa (0x7A04)                    ; DB89  a77a04       7A04H above B2H (a CSI)?
 	bcr IS_ARX_BCD_1                ; DB8C  8103         yes: error 17
 	jmp RTN_2_MAIN_1                ; DB8E  badcf1       (4C) a number: on after D1
 IS_ARX_BCD_1:
-	ldi uh,0x11                     ; DB91  6811
+	ldi uh,0x11                     ; DB91  6811         error 17
 	vmj 0x48                        ; DB93  cd48
 
 
 
 ;------------------------------------------------------------------------------
-; $DB95 - Checks whether the address in the AR-X is within the string buffer
-; AR-X must hold a string (7A04H C1H or above), else UH = 11H (error 17) and
-; the branch to D1.  A string in the string buffer (7B10H..7B5FH) sets the
-; buffer pointer back to its start, so that copying it again re-uses the room.
-; Fixed: the old header said error 11 and 'not in the buffer: error'.
-;       Inline bytes: D1 = distance address (not a string)
+; $DB95 - Checks AR-X for a string; one in the string buffer is released
+; A string whose text lies in the string buffer (7B10H..7B5FH) sets the buffer
+; pointer back to its start, so that copying it again uses the same room.  Both
+; kinds of string continue after D1.
+;
+;       Inline bytes: D1 = distance to the branch for a number
+;
+;   Entry parameters: AR-X = value
+; Modified registers: X-Reg, A, STR_BUF_PTR_L; a number: UH
+;   Error conditions: not a string: UH = 11H (error 17), branch to D1
 ;------------------------------------------------------------------------------
 ARX_IN_STRBUF:
 	ldi xl,0x04                     ; DB95  4a04
 	ldi xh,0x7A                     ; DB97  487a
 	lin x                           ; DB99  45           7A04H: a string (C1H or above)?
-	cpi a,0xC1                      ; DB9A  b7c1
+	cpi a,0xC1                      ; DB9A  b7c1         7A04H: a string (C1H or above)?
 	bcr IS_ARX_BCD_1                ; DB9C  910d         no: error 17
 	lin x                           ; DB9E  45           address high 7BH?
 	cpi a,0x7B                      ; DB9F  b77b
 	vzr 0x4C                        ; DBA1  c94c         no: (4C) on after D1
-	lda (x)                         ; DBA3  05
+	lda (x)                         ; DBA3  05           address low
 	cpi a,0x10                      ; DBA4  b710
 	vcr 0x4C                        ; DBA6  c14c         below 7B10H: (4C)
 	cpi a,0x60                      ; DBA8  b760
@@ -5666,21 +5950,30 @@ ARX_IN_STRBUF:
 
 ;------------------------------------------------------------------------------
 ; $DBB1 - (28) Branches with error 18 unless exactly one value is pending
-; NUMARGS (788CH) counts the values of an argument / index list.  Fixed: the
-; old header said 'one-dimensional, error 12'.
-;       Inline bytes: D1 = distance address
+; NUMARGS (788CH) counts the values of an argument / index list.
+;
+;       Inline bytes: D1 = distance to the error branch
+;
+;   Entry parameters: NUMARGS
+; Modified registers: A, X-Reg = return address
 ;   Error conditions: NUMARGS <> 1: UH = 12H (error 18), branch to D1
 ;------------------------------------------------------------------------------
-IS_VAR_1DIM:
+CHK_ONE_ARG:
 	ldi a,0x01                      ; DBB1  b501         one value
 
 
 
 ;------------------------------------------------------------------------------
-; $DBB3 - As (28) with A = the number of values wanted (RIGHT$ 2, MID$ 3, ...)
-; Branches to D1 with UH = 12H (error 18) when NUMARGS <> A.
+; $DBB3 - Branches with error 18 unless A values are pending
+; As (28) with A = the number wanted (RIGHT$ / LEFT$ 2, MID$ 3).
+;
+;       Inline bytes: D1 = distance to the error branch
+;
+;   Entry parameters: A = number of values, NUMARGS
+; Modified registers: X-Reg = return address (error: A)
+;   Error conditions: NUMARGS <> A: UH = 12H (error 18), branch to D1
 ;------------------------------------------------------------------------------
-S_VAR_1DIM_1:
+CHK_N_ARGS:
 	cpa (NUMARGS)                   ; DBB3  a7788c       NUMARGS = A?
 	vzs 0x4C                        ; DBB6  cb4c         yes: (4C) on after D1
 	ldi uh,0x12                     ; DBB8  6812         error 18: wrong number of arguments
@@ -5689,18 +5982,21 @@ S_VAR_1DIM_1:
 
 
 ;------------------------------------------------------------------------------
-; $DBBC - (F4) Loads U-Reg with address from main memory
+; $DBBC - (F4) Loads U-Reg with a word from main memory
 ; U := the word at the inline address D1 D2 (high byte first, both ways).
-;   Entry parameters: D1 & D2 = address (high, low) of the word
+; ADDR_2_UREG_1 ($DBCA): the address is in U-Reg already.
 ;
-; Modified registers: U-Reg, Accumulator
+;       Inline bytes: D1, D2 = address (high, low) of the word
+;
+;   Entry parameters: None
+; Modified registers: U-Reg, A
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 ADDR_2_UREG:
 	pop u                           ; DBBC  fd2a
 	lin u                           ; DBBE  65           A = D1, the address high
 	inc u                           ; DBBF  64
-	psh u                           ; DBC0  fda8
+	psh u                           ; DBC0  fda8         return address: after D2
 	dec u                           ; DBC2  66
 	psh a                           ; DBC3  fdc8
 	lda (u)                         ; DBC5  25           UL = D2, U = the address
@@ -5708,7 +6004,7 @@ ADDR_2_UREG:
 	pop a                           ; DBC7  fd8a
 	sta uh                          ; DBC9  28
 ADDR_2_UREG_1:
-	lin u                           ; DBCA  65
+	lin u                           ; DBCA  65           high byte, then low
 	psh a                           ; DBCB  fdc8
 	lda (u)                         ; DBCD  25
 	sta ul                          ; DBCE  2a
@@ -5719,9 +6015,13 @@ ADDR_2_UREG_1:
 
 
 ;------------------------------------------------------------------------------
-; $DBD3 - Gets U-Reg from basic stack
-; Pops one 2-byte entry of the pending-op stack (BAS_PENOP_STK_L, 7893H, in
-; page 7AH): UH = priority, UL = operator.
+; $DBD3 - Pops U-Reg from the pending-operator stack
+; One 2-byte entry (BAS_PENOP_STK_L, 7893H, in page 7AH): UH = priority,
+; UL = operator.
+;
+;   Entry parameters: None (an empty stack is not checked)
+; Modified registers: U-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 UREG_FRM_BSTK:
 	adi (BAS_PENOP_STK_L),0x02      ; DBD3  ef789302     pointer + 2
@@ -5734,10 +6034,13 @@ UREG_FRM_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $DBE0 - Save U-Reg on the basic stack. Loads error code 0E to UH in case of stack
-; overflow. If o.k. C = 0.
-; Pushes U on the pending-op stack, which grows down towards the data stack
-; (BAS_DATA_STK_L, 7892H).  Full: UH = 0EH (error 14), C = 1.
+; $DBE0 - Pushes U-Reg on the pending-operator stack
+; The stack grows down from the GOSUB stack towards the data stack
+; (BAS_DATA_STK_L, 7892H); entry: UH = priority, UL = operator.
+;
+;   Entry parameters: U-Reg
+; Modified registers: X-Reg, A
+;   Error conditions: C = 1 and UH = 0EH (error 14) when full, else C = 0
 ;------------------------------------------------------------------------------
 UREG_2_BSTK:
 	lda (BAS_PENOP_STK_L)           ; DBE0  a57893
@@ -5757,9 +6060,13 @@ UREG_2_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $DBF5 - Transfer AR-X to Basic Stack
-; Pushes AR-X (8 bytes) on the data stack (BAS_DATA_STK_L, 7892H, up from
-; 7A38H).  Full: UH = 0EH (error 14), C = 1; else C = 0.
+; $DBF5 - Pushes AR-X on the data stack
+; 8 bytes at BAS_DATA_STK_L (7892H, page 7AH), growing up towards the pending
+; operators.  Goes on in ARX_2_MEM.
+;
+;   Entry parameters: AR-X
+; Modified registers: X-Reg, UL, A
+;   Error conditions: C = 1 and UH = 0EH (error 14) when full, else C = 0
 ;------------------------------------------------------------------------------
 ARX_2_BSTK:
 	lda (BAS_DATA_STK_L)            ; DBF5  a57892
@@ -5776,12 +6083,15 @@ ARX_2_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $DC0C - Transfers AR-X to the memory cell pointed to by X-Reg (8 bytes)
-; Fixed wording: AR-X is the source.  Y-Reg preserved, C = 0.
+; $DC0C - Stores AR-X (8 bytes) at the address in X-Reg
+;
+;   Entry parameters: X-Reg = destination, AR-X
+; Modified registers: X-Reg = 7A08H, UL = FFH; C = 0; Y-Reg preserved
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_FRM_MEM:
+ARX_2_MEM:
 	psh y                           ; DC0C  fd98
-	stx y                           ; DC0E  fd5a
+	stx y                           ; DC0E  fd5a         Y = destination, X = AR-X
 	ldi xl,0x00                     ; DC10  4a00
 	ldi xh,0x7A                     ; DC12  487a
 	bch ARX_FRM_BSTK_2              ; DC14  8e10
@@ -5789,8 +6099,12 @@ ARX_FRM_MEM:
 
 
 ;------------------------------------------------------------------------------
-; $DC16 - (30) Get AR-X from Basic Stack
-; Pops 8 bytes of the data stack into AR-X.  C = 0.
+; $DC16 - (30) Pops AR-X from the data stack
+; 8 bytes at BAS_DATA_STK_L - 8.  An empty stack is not checked.
+;
+;   Entry parameters: None
+; Modified registers: AR-X, X-Reg, UL = FFH, A; C = 0; Y-Reg preserved
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARX_FRM_BSTK:
 	adi (BAS_DATA_STK_L),0xF8       ; DC16  ef7892f8     pointer - 8
@@ -5801,14 +6115,18 @@ ARX_FRM_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $DC20 - Stores 8 bytes from address X-Reg to AR-X
+; $DC20 - Loads AR-X with the 8 bytes at the address in X-Reg
+;
+;   Entry parameters: X-Reg -> the 8 bytes
+; Modified registers: AR-X, X-Reg + 8, UL = FFH; C = 0; Y-Reg preserved
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_FRM_BSTK_1:
+MEM_2_ARX:
 	psh y                           ; DC20  fd98
 	ldi yl,0x00                     ; DC22  5a00
 	ldi yh,0x7A                     ; DC24  587a
 ARX_FRM_BSTK_2:
-	ldi ul,0x07                     ; DC26  6a07
+	ldi ul,0x07                     ; DC26  6a07         copy 8 bytes (X) -> (Y)
 ARX_FRM_BSTK_3:
 	tin                             ; DC28  f5
 	lop ul,ARX_FRM_BSTK_3           ; DC29  8803
@@ -5961,16 +6279,17 @@ BCMD_PEEK_1600:
 
 
 ;------------------------------------------------------------------------------
-; $DCB6 - (02) Is next character in main memory in specific ASCII code range
+; $DCB6 - (02) Is the next character at Y-Reg within a given range
 ; (C0) reads the next character / token, then as (00).
-;       Inline bytes: D1 = Smallest value within the interval
-;                     D2 = Smallest value above the interval
-;                     D3 = Distance
 ;
-;   Entry parameters: Y-Reg points to the character to be tested
-; Modified registers: X-Reg, A, U-Reg = the character / token,
-;                     Y-Reg points to the next character
-;   Error conditions: A token or character outside D1..D2-1 branches to D3
+;       Inline bytes: D1 = smallest value within the interval
+;                     D2 = smallest value above the interval
+;                     D3 = distance to the branch if outside
+;
+;   Entry parameters: Y-Reg -> the character to be tested
+; Modified registers: U-Reg = the character / token, A = UL if in range,
+;                     Y-Reg past it (on both ways), X-Reg
+;   Error conditions: a token, or a character outside D1..D2-1: branch to D3
 ;------------------------------------------------------------------------------
 CHAR_MEM_N_RANGE_:
 	vej 0xC0                        ; DCB6  c0           (C0) next character / token -> U
@@ -5978,15 +6297,16 @@ CHAR_MEM_N_RANGE_:
 
 
 ;------------------------------------------------------------------------------
-; $DCB7 - (00) Checks whether character in U-Reg in specific ASCII code range
+; $DCB7 - (00) Is the character in U-Reg within a given range
 ; In range (D1 <= UL < D2, UH = 0): on after D3, else branch to D3.
+;
 ;       Inline bytes: D1 = smallest value within the interval
 ;                     D2 = smallest value above the interval
-;                     D3 = distance address
+;                     D3 = distance to the branch if outside
 ;
 ;   Entry parameters: U-Reg = character (UH = 0) or token
-; Modified registers: X-Reg, accumulator
-;   Error conditions: Token / character outside the interval branches to D3
+; Modified registers: X-Reg, A = UL if in range
+;   Error conditions: a token or a character outside: branch to D3
 ;------------------------------------------------------------------------------
 CHAR_IN_RANGE:
 	pop x                           ; DCB7  fd0a
@@ -6002,13 +6322,15 @@ CHAR_IN_RANGE:
 
 
 ;------------------------------------------------------------------------------
-; $DCC5 - (C8) Branch if not end of command sequence or end of line
+; $DCC5 - (C8) Is the next character the end of the statement or of the line
 ; (C0) reads the next character first.
-;       Inline bytes: D1: Distance Address
+;
+;       Inline bytes: D1 = distance to the branch if it is not the end
+;
 ;   Entry parameters: Y-Reg -> program text
-; Modified registers: X-Reg, A, U-Reg, Y-Reg
-;   Error conditions: at the end: on after D1, C = 1 ':' (only in a running
-;                     program), C = 0 end of line; else branch to D1
+; Modified registers: U-Reg = the character / token, Y-Reg past it, X-Reg, A
+;   Error conditions: at the end: on after D1, C = 1 for ':' (only in a running
+;                     program), C = 0 for end of line; else branch to D1, C = 0
 ;------------------------------------------------------------------------------
 CHECK_AT_END:
 	vej 0xC0                        ; DCC5  c0           (C0) next character / token -> U
@@ -6017,6 +6339,12 @@ CHECK_AT_END:
 
 ;------------------------------------------------------------------------------
 ; $DCC6 - (04) As (C8), with the character already in U-Reg
+;
+;       Inline bytes: D1 = distance to the branch if it is not the end
+;
+;   Entry parameters: U-Reg = character / token
+; Modified registers: X-Reg, A
+;   Error conditions: as (C8)
 ;------------------------------------------------------------------------------
 CHECK_AT_END_U:
 	vej 0xD8                        ; DCC6  d8           (D8) direct mode (line 0)?
@@ -6032,16 +6360,16 @@ CHECK_AT_END_1:
 
 
 ;------------------------------------------------------------------------------
-; $DCD4 - (C2) Checks for the presence of a specific character or token
-; Fixed: it branches when the character is NOT the expected one.
-; (C2) reads the next character / token first, (C4) tests U as it is.
-;       Inline bytes: D1 D2 = token expected (D1 E0H or above),
-;                     or D1 = character expected; then the distance address.
+; $DCD4 - (C2) Is the next character / token the expected one
+; Reads it with (C0), then as (C4).
 ;
-;   Entry parameters: Y-Reg points to main memory
-; Modified registers: X-Reg, A; (C2) U-Reg = what was read, Y-Reg past it
+;       Inline bytes: D1 D2 = token expected (D1 E0H or above),
+;                     or D1 = character expected; then the distance byte
+;
+;   Entry parameters: Y-Reg -> program text
+; Modified registers: U-Reg = what was read, Y-Reg past it, X-Reg, A
 ;   Error conditions: equal: on after the inline bytes, C = 1;
-;                     not equal: branch to the distance address
+;                     not equal: branch to the distance byte
 ;------------------------------------------------------------------------------
 CHECK_CHAR_TOKEN:
 	vej 0xC0                        ; DCD4  c0           (C0) next character / token -> U
@@ -6049,7 +6377,13 @@ CHECK_CHAR_TOKEN:
 
 
 ;------------------------------------------------------------------------------
-; $DCD5 - (C4) Checks tokens/characters in U-Reg with data bytes If !=, branch
+; $DCD5 - (C4) Is the character / token in U-Reg the expected one
+;
+;       Inline bytes: as (C2)
+;
+;   Entry parameters: U-Reg = character (UH = 0) or token
+; Modified registers: X-Reg, A
+;   Error conditions: as (C2)
 ;------------------------------------------------------------------------------
 CHECK_CHAR_TOKEN_1:
 	pop x                           ; DCD5  fd0a
@@ -6071,14 +6405,12 @@ CHECK_CHAR_TOKEN_3:
 
 
 ;------------------------------------------------------------------------------
-; $DCE9 - (4C) Return to a main program (after the last data byte)
-; Used inside a routine that was called with inline bytes: drops the
-; return address of this VMJ and returns past the caller's last inline byte.
-; A04's header for this entry stands at $DCED.
+; $DCE9 - (4C) Returns past the caller's inline bytes
+; Used inside a routine that was called with inline bytes: drops the return
+; address of this VMJ and goes on after the last inline byte.
 ;
-;   Entry parameters: The stack must show an address of main program pointing
-;                     to the last of data bytes following the subprogram call.
-; Modified registers: X-Reg contains return address
+;   Entry parameters: stack: address of the routine's last inline byte
+; Modified registers: X-Reg = the address where the program goes on
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 RTN_2_MAIN:
@@ -6088,13 +6420,13 @@ RTN_2_MAIN:
 
 
 ;------------------------------------------------------------------------------
-; $DCED - (4E) Return to main program (after data byte), restore the BASIC pointer
+; $DCED - (4E) As (4C), and restores Y-Reg
 ;
-;   Entry parameters: As (4C).  In addition, the BASIC pointer is on the stack.
-; Modified registers: Y-Reg restored, else like (4C)
+;   Entry parameters: stack: the saved Y-Reg, below it the address as for (4C)
+; Modified registers: Y-Reg restored, X-Reg as (4C)
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
-RTN_2_MAINY:
+RTN_2_MAIN_Y:
 	pop x                           ; DCED  fd0a
 	pop y                           ; DCEF  fd1a         Y := the saved pointer
 RTN_2_MAIN_1:
@@ -6104,7 +6436,13 @@ RTN_2_MAIN_1:
 
 
 ;------------------------------------------------------------------------------
-; $DCF5 - Branch through the distance byte at X + 2 / X + 1
+; $DCF5 - Shared tail: branch through the distance byte at X + 2 / X + 1
+; RTN_2_MAIN_2: X + 2, RTN_2_MAIN_3 ($DCF6): X + 1.  The return address is off the
+; stack already and in X-Reg.
+;
+;   Entry parameters: X-Reg -> inline bytes
+; Modified registers: X-Reg = target, A = the distance
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 RTN_2_MAIN_2:
 	inc x                           ; DCF5  44           X + 2
@@ -6115,14 +6453,12 @@ RTN_2_MAIN_3:
 
 
 ;------------------------------------------------------------------------------
-; $DCF9 - (48) Return to a main program (relative jump)
-; Leaves the routine through the caller's distance byte (forward only):
-; the error exit of most routines, with UH = error code.
-;   Entry parameters: The stack must show an address of the main program that
-;                     points to last of data bytes following subprogram call.
+; $DCF9 - (48) Branches through the caller's distance byte
+; The error exit of most routines with inline bytes, with UH = error code.  The
+; distance counts forward only, from the byte after it.
 ;
-; Modified registers: X-Reg contains address where the main program continues.
-;                     A = the distance
+;   Entry parameters: stack: address of the distance byte
+; Modified registers: X-Reg = target, A = the distance; U-Reg, Y-Reg preserved
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 RTN_2_MAIN_4:
@@ -6132,8 +6468,11 @@ RTN_2_MAIN_4:
 
 
 ;------------------------------------------------------------------------------
-; $DCFD - (4A) Return to distance address. Restore Y-Reg
-; As (48); the routine had pushed Y-Reg, which is restored.
+; $DCFD - (4A) As (48), and restores Y-Reg
+;
+;   Entry parameters: stack: the saved Y-Reg, below it the address as for (48)
+; Modified registers: Y-Reg restored, X-Reg = target, A = the distance
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 RTN_2_DA:
 	pop x                           ; DCFD  fd0a
@@ -6148,9 +6487,12 @@ RTN_2_DA_2:
 
 
 ;------------------------------------------------------------------------------
-; $DD08 - (C0) Load next character/token into U-REG
+; $DD08 - (C0) Loads the next character / token into U-Reg
 ; UH = 0, UL = character; or UH UL = token (first byte E0H or above).
-; C = 1 for a token, 0 for a character.  Y-Reg after it.
+;
+;   Entry parameters: Y-Reg -> program text
+; Modified registers: U-Reg, Y-Reg past it, A = UL; C = 1 token, 0 character
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 LOAD_NEXT:
 	ldi uh,0x00                     ; DD08  6800
@@ -6166,8 +6508,12 @@ LOAD_NEXT_1:
 
 
 ;------------------------------------------------------------------------------
-; $DD13 - (C6) Decrements Y-Reg for tokens in U-Reg by 2-bytes, or by 1-byte
-; for characters. Correct program pointer
+; $DD13 - (C6) Sets Y-Reg back over the character / token in U-Reg
+; 2 bytes for a token (UH not 0), 1 for a character: undoes (C0).
+;
+;   Entry parameters: U-Reg as read by (C0), Y-Reg
+; Modified registers: Y-Reg
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 DEC_YREG:
 	cpi uh,0x00                     ; DD13  6c00         a token?
@@ -6180,25 +6526,25 @@ DEC_YREG_1:
 
 
 ;------------------------------------------------------------------------------
-; $DD1A - (D2) Convert AR-X with subroutine DD2D (10) if it is integer value
-; Else if address of a string is there, a branch is made to offset address D1.
-; A BCD number stays as it is; an integer (7A04H = B2H) is converted by (10)
-; with D2 as its format byte.
-;       Inline bytes: D1: Distance Address if AR-X contains string address
-;                     D2: Data byte for possibly called subprogram DD2D (10)
+; $DD1A - (D2) Converts an integer in AR-X to BCD; a string branches
+; A BCD number stays as it is; an integer (7A04H = B2H) goes through (10) with D2
+; as its format byte.
 ;
-;   Entry parameters: None
-; Modified registers: X-Reg, U-Reg, Accumulator (all with (10))
-;   Error conditions: None
+;       Inline bytes: D1 = distance to the branch for a string
+;                     D2 = format byte for (10), 80H: signed, to AR-X
+;
+;   Entry parameters: AR-X
+; Modified registers: X-Reg, A; converted: also U-Reg, AR-X, 7A08H-7A0FH
+;   Error conditions: a string: branch to D1; UH is NOT set to an error code
 ;------------------------------------------------------------------------------
 CONV_ARX_IF_INT:
-	lda (0x7A04)                    ; DD1A  a57a04       A = 7A04H, the type
+	lda (0x7A04)                    ; DD1A  a57a04       7A04H, the type
 	cpi a,0xB2                      ; DD1D  b7b2
 	bcr CONV_ARX_IF_INT_1           ; DD1F  8102         below B2H: BCD
 	bzr RTN_2_DA_1                  ; DD21  9922         above B2H: a string, branch to D1
 CONV_ARX_IF_INT_1:
-	pop x                           ; DD23  fd0a
-	inc x                           ; DD25  44
+	pop x                           ; DD23  fd0a         X -> D1
+	inc x                           ; DD25  44           X -> D2
 	bcr CHECK_CHAR_TOKEN_3          ; DD26  9142         BCD: on after D2
 	psh x                           ; DD28  fd88         D2 as the format byte for (10)
 	vej 0xF4                        ; DD2A  f4           (F4) U := the integer at 7A05H
@@ -6207,18 +6553,22 @@ CONV_ARX_IF_INT_1:
 
 
 ;------------------------------------------------------------------------------
-; $DD2D - (10)  Convert U-Reg according to data bytes
+; $DD2D - (10) Converts the 16-bit value in U-Reg to BCD or ASCII
 ; The format byte D1: b7 = signed (UH b7 = minus), b6 = ASCII digits to (Y)
-; instead of BCD in AR-X, b5 = with a sign character (' ' / '-'), 2 digits.
-;       00: Save U-Reg to AR-X in BCD format. (0-65535)
-;       40: Save to (Y-Reg) in ASCII
-;       80: Save U-Reg in AR-X as BCD, signed (integer number)
-;       E0: Save to Y-Reg with sign and 2 digits in ASCII
-; The binary value is turned into BCD by adding 1, 2, 4, ... (doubled in
-; 7A0AH..7A0CH) into 7A02H..7A04H for each set bit.
+; instead of BCD in AR-X, b5 = with a sign character (' ' / '-') and always
+; the top 2 digits.
+;       00: U-Reg -> AR-X as BCD (0-65535)
+;       40: -> (Y-Reg) in ASCII, without leading zeros
+;       80: signed -> AR-X as BCD
+;       E0: signed -> (Y-Reg), sign and 2 digits in ASCII
+; The powers of 2 are built in BCD (doubled in 7A0AH-7A0CH) and added into
+; 7A02H-7A04H for each set bit.
 ;
-;   Entry parameters: U-Reg = value, D1 = format, Y-Reg -> text (b6)
-; Modified registers: all; AR-X; Y-Reg after the text (b6)
+;       Inline bytes: D1 = format
+;
+;   Entry parameters: U-Reg = value, Y-Reg -> text (b6)
+; Modified registers: AR-X, 7A08H-7A0FH, X-Reg, U-Reg, A; Y-Reg after the text
+;                     (b6), else preserved
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 CONV_UREG:
@@ -6227,7 +6577,13 @@ CONV_UREG:
 
 
 ;------------------------------------------------------------------------------
-; $DD2F - Like subroutine (10) $DD2D, with the value in X-Reg
+; $DD2F - As (10), with the value in X-Reg
+;
+;       Inline bytes: D1 = format
+;
+;   Entry parameters: X-Reg = value, Y-Reg -> text (b6)
+; Modified registers: as (10)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CONV_UREG_1:
 	pop u                           ; DD2F  fd2a         U -> D1
@@ -6238,11 +6594,11 @@ CONV_UREG_1_1:
 	psh a                           ; DD36  fdc8
 	psh x                           ; DD38  fd88
 	vej 0xEC                        ; DD3A  ec           (EC) clear the arithmetic registers
-	sjp CLR_ARITHMETIC_REGS_1       ; DD3B  bef75b
+	sjp CLR_8_XREG                  ; DD3B  bef75b
 	ori (0x7A0C),0x10               ; DD3E  eb7a0c10     7A0AH..7A0CH := 1, the first power of 2
 	pop u                           ; DD42  fd2a
 	pop a                           ; DD44  fd8a
-	shl                             ; DD46  d9           b7 -> C: signed?
+	shl                             ; DD46  d9           format b7 -> C: signed?
 	psh a                           ; DD47  fdc8
 	ldi yh,0x7A                     ; DD49  587a
 	bcr CONV_UREG_2                 ; DD4B  810b
@@ -6272,7 +6628,7 @@ CONV_UREG_2:
 	shl                             ; DD76  d9           b5 -> C: sign character?
 	bcr CONV_UREG_4                 ; DD77  810e
 	lde x                           ; DD79  47
-	shl                             ; DD7A  d9
+	shl                             ; DD7A  d9           minus?
 	ldi a,0x20                      ; DD7B  b520
 	bcr CONV_UREG_3                 ; DD7D  8102
 	ldi a,0x2D                      ; DD7F  b52d         '-' for minus
@@ -6314,7 +6670,7 @@ CONV_UREG_8:
 	lde y                           ; DDA3  57
 	dca (x)                         ; DDA4  8c
 	sde x                           ; DDA5  43
-	lin y                           ; DDA6  55
+	lin y                           ; DDA6  55           top byte: no borrow from the pointer
 	dca (x)                         ; DDA7  8c
 	sta (x)                         ; DDA8  0e
 	inc y                           ; DDA9  54           Y -> 7A0CH again
@@ -6333,18 +6689,20 @@ CONV_UREG_9:
 
 
 ;------------------------------------------------------------------------------
-; $DDB5 - (F6) U-Reg transferred to main memory
-; The word at the inline address D1 D2 := U (UH first).
-;   Entry parameters: D1 & D2 identify address to which U-Reg is transferred
+; $DDB5 - (F6) Stores U-Reg at an inline address
+; The word at D1 D2 := U (UH first).
 ;
-; Modified registers: X-Reg contains address of 2nd memory cell, accumulator
+;       Inline bytes: D1, D2 = address (high, low)
+;
+;   Entry parameters: U-Reg
+; Modified registers: X-Reg = address of the second byte, A = UL
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 UREG_2_MEM:
 	pop x                           ; DDB5  fd0a
 	lin x                           ; DDB7  45
 	inc x                           ; DDB8  44
-	psh x                           ; DDB9  fd88
+	psh x                           ; DDB9  fd88         return address: after D2
 	dec x                           ; DDBB  46
 	psh a                           ; DDBC  fdc8
 	lda (x)                         ; DDBE  05
@@ -6360,10 +6718,11 @@ UREG_2_MEM:
 
 
 ;------------------------------------------------------------------------------
-; $DDC8 - (CC) Load X-Reg with 16-bit value from memory page 78XX
-;       Inline bytes: D1: Low byte of address in memory page 78XX
-;   Entry parameters: None
+; $DDC8 - (CC) Loads X-Reg with a word from memory page 78XX
 ;
+;       Inline bytes: D1 = low byte of the address in page 78XX
+;
+;   Entry parameters: None
 ; Modified registers: X-Reg := (78D1) high, (78D1+1) low; A = XH
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
@@ -6384,27 +6743,24 @@ LOAD_XREG:
 
 
 ;------------------------------------------------------------------------------
-; $DDD9 - (08) Transfers result from AR-X to a fixed variable or clock module
+; $DDD9 - (08) Stores AR-X in the prepared variable or sets the clock
+; The destination was prepared by (DA): CURVARADD (7883H) = its address, or, with
+; b7 set, the name of a variable still to be created; DB00H or above: TIME.
+; CURVARTYPE (7885H): b7 = numeric, else the length of the string variable.  A
+; string is cut to that length, or ended with 00H when shorter.
 ; PC-1600: TIME is set through the Z-80 (TIME_SET).
-; A numeric variable gets the 8 bytes of AR-X; a string variable gets the
-; text, cut to its length (CURVARTYPE) and ended with 00H when shorter.  A
-; variable not yet in memory (address b7 = 1) is created first (RES_VAR_SPACE).
-; TIME = n wants MMDDHH.mmss: the month is stored as a hex nibble.
-;       Inline bytes: Distance Address
-;   Entry parameters: AR-X = BCD value, integer or CSI; CURVARADD (7883H)
-;                     = address of the target variable, b7 set if it is not
-;                     set up yet, DB00H or above = the clock (TIME);
-;                     CURVARTYPE (7885H) = its type (b7 = 1 numeric, else
-;                     the string length)
 ;
-; Modified registers: X-Reg, U-Reg, A.  Y-Reg preserved.
-;   Error conditions: through D1 with UH = 7 number / string mismatch,
-;                     10 no memory (RES_VAR_SPACE), 23 bad TIME value
+;       Inline bytes: D1 = distance to the error branch
+;
+;   Entry parameters: AR-X = BCD number, integer or CSI; CURVARADD, CURVARTYPE
+; Modified registers: X-Reg, U-Reg, A; TIME: AR-Y; Y-Reg preserved
+;   Error conditions: branch to D1 with UH = 07H (error 7: type mismatch), 0AH
+;                     (10: no room) or 17H (23: bad TIME value)
 ;------------------------------------------------------------------------------
 ARX_2_VAR:
 	psh y                           ; DDD9  fd98         keep Y for (4A) / (4E)
 	vmj 0x26                        ; DDDB  cd26         (26) C = 1 number (A = B2H), 0 string
-	.db ARX_2_VAR_14-$-1            ; DDDD  00           inline 00H of (26): on in either case
+	.db ARX_2_VAR_14-$-1            ; DDDD  00           distance 0: both kinds go on at $DDDE
 ARX_2_VAR_14:
 	ror                             ; DDDE  d1           C -> b7
 	eor (CURVARTYPE)                ; DDDF  ad7885       xor the variable's type: b7 = mismatch
@@ -6423,7 +6779,7 @@ ARX_2_VAR_14:
 ARX_2_VAR_1:
 	bii (CURVARTYPE),0x80           ; DDF8  ed788580     numeric variable?
 	bzs ARX_2_VAR_2                 ; DDFC  8b05         no: a string
-	sjp ARX_FRM_MEM                 ; DDFE  bedc0c       AR-X -> the variable
+	sjp ARX_2_MEM                   ; DDFE  bedc0c       AR-X -> the variable
 	vmj 0x4E                        ; DE01  cd4e
 ARX_2_VAR_2:
 	stx y                           ; DE03  fd5a         Y := the variable
@@ -6493,15 +6849,13 @@ ARX_2_VAR_13:
 
 
 ;------------------------------------------------------------------------------
-; $DE5E - (0A) Variable, whose address is in AR-X, is transferred numerically
-;              to AR-X, if string: determine length
+; $DE5E - (0A) Loads the variable whose CSI is in AR-X into AR-X
 ; A numeric variable is copied into AR-X; for a string variable AR-X gets
 ; the CSI with the length up to the first 00H.  A variable that is not set up
 ; (address b7 = 1) reads as 0 / ""; an address DB00H or above is TIME.
-;   Entry parameters: AR-X must contain the CSI of a variable (7A07H = type)
 ;
-; Modified registers: AR-X, U-Reg, A; X-Reg after the 8 bytes (numeric).
-;                     Y-Reg preserved (the old header said Y on 7A08H).
+;   Entry parameters: AR-X = CSI of the variable (7A07H = type)
+; Modified registers: AR-X, X-Reg, U-Reg, A; Y-Reg preserved
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 VAR_2_ARX:
@@ -6510,7 +6864,7 @@ VAR_2_ARX:
 	ani a,0x80                      ; DE61  b980         b7: numeric?
 	bcs VAR_2_ARX_4                 ; DE63  8315         not set up: VAR_2_ARX_4
 	bzs VAR_2_ARX_1                 ; DE65  8b03         a string: count its length
-	jmp ARX_FRM_BSTK_1              ; DE67  badc20       numeric: 8 bytes -> AR-X
+	jmp MEM_2_ARX                   ; DE67  badc20       numeric: 8 bytes -> AR-X
 VAR_2_ARX_1:
 	psh x                           ; DE6A  fd88
 	dec ul                          ; DE6C  62           at most UL bytes
@@ -6533,16 +6887,20 @@ VAR_2_ARX_4:
 
 
 ;------------------------------------------------------------------------------
-; $DE82 - Basic command TIME
+; $DE82 - Basic function TIME: reads the clock into AR-X
+; MMDDHH.MMSS as a BCD number.  Reached through VAR_2_ARX only.
 ; PC-1600: the clock is read through the Z-80 (TIME_READ).
-; Result MMDDHH.mmss in AR-X; the month nibble 1..CH becomes BCD 01H..12H.
+;
+;   Entry parameters: None
+; Modified registers: AR-X, X-Reg, U-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 BCMD_TIME:
 	vej 0xEC                        ; DE82  ec           (EC) clear the arithmetic registers
 	sjp TIME_READ_1                 ; DE83  bee5b4       the clock -> 7A02H.. (TIMER IOCS)
 	ldi xl,0x02                     ; DE86  4a02         X -> 7A02H, the month
 	ldi a,0x00                      ; DE88  b500
-	drr (x)                         ; DE8A  d3           month nibble down: 7A02H = 0MH
+	drr (x)                         ; DE8A  d3           month nibble down; A = the byte as it was
 	cpi a,0xA0                      ; DE8B  b7a0         month 10..12 (AH..CH)?
 	bcr BCMD_TIME_1                 ; DE8D  8102
 	adi (x),0x06                    ; DE8F  4f06         yes: + 6, BCD 10H..12H
@@ -6554,11 +6912,13 @@ BCMD_TIME_1:
 
 
 ;------------------------------------------------------------------------------
-; $DE97 - (0C) Gets length of the string from U-Reg and creates CSI in AR-X
-; Fixed: the length is counted in the text at Y-Reg, up to the closing '"',
-; the end of line (Y-Reg stays on the 0DH) or 80 characters.
+; $DE97 - (0C) Makes the CSI of a string literal at Y-Reg
+; The length is counted up to the closing '"', the end of line (Y-Reg stays on
+; the 0DH) or 80 characters.  CREATE_CSI_3 ($DEAE): length in UH already.
+;
 ;   Entry parameters: Y-Reg -> the first character after the opening '"'
-; Modified registers: X-Reg = start, Y-Reg after the string, U-Reg, A
+; Modified registers: AR-X = CSI, X-Reg = start, Y-Reg after the string,
+;                     U-Reg = 7A04H, A = D0H
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 CREATE_CSI:
@@ -6583,13 +6943,11 @@ CREATE_CSI_3:
 
 
 ;------------------------------------------------------------------------------
-; $DEAF - (24) Creates CSI in AR-X
-;   Entry parameters: X-Reg contains the start address of the string
-;                     Accumulator contains the string length
-; Modified registers: (7A04) = D0
-;                     (7A05 - 7A06) = address of the string
-;                     (7A07) = String length
-;                     U-Reg = 7A04, Accumulator = D0H
+; $DEAF - (24) Makes the CSI of a string in AR-X
+; 7A04H := D0H, 7A05H / 7A06H := address, 7A07H := length.
+;
+;   Entry parameters: X-Reg = start address of the string, A = length
+; Modified registers: AR-X, U-Reg = 7A04H, A = D0H
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 CREATE_CSI_4:
@@ -6607,8 +6965,12 @@ CREATE_CSI_4:
 
 
 ;------------------------------------------------------------------------------
-; $DEBC - (DC) Loads CSI from AR-X address to X-Reg length to UL and accumulator
-; X := address (7A05H 7A06H), A = UL = length (7A07H), Z = 1 for "".
+; $DEBC - (DC) Loads address and length of the string in AR-X
+;
+;   Entry parameters: AR-X = CSI
+; Modified registers: X-Reg = address (7A05H, 7A06H), A = UL = length (7A07H),
+;                     UH = 7AH; Z = 1 for ""
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CSI_ARX_2_XREG:
 	ldi ul,0x05                     ; DEBC  6a05         UL = 05H: the CSI in AR-X
@@ -6616,8 +6978,11 @@ CSI_ARX_2_XREG:
 
 
 ;------------------------------------------------------------------------------
-; $DEBE - Transfers from address 7A UL, 16-bit address to X-Reg and length to UL
-; The same for another CSI, e.g. UL = 15H for AR-Y.
+; $DEBE - As (DC) for a CSI elsewhere in page 7AH
+;
+;   Entry parameters: UL = low byte of the CSI's address field, 15H for AR-Y
+; Modified registers: as (DC)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CSI_ARX_2_XREG_1:
 	ldi uh,0x7A                     ; DEBE  687a
@@ -6632,10 +6997,14 @@ CSI_ARX_2_XREG_1:
 
 
 ;------------------------------------------------------------------------------
-; $DEC7 - Get program pointer from basic stack
+; $DEC7 - Restores the program position from the BASIC stack (A04: RETURN)
 ; Saves the current position in 78A0H.. ((D4) A0H), then restores Y-Reg,
 ; the line number and the program start (789CH..789FH) from the 6-byte
-; entry at 7A00H + (STK_PTR_GSB_FOR).
+; entry at 7A00H + STK_PTR_GSB_FOR.  Unreferenced in this ROM.
+;
+;   Entry parameters: STK_PTR_GSB_FOR -> entry, Y-Reg = current position
+; Modified registers: Y-Reg = saved position, X-Reg, U-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 PRG_PNT_FRM_BSTK:
 	vej 0xD4                        ; DEC7  d4           (D4) A0H: current position -> 78A0H..
@@ -6648,13 +7017,17 @@ PRG_PNT_FRM_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $DED1 - (D6) Loads address pointer from memory to AR-Y:
-;              A6=PROGRAM, AC=BREAK, B8=0N ERROR.
-; Fixed: the target is not AR-Y.  Y-Reg := the address at 78D1, the line
-; number and the program start (789CH..789FH) := the next 4 bytes.
-; D1 = A6H search result, ACH BREAK, B8H ON ERROR.
+; $DED1 - (D6) Restores the program position from memory page 78XX
+; Y-Reg := the address at 78D1, the line number and the program start
+; (789CH..789FH) := the next 4 bytes.  The counterpart of (D4).  Not used in
+; this ROM.
+;
+;       Inline bytes: D1 = in A04: A6H search result, ACH BREAK / STOP, B8H ON ERROR
+;   Entry parameters: None
+; Modified registers: Y-Reg, X-Reg, U-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-PRG_PNT_FRM_BSTK_1:
+PRG_PNT_FRM_MEM:
 	pop x                           ; DED1  fd0a
 	lin x                           ; DED3  45
 	sta ul                          ; DED4  2a
@@ -6672,20 +7045,14 @@ PRG_PNT_FRM_BSTK_2:
 
 
 ;------------------------------------------------------------------------------
-; $DEE3 - (D4) Save the pointer of the current processing status to memory
-;       Inline bytes: D1 determines which area of program pointer is updated.
-;                     D1 can assume the following values:
-;                     A0: The address of the line currently being processed is
-;                     transferred to (78A0-78A1). Contents of the Y Reg.
-;                     The current line number is taken from (789C-789D) and
-;                     transferred to (78A2 f.). The program start address
-;                     is taken from (789E f.) and transferred to (78A4 f.).
-;                     AC: Information about a BREAK that has been carried out
-;                     is saved in same way as data byte A0 to (78AC ff.).
-;                     B2: Similar ERROR information as (78B2 ff.)
-;   Entry parameters: Y-Reg points to Basic main memory
+; $DEE3 - (D4) Saves the program position in memory page 78XX
+; 6 bytes at 78D1: Y-Reg, the current line number (789CH) and the start of its
+; program (789EH).
 ;
-; Modified registers: X-Reg, U-Reg, A.  Y-Reg and C preserved.
+;       Inline bytes: D1 = A0H statement started (78A0H), ACH STOP (78ACH);
+;                     A04 also B2H error (78B2H)
+;   Entry parameters: Y-Reg = position in the program
+; Modified registers: X-Reg, U-Reg, A; Y-Reg and C preserved
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 PROC_STAT_2_MEM:
@@ -6716,8 +7083,14 @@ PROC_STAT_2_MEM_3:
 
 
 ;------------------------------------------------------------------------------
-; $DEFC - Write address, line #, and start address of nth instruction to BSTK
-; (C8) with distance 0 only reads the next character (Y-Reg past it).
+; $DEFC - Stores the position of the next statement on the BASIC stack (A04: GOSUB)
+; (C8) with distance 0 only reads the next character (Y-Reg past it); its C says
+; whether a ':' or the end of line follows.  Then as INST_2_BSTK_1.
+; Unreferenced in this ROM.
+;
+;   Entry parameters: Y-Reg -> end of the statement, STK_PTR_GSB_FOR
+; Modified registers: as INST_2_BSTK_1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INST_2_BSTK:
 	vej 0xC8                        ; DEFC  c8           (C8) next character; either way on
@@ -6726,8 +7099,14 @@ INST_2_BSTK:
 
 
 ;------------------------------------------------------------------------------
-; $DEFE - Address, line number, program start of current instruction on BSTK
-; The 6 bytes go to 7A00H + (STK_PTR_GSB_FOR); the pointer is not moved.
+; $DEFE - Stores the position of the next statement on the BASIC stack (A04: FOR)
+; (18) moves on to the next statement; address, line number and program start go
+; to the 6 bytes at 7A00H + STK_PTR_GSB_FOR; the pointer is not moved.
+; Reached only from INST_2_BSTK, which nothing calls here.
+;
+;   Entry parameters: as (18): Y-Reg behind the ':' (C = 1) or 0DH (C = 0)
+; Modified registers: Y-Reg = next statement, X-Reg, U-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 INST_2_BSTK_1:
 	vmj 0x18                        ; DEFE  cd18         (18) position of the next statement
@@ -6739,8 +7118,13 @@ INST_2_BSTK_1:
 
 
 ;------------------------------------------------------------------------------
-; $DF06 - Transfers 3 addresses (program pointer) within memory map
-;         Relocate 6 bytes starting from address 78UL to 78XL.
+; $DF06 - Copies a saved program position (6 bytes) within page 78XX
+; From 78UL to 78XL.  Unreferenced in this ROM (A04: ON ERROR, search result
+; A6H -> B8H).
+;
+;   Entry parameters: UL = source, XL = destination (low bytes)
+; Modified registers: X-Reg, U-Reg (both + 6), A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_3_ADDR:
 	ldi uh,0x78                     ; DF06  6878         U -> 78UL, X -> 78XL
@@ -6753,15 +7137,13 @@ XFER_3_ADDR:
 
 
 ;------------------------------------------------------------------------------
-; $DF0F - (36) Create CSI in AR-X for string. C=0 if no string found
-; A '"' literal ((0C)) or a string variable ((CE) type 40H) at Y-Reg.
-;   Entry parameters: Y-Reg points to double quotes or name of string variable
-;                     in main memory.
+; $DF0F - (36) Makes the CSI of a string literal or string variable at Y-Reg
+; A '"' literal ((0C)) or a string variable ((CE) type 40H).
 ;
-; Modified registers: AR-X contains the CSI of the string, X-Reg = the old
-;                     Y-Reg, U-Reg, A
-;   Error conditions: If no string was recognized, Carry=0 and UH = the
-;                     error code of (CE) (15H: no variable?)
+;   Entry parameters: Y-Reg -> the '"' or the name of a string variable
+; Modified registers: AR-X = CSI, X-Reg = the old Y-Reg, Y-Reg after the
+;                     string, U-Reg, A; C = 1 found, C = 0 none
+;   Error conditions: C = 0: UH = the error code of (CE), 15H: no variable name
 ;------------------------------------------------------------------------------
 STRING_2_CSI:
 	psh y                           ; DF0F  fd98
@@ -6781,27 +7163,21 @@ STRING_2_CSI_2:
 STRING_2_CSI_3:
 	rec                             ; DF1F  f9           C = 0: none
 STRING_2_CSI_4:
-	pop x                           ; DF20  fd0a
+	pop x                           ; DF20  fd0a         X := Y as it was on entry
 	rtn                             ; DF22  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $DF23 - (34) Syntax check and multiple branching
-;              Multiple branching after character test
-; Fixed: D1 is the number of tests - 1 (LOP).  No match: on after the table.
-; On the way out U-Reg is restored and A := UH (the caller's UH, Z set
-; from it); the tested character is not kept.
+; $DF23 - (34) Branches by the character in A (case table)
+; No match: on after the table.  On the way out U-Reg is restored and A := UH (the
+; caller's UH, Z set from it); the tested character is not kept.
 ;
-;       Inline bytes: D1: Number of character tests - 1
-;                     D2: Sign that the accumulator is being checked for agreement.
-;                     D3: Relative jump by D3 bytes if agreement with the accumulator was
-;                     found. Each additional character that is tested for agreement
-;                     with the accumulator always occupies two bytes analogous to D2 & D3
+;       Inline bytes: D1 = number of tests - 1, then per test:
+;                     D2 = character, D3 = distance from the byte after it
 ;
-;   Entry parameters: Accumulator contains characters whose occurrences are
-;                     searched for in the branching table.
-; Modified registers: X-Reg, A = UH.  U-Reg preserved.
+;   Entry parameters: A = character
+; Modified registers: X-Reg = target, A = UH; U-Reg preserved
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 SWITCH_CASE:
@@ -6828,11 +7204,11 @@ SWITCH_CASE_3:
 
 
 ;------------------------------------------------------------------------------
-; $DF3B - (D8) Checks calculator mode
-; Z = 1 when the current line number (789CH) is 0: direct mode.
+; $DF3B - (D8) Tests for direct mode
+; The current line number (789CH) is 0 for a typed line.
 ;
 ;   Entry parameters: None
-; Modified registers: A; Zero flag= 1 if calculator is in direct mode
+; Modified registers: A; Z = 1: direct mode, Z = 0: program running
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 CHECK_CALC_MODE:
@@ -6843,13 +7219,15 @@ CHECK_CALC_MODE:
 
 
 ;------------------------------------------------------------------------------
-; $DF42 - Syntax check: Checks if the string enclosed in "..." max 80 characters
-; Read off the code: it skips the rest of the statement, up to a ':' outside
-; quotes or the end of line (also inside quotes; Y-Reg back on it), counting
-; the ',' outside quotes in UL; at the 80th such comma it returns at once
-; with UL = FFH (Y-Reg after the comma).  So the limit counts commas, not
-; characters.  UH b0 = inside quotes.  Unreferenced in this ROM.
+; $DF42 - Skips the rest of the statement (A04: DATA, rest of ON ... GOTO)
+; Up to a ':' outside quotes or the end of line (also inside quotes), with Y-Reg
+; back on it.  The ',' outside quotes are counted: at the 80th it returns at once,
+; Y-Reg after the comma, UL = FFH.  UH b0 = inside quotes.
+; Unreferenced in this ROM.
+;
+;   Entry parameters: Y-Reg -> program text
 ; Modified registers: Y-Reg, U-Reg, X-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CHECK_QUOTES:
 	ldi ul,0x50                     ; DF42  6a50         at most 80 commas outside quotes
@@ -6857,8 +7235,14 @@ CHECK_QUOTES:
 
 
 ;------------------------------------------------------------------------------
-; $DF44 - As CHECK_QUOTES, with UL = the number of commas allowed (returns with
-; UL = FFH after that many).
+; $DF44 - Skips UL commas outside quotes
+; As CHECK_QUOTES with another number of commas.  Unreferenced in this ROM (A04:
+; the n-th target of ON ... GOTO).
+;
+;   Entry parameters: Y-Reg -> program text, UL = number of commas
+; Modified registers: UL = FFH and Y-Reg after the last of them, or Y-Reg on the
+;                     ':' / 0DH when there are fewer; UH, X-Reg, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CHECK_QUOTES_1:
 	ldi uh,0x00                     ; DF44  6800         UH = 0: outside quotes
@@ -6893,14 +7277,15 @@ CHECK_QUOTES_6:
 
 
 ;------------------------------------------------------------------------------
-; $DF63 - (22) If string constant follows in main memory, save CSI to AR-X
-; Read off the code: C = 1 only when the closing '"' is followed by the end of
-; line.  After a ':' the CSI is made too, the next character is read into U
-; and C = 0.
+; $DF63 - (22) Makes the CSI of a string literal (label) at Y-Reg
+; C = 1 only when the closing '"' is followed by the end of line.  After a ':' the
+; CSI is made too, the next character is read into U and C = 0; the same C = 0 when
+; there is no literal or something else behind it.
 ;
-;   Entry parameters: Y-Reg must point to main memory
-; Modified registers: Y-Reg points to the next memory location in main memory following the string. AR-X may contain CSI. U-Reg contains the next character/token.
-;   Error conditions: Carry=1 if string found and followed by the end of line, else Carry=0
+;   Entry parameters: Y-Reg -> program text
+; Modified registers: U-Reg = the last character / token read, Y-Reg past it;
+;                     AR-X = CSI if there is a literal; X-Reg, A; C
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 IS_STRING:
 	vej 0xC2                        ; DF63  c2           (C2) '"'?  no: C = 0
@@ -6923,10 +7308,13 @@ IS_STRING_2:
 
 
 ;------------------------------------------------------------------------------
-; $DF72 - (20) Find next beginning of line from (Y-Reg)
-; Y-Reg := after the next 0DH (the next line's number, high byte first;
-; the old header said 'low byte'), searched over at most 77 bytes.
-; Z = 1 found.
+; $DF72 - (20) Finds the start of the next program line
+; Y-Reg := after the next 0DH (the next line's number, high byte first),
+; searched over at most 77 bytes.
+;
+;   Entry parameters: Y-Reg -> program text
+; Modified registers: Y-Reg = X-Reg, UL, A = 0DH; Z = 1 found, 0 not found
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 FIND_NEXT_LINE:
 	ldi a,0x0D                      ; DF72  b50d         search for 0DH
@@ -6943,15 +7331,20 @@ FIND_NEXT_LINE_2:
 
 
 ;------------------------------------------------------------------------------
-; $DF80 - (18) Updates program parameters for next instruction
-; Saves the position ((D4) A0H).  C = 0 on entry: Y-Reg is at the start of the
-; next line: its number -> CURR_LINE (789CH), Y-Reg past the length byte.
-; C = 1 on entry: only YH b7 := 1 (meaning not traced ?).
+; $DF80 - (18) Updates the program position for the next statement
+; Saves the position ((D4) A0H).  C = 0: Y-Reg is at the start of the next line:
+; its number -> CURR_LINE (789CH), Y-Reg past the length byte.  C = 1: the line
+; goes on: YH b7 := 1 as a mark (A04's interpreter then left out the TRACE call and
+; the label test and cleared b7 again).
+;
+;   Entry parameters: Y-Reg behind the ':' (C = 1) or the 0DH (C = 0), as after (C8)
+; Modified registers: Y-Reg, CURR_LINE, X-Reg, U-Reg, A; C preserved
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 UPDATE_PRG_PARAM:
 	vej 0xD4                        ; DF80  d4           (D4) A0H: position -> 78A0H.., C kept
 	.db 0xA0                        ; DF81  a0
-	bcs UPDATE_PRG_PARAM_1          ; DF82  830a         C = 1 on entry?
+	bcs UPDATE_PRG_PARAM_1          ; DF82  830a         C = 1: behind a ':'?
 	lin y                           ; DF84  55
 	sta (CURR_LINE_H)               ; DF85  ae789c
 	lin y                           ; DF88  55
@@ -6967,12 +7360,16 @@ UPDATE_PRG_PARAM_1:
 
 
 ;------------------------------------------------------------------------------
-; $DF93 - (12) Loads program start address to X-Reg
-; X := (ROM_ST_H) when its b7 is 0 (a module program ?), else (BASPRG_ST_H).
-; A = XH (with b7 rotated out).
+; $DF93 - (12) Loads the program start address to X-Reg
+; The program of a ROM module if there is one (7861H, b7 = 0), else that in RAM
+; (BASPRG_ST_H).
+;
+;   Entry parameters: None
+; Modified registers: X-Reg, A, C
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 PRG_SA_2_XREG:
-	vej 0xCC                        ; DF93  cc           (CC) X := ROM_ST_H (7861H)
+	vej 0xCC                        ; DF93  cc           (CC) X := module program start (7861H)
 	.db lo(ROM_ST_H)                ; DF94  61
 	rol                             ; DF95  db           b7 -> C
 	bcr PRG_SA_2_XREG_1             ; DF96  8102         0: X is the start
@@ -6980,17 +7377,35 @@ PRG_SA_2_XREG:
 	.db lo(BASPRG_ST_H)             ; DF99  65
 PRG_SA_2_XREG_1:
 	rtn                             ; DF9A  9a
-PRG_SA_2_XREG_2:
-	ldi a,0x10                      ; DF9B  b510         unreferenced code (A04)
+
+
+
+;------------------------------------------------------------------------------
+; $DF9B - Copies a string to the start of the string buffer
+; Empties the buffer first.  Called by CHAIN of the CE-150 ($BB93) to save the label.
+;
+;       Inline bytes: D1 = distance to the error branch
+;
+;   Entry parameters: AR-X = CSI
+; Modified registers: as STR_2_STRBUF
+;   Error conditions: as STR_2_STRBUF (cannot happen up to 80 characters)
+;------------------------------------------------------------------------------
+STR_2_STRBUF_START:
+	ldi a,0x10                      ; DF9B  b510
 	sta (STR_BUF_PTR_L)             ; DF9D  ae7894
 
 
 
 ;------------------------------------------------------------------------------
-; $DFA0 - Inserts a string, the address of which is stored in AR-X, into
-; the string buffer. Jump if overflow to D1. Update buffer pointers.
+; $DFA0 - Copies the string of the CSI in AR-X into the string buffer
 ; The copy starts at the buffer pointer (STR_BUF_PTR_L); AR-X gets the CSI
-; of the copy.  Errors: UH = 0FH (error 15) buffer full, branch to D1.
+; of the copy, the pointer moves behind it.
+;
+;       Inline bytes: D1 = distance to the error branch
+;
+;   Entry parameters: AR-X = CSI
+; Modified registers: AR-X = CSI of the copy, X-Reg, U-Reg, A; Y-Reg preserved
+;   Error conditions: UH = 0FH (error 15: buffer full), branch to D1
 ;------------------------------------------------------------------------------
 STR_2_STRBUF:
 	vej 0xDC                        ; DFA0  dc           (DC) X -> the text, A = UL = length
@@ -6998,8 +7413,13 @@ STR_2_STRBUF:
 
 
 ;------------------------------------------------------------------------------
-; $DFA1 - Inserts String pointed to by X-Res into String buffer. Jump if overflow
-; X-Reg -> text, A = UL = length.  Y-Reg preserved.
+; $DFA1 - As STR_2_STRBUF, with address and length in registers
+;
+;       Inline bytes: D1 = distance to the error branch
+;
+;   Entry parameters: X-Reg -> text, A = length
+; Modified registers: as STR_2_STRBUF
+;   Error conditions: as STR_2_STRBUF
 ;------------------------------------------------------------------------------
 STR_2_STRBUF_1:
 	psh y                           ; DFA1  fd98
@@ -7007,21 +7427,24 @@ STR_2_STRBUF_1:
 	vcs 0x4A                        ; DFA6  c34a         no: (4A) error 15
 	lda ul                          ; DFA8  24
 STR_2_STRBUF_2:
-	dec a                           ; DFA9  df
+	dec a                           ; DFA9  df           all copied?
 	bcr STR_2_STRBUF_3              ; DFAA  8103
 	tin                             ; DFAC  f5
 	bch STR_2_STRBUF_2              ; DFAD  9e06
 STR_2_STRBUF_3:
 	sjp STRBUF_2_ARX_1              ; DFAF  bedfc5       CSI of the copy -> AR-X, pointer := YL
-	vmj 0x4E                        ; DFB2  cd4e
+	vmj 0x4E                        ; DFB2  cd4e         (4E) on after D1, Y-Reg back
 
 
 
 ;------------------------------------------------------------------------------
-; $DFB4 - Checks whether the string buffer can still hold the number of
-; characters contained in the accumulator. If not, C=1.
-; Buffer 7B10H..7B60H.  Y-Reg := 7B00H + STR_BUF_PTR_L, UL = A, UH = 0FH
-; (error 15, for the caller's exit).
+; $DFB4 - Is there room for A more characters in the string buffer
+; Buffer 7B10H..7B5FH.
+;
+;   Entry parameters: A = number of characters
+; Modified registers: Y-Reg = 7B00H + STR_BUF_PTR_L, UL = number, A;
+;                     UH = 0FH (error 15, for the caller's exit)
+;   Error conditions: C = 1: no room
 ;------------------------------------------------------------------------------
 STRBUF_2FULL:
 	sta ul                          ; DFB4  2a
@@ -7039,7 +7462,7 @@ STRBUF_2FULL_1:
 
 
 ;------------------------------------------------------------------------------
-; $DFC4 - Save String buff pointers to X-Reg and AR-X. Updating pointer with YL
+; $DFC4 - As STRBUF_2_ARX_1 with the length in A (unreferenced)
 ;------------------------------------------------------------------------------
 STRBUF_2_ARX:
 	sta ul                          ; DFC4  2a
@@ -7047,10 +7470,14 @@ STRBUF_2_ARX:
 
 
 ;------------------------------------------------------------------------------
-; $DFC5 - Loads AR-X with a pointer to the string buffer
+; $DFC5 - Makes the CSI of the text just written to the string buffer
 ; CSI (old buffer pointer, length UL) -> AR-X, STR_BUF_PTR_L := YL (the new
 ; end).  The buffer overlaps the saved display (7B10H..), so CURSOR_ENA b7
 ; (display saved) is cleared when something was written.
+;
+;   Entry parameters: UL = length, Y-Reg -> after the text
+; Modified registers: AR-X, X-Reg -> the text, U-Reg = 7A04H, A = D0H
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 STRBUF_2_ARX_1:
 	lda (STR_BUF_PTR_L)             ; DFC5  a57894       X -> the text, the old pointer
@@ -7063,27 +7490,52 @@ STRBUF_2_ARX_1:
 	ani (CURSOR_ENA),0x7F           ; DFD2  e978747f     no: the saved display is lost
 STRBUF_2_ARX_2:
 	jmp CREATE_CSI_4                ; DFD6  badeaf       (24) CSI -> AR-X
-STRBUF_2_ARX_1_1:
-	vej 0xCC                        ; DFD9  cc           unreferenced code (A04)
+
+
+
+;------------------------------------------------------------------------------
+; $DFD9 - Calculates the room from the start of the BASIC program to the RAM end
+; Called by MERGE / CLOAD of the CE-150 ($B9C7) and by the CE-158 ($9A38).
+;
+;   Entry parameters: None
+; Modified registers: X-Reg = BASPRG_ST, U-Reg = last RAM address - X, A
+;   Error conditions: C = 0 and UH = 16H (error 22): negative
+;------------------------------------------------------------------------------
+FREE_FROM_PRG_ST:
+	vej 0xCC                        ; DFD9  cc
 	.db lo(BASPRG_ST_H)             ; DFDA  65
 
 
 
 ;------------------------------------------------------------------------------
-; $DFDB - U := RAM end page: 00H - 1, then U := U - X
+; $DFDB - Calculates the room from X-Reg to the RAM end
+;
+;   Entry parameters: X-Reg
+; Modified registers: U-Reg = last RAM address - X-Reg, A; C = 1
+;   Error conditions: C = 0 and UH = 16H (error 22): X-Reg beyond the RAM
 ;------------------------------------------------------------------------------
-STRBUF_2_ARX_3:
+FREE_FROM_X:
 	lda (RAM_END_H)                 ; DFDB  a57864       UH = RAM_END_H, UL = 0
 	sta uh                          ; DFDE  28
 	ldi ul,0x00                     ; DFDF  6a00
-STRBUF_2_ARX_4:
+
+
+
+;------------------------------------------------------------------------------
+; $DFE1 - U-Reg := U-Reg - 1 - X-Reg
+; Called by the CE-158 as well.  Registers and errors as U_MINUS_X.
+;------------------------------------------------------------------------------
+U_DEC_MINUS_X:
 	dec u                           ; DFE1  66           U - 1
 
 
 
 ;------------------------------------------------------------------------------
-; $DFE2 - U-Reg=U-Reg-X-Reg. If overflow occurs C=0 and UH=16
-; On a borrow: C = 0 and UH := 16H (error 22, out of memory).
+; $DFE2 - U-Reg := U-Reg - X-Reg
+;
+;   Entry parameters: U-Reg, X-Reg
+; Modified registers: U-Reg = difference, A; C = 1
+;   Error conditions: borrow: C = 0 and UH = 16H (error 22: out of memory)
 ;------------------------------------------------------------------------------
 U_MINUS_X:
 	sec                             ; DFE2  fb
@@ -7101,19 +7553,30 @@ U_MINUS_X_1:
 
 
 ;------------------------------------------------------------------------------
-; $DFEE - Calculates the free memory space "MEM" in U-Reg
-; U := RAM_END_H:00H - 1 - (BASPRG_END + 1).
+; $DFEE - Calculates the free memory in U-Reg
+; U := last RAM address - (BASPRG_END + 1).  Only the CE-150 and the CE-158 call it
+; here; MEM / STATUS 0 ($CC30) count the program banks too.  A04: used by MEM, which
+; adds 1.
+;
+;   Entry parameters: None
+; Modified registers: U-Reg, X-Reg = BASPRG_END + 1, A; C = 1
+;   Error conditions: C = 0 and UH = 16H (error 22): no room
 ;------------------------------------------------------------------------------
 MEM_IN_UREG:
 	vej 0xCC                        ; DFEE  cc           (CC) X := BASPRG_END_H
 	.db lo(BASPRG_END_H)            ; DFEF  67
 	inc x                           ; DFF0  44
-	bch STRBUF_2_ARX_3              ; DFF1  9e18
+	bch FREE_FROM_X                 ; DFF1  9e18
 
 
 
 ;------------------------------------------------------------------------------
-; $DFF3 - U-Reg = STATUS 1-2. Program start after X-Reg; length according to U
+; $DFF3 - Calculates the length of the program, from the start given by (12)
+; Also the test whether there is a program at all (C = 0: none).
+;
+;   Entry parameters: None
+; Modified registers: X-Reg = program start, U-Reg as (16), A; C
+;   Error conditions: as (16)
 ;------------------------------------------------------------------------------
 STATUS_2_UREG:
 	vmj 0x12                        ; DFF3  cd12         (12) X := program start
@@ -7121,20 +7584,28 @@ STATUS_2_UREG:
 
 
 ;------------------------------------------------------------------------------
-; $DFF5 - (16) U-Reg = U-Reg - X-Reg. Determines the difference between
-; the X-Reg and the end of the program memory (STATUS 1-2).
-; U := (BASPRG_END_H) - 1 - X.  Borrow: C = 0, UH = 16H.
+; $DFF5 - (16) Calculates the bytes from X-Reg to the program end
+; U := BASPRG_END - 1 - X.
+;
+;   Entry parameters: X-Reg
+; Modified registers: U-Reg, A; C = 1
+;   Error conditions: C = 0 and UH = 16H: X-Reg at or beyond the end
 ;------------------------------------------------------------------------------
 STATUS_2_UREG_1:
 	vej 0xF4                        ; DFF5  f4           (F4) U := BASPRG_END
 	.dw BASPRG_END_H                ; DFF6  7867
-	bch STRBUF_2_ARX_4              ; DFF8  9e19         U - 1 - X
+	bch U_DEC_MINUS_X               ; DFF8  9e19         U - 1 - X
 
 
 
 ;------------------------------------------------------------------------------
-; $DFFA - (14) U-Reg = STATUS 1-2 . Loads X with program start, U with length
-; X := (BASPRG_ST_H), U := (BASPRG_END_H) - 1 - X.
+; $DFFA - (14) Calculates the length of the BASIC program in RAM
+; X := BASPRG_ST, then (16).  Not used in this ROM (A04: STATUS 1, which adds 2),
+; only by the CE-150 ($B979).
+;
+;   Entry parameters: None
+; Modified registers: X-Reg = BASPRG_ST, U-Reg = BASPRG_END - 1 - X, A; C = 1
+;   Error conditions: C = 0 and UH = 16H: no program
 ;------------------------------------------------------------------------------
 STATUS_1M2_UREG:
 	vej 0xCC                        ; DFFA  cc           (CC) X := BASPRG_ST_H
@@ -7533,15 +8004,17 @@ LHPOWER_0_1:
 	ori (KATAFLAGS),0xFF            ; E145  eb785dff     KATAFLAGS := FFH
 	ldi a,0xC7                      ; E149  b5c7         built-in katakana, see $C50C
 	sta (KATACHAR)                  ; E14B  ae785e
-	sjp BCMD_PI                     ; E14E  bef5b5       PI -> AR-X and AR-Y
-	vmj 0x5C                        ; E151  cd5c         seed the random number
+	sjp BCMD_PI                     ; E14E  bef5b5       AR-X := PI, the seed
+	vmj 0x5C                        ; E151  cd5c         RND_VAL := 23 * PI-digits + 1
 	ldi xh,0x79                     ; E153  4879         clear 79D2H-79DEH (13 bytes)
 	ldi xl,0xD2                     ; E155  4ad2
-	ldi ul,0x0C                     ; E157  6a0c
+	ldi ul,0x0C                     ; E157  6a0c         79D2-79DE := 0: the user hooks off
 	vmj 0xBA                        ; E159  cdba
 LHPOWER_0_2:
-	ori (CURS_CTRL),0x01            ; E15B  eb7b0e01     CURS_CTRL b0: a key counts as held
-	vmj 0xBE                        ; E15F  cdbe         first peripheral ROM (55H at XX00H)
+	ori (CURS_CTRL),0x01            ; E15B  eb7b0e01     a key held now is ignored until released
+
+; Power-on entry XX0A of every peripheral ROM, from B800 down, PV = 0 then PV = 1.
+	vmj 0xBE                        ; E15F  cdbe         (BE) first ROM with 55 at XX00
 	bcr LHPOWER_END                 ; E161  811a         none: done
 LHPOWER_0_3:
 	psh a                           ; E163  fdc8         kept across the call
@@ -7574,9 +8047,9 @@ LHPOWER_PRET:
 ;------------------------------------------------------------------------------
 LHPOWER_END:
 	ani (APOVALID),0x00             ; E17D  e979d900     APOVALID := 0
-RESET_20:
-	ori #(PC1500_MSK_REG),0x01      ; E181  fdebf00a01   enable the PC-1500 and CE-150 interrupts
-	ori #(CE150_MSK_REG),0x01       ; E186  fdebb00a01
+LHPOWER_0_4:
+	ori #(PC1500_MSK_REG),0x01      ; E181  fdebf00a01   LH5810 MSK b0: IRQ enabled
+	ori #(CE150_MSK_REG),0x01       ; E186  fdebb00a01   CE-150 LH5810 MSK b0: IRQ enabled
 	sie                             ; E18B  fd81
 	lda (LHREG_A)                   ; E18D  a57005
 	cpi a,0x02                      ; E190  b702         function 2 (resume)?
@@ -7728,8 +8201,12 @@ LHUSCNVL:
 
 ;------------------------------------------------------------------------------
 ; $E23D - Waits until no more keys are pressed
-; CURS_CTRL b1 (return when no key is held) and b0 (a key counts as held) are set,
-; then WAIT_4_KB's loop runs; it returns A = 0, C = 0 once the keys are released.
+; Runs WAIT_4_KB's loop with CURS_CTRL b1 (return without a key) and b0 (a key counts
+; as held) set: it ends after 8 polls without a key, or at BREAK.
+;
+;   Entry parameters: None
+; Modified registers: A = 0, C = 0; BREAK: A = 0E, C = 1; X, U
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 WAITNOKEYS:
 	ori (CURS_CTRL),0x03            ; E23D  eb7b0e03     b0 held, b1 return without a key
@@ -7738,14 +8215,19 @@ WAITNOKEYS:
 
 
 ;------------------------------------------------------------------------------
-; $E243 - Entering a Character Using the Keyboard (Page 324:Keyboard Status)
-; Waiting for input from keyboard.  Polls the keyboard once per timer interrupt
-; (HLT), blinks the cursor and counts down to auto power-off.  A new key is decoded
-; by SHIFT / SML / DEF / kana (AUTO_OFF_2); a held key repeats when CURS_CTRL b6 is
-; set.  With 79D4H = 55H the user routine at (785BH)(785CH) is jumped to instead.
-; PC-1600: at auto power-off the Z-80 switches off (AUTO_OFF).
+; $E243 - Waits for a key and returns its code
+; Polls the keyboard about every 3 ms (timer interrupt ends the HLT), blinks the
+; cursor and counts down to auto power-off (123619 polls, 6-7 minutes).  After a
+; key the next one is taken only when 8 polls in a row saw no key.  A held key
+; repeats if CURS_CTRL b6 is set: first after 160 polls, then every 14 polls.
+; The code depends on SHIFT, SML, DEF and kana (KEY_DECODE); these keys themselves
+; do not return.  With 79D4 = 55 the routine at 785B/785C (b0 = PV) is jumped
+; to instead, with interrupts off.
+; PC-1600: at the end of the count AUTO_OFF asks the Z-80 to switch off, normally
+; without effect (see there ***); the wait then starts over.
 ;
-; Modified registers: A = key code, C = 0; BREAK: A = 0EH, C = 1; X, U
+;   Entry parameters: CURSOR_BLNK, CURS_POS_NBUF = blinking cursor
+; Modified registers: A = key code, C = 0; BREAK: A = 0E, C = 1; X, U; interrupts on
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 WAIT_4_KB:
@@ -7764,24 +8246,24 @@ WAIT_4_KB_2:
 	ldi a,0x60                      ; E258  b560
 	sin x                           ; E25A  41
 WAIT_4_KB_3:
-	ldi xl,0x0A                     ; E25B  4a0a         7B0AH-7B0CH := FE1D1DH: APO counter
+	ldi xl,0x0A                     ; E25B  4a0a         7B0A-7B0C := FE1D1D: auto power-off counter
 	ldi a,0xFE                      ; E25D  b5fe
 	sin x                           ; E25F  41
 	ldi a,0x1D                      ; E260  b51d
 	sin x                           ; E262  41
 	sin x                           ; E263  41
-	ldi a,0x80                      ; E264  b580
+	ldi a,0x80                      ; E264  b580         CURS_BLNK_CTR := 80
 	sin x                           ; E266  41
-	ldi uh,0xF8                     ; E267  68f8
+	ldi uh,0xF8                     ; E267  68f8         UH: 8 polls without a key = released
 WAIT_4_KB_4:
 	vmj 0xA6                        ; E269  cda6         BREAK pressed?
-	bzr WAIT_4_KB_21                ; E26B  89cd         yes: A = 0EH, C
+	bzr WAIT_4_KB_21                ; E26B  89cd         yes: return A = 0E, C = 1
 	sjp ISKEY                       ; E26D  bee418       any key?
 	bzs WAIT_4_KB_10                ; E270  8b52         no
 	sjp KEY_2_ASCII                 ; E272  bee42c       key -> A, X -> its layout byte
 	bcs WAIT_4_KB_10                ; E275  834d         none after all
 	nop                             ; E277  38
-	bii (CURS_CTRL),0x01            ; E278  ed7b0e01     key held at the last poll (b0)?
+	bii (CURS_CTRL),0x01            ; E278  ed7b0e01     not yet released since the last key (b0)?
 	bzs WAIT_4_KB_7                 ; E27C  8b2e         no: a new key
 	bii (CURS_CTRL),0x40            ; E27E  ed7b0e40     held: repeat enabled (b6)?
 	bzs WAIT_4_KB_16                ; E282  8b7b         no: wait for the release
@@ -7798,25 +8280,27 @@ WAIT_4_KB_4:
 	ldi xh,0xFE                     ; E295  48fe         X -> layout byte of KEY_LAST
 	lda (KEY_LAST)                  ; E297  a57b0f
 	sta xl                          ; E29A  0a
-	bch AUTO_OFF_2                  ; E29B  8ec9         decode it again
+	bch KEY_DECODE                  ; E29B  8ec9         decode it again
 WAIT_4_KB_5:
 	sta (x)                         ; E29D  0e
 WAIT_4_KB_6:
-	ani (APOVALID),0x00             ; E29E  e979d900     APOVALID := 0 (79D9H, as A04)
-	ldi a,0x57                      ; E2A2  b557         timer := 057H: its interrupt ends the HLT
+	ani (APOVALID),0x00             ; E29E  e979d900     APOVALID := 0: no state kept (see E0F6)
+	ldi a,0x57                      ; E2A2  b557         448 steps of 8 cycles (?): about 2.8 ms
 	am0                             ; E2A4  fdce
 	sie                             ; E2A6  fd81
-	hlt                             ; E2A8  fdb1
+	hlt                             ; E2A8  fdb1         sleep until then
 	bch WAIT_4_KB_4                 ; E2AA  9e43
 WAIT_4_KB_7:
-	sjp KEY_2_ASCII                 ; E2AC  bee42c       read again (debounce)
+	sjp KEY_2_ASCII                 ; E2AC  bee42c       read again, at once
 	bcs WAIT_4_KB_10                ; E2AF  8313         gone: no key
 	lda xl                          ; E2B1  04
 	sta (KEY_LAST)                  ; E2B2  ae7b0f       KEY_LAST := key number
-	bch AUTO_OFF_2                  ; E2B5  8eaf         decode
+	bch KEY_DECODE                  ; E2B5  8eaf         decode
 WAIT_4_KB_8:
 	vej 0xCC                        ; E2B7  cc           X := (785BH)(785CH)
 	.db 0x5B                        ; E2B8  5b
+
+; Keyboard hook.  (A01 loads the address into U and jumps through X.)
 	nop                             ; E2B9  38
 	lda xl                          ; E2BA  04
 	shr                             ; E2BB  d5           b0 of the address -> C: PV
@@ -7827,18 +8311,20 @@ WAIT_4_KB_8:
 WAIT_4_KB_9:
 	stx p                           ; E2C2  fd5e         jump to the user routine, interrupts off
 WAIT_4_KB_10:
-	bii (CURS_CTRL),0x01            ; E2C4  ed7b0e01     key held at the last poll?
+	bii (CURS_CTRL),0x01            ; E2C4  ed7b0e01     a key not yet released (b0)?
 	bzs WAIT_4_KB_11                ; E2C8  8b0e         no
 	bii (CURS_CTRL),0x40            ; E2CA  ed7b0e40     repeating?
 	bzr WAIT_4_KB_15                ; E2CE  8926         yes: stop the repeat
-	inc uh                          ; E2D0  fd60         count the release debounce
-	bcr WAIT_4_KB_12                ; E2D2  810a         not yet released
+	inc uh                          ; E2D0  fd60         one more poll without a key: F8 -> 00
+	bcr WAIT_4_KB_12                ; E2D2  810a         not yet 8 of them
 	ani (CURS_CTRL),0xFE            ; E2D4  e97b0efe     released: CURS_CTRL b0 := 0
 WAIT_4_KB_11:
 	bii (CURS_CTRL),0x02            ; E2D8  ed7b0e02
 	bzr WAIT_4_KB_14                ; E2DC  8914         WAITNOKEYS: return now
 WAIT_4_KB_12:
 	ldi ul,0x02                     ; E2DE  6a02
+
+; Every poll: auto power-off counter + 1 (7B0C lowest byte).
 	ldi xh,0x7B                     ; E2E0  487b
 	ldi xl,0x0D                     ; E2E2  4a0d
 WAIT_4_KB_13:
@@ -7846,7 +8332,7 @@ WAIT_4_KB_13:
 	adi (x),0x01                    ; E2E5  4f01
 	bcr WAIT_4_KB_17                ; E2E7  811a         no overflow
 	lop ul,WAIT_4_KB_13             ; E2E9  8807
-	ldi a,0xFF                      ; E2EB  b5ff         overflow: counter := FFFFFFH
+	ldi a,0xFF                      ; E2EB  b5ff         overflow: counter := FFFFFF, due at once
 	sin x                           ; E2ED  41
 	sin x                           ; E2EE  41
 	sta (x)                         ; E2EF  0e
@@ -7856,43 +8342,43 @@ WAIT_4_KB_14:
 	rec                             ; E2F4  f9
 	rtn                             ; E2F5  9a
 WAIT_4_KB_15:
-	ldi a,0x60                      ; E2F6  b560
+	ldi a,0x60                      ; E2F6  b560         repeat delay back to 160 polls
 	sta (KEY_REPEAT)                ; E2F8  ae7b09
 	ani (CURS_CTRL),0x9F            ; E2FB  e97b0e9f     repeat off: CURS_CTRL b6, b5 := 0
 WAIT_4_KB_16:
-	ldi uh,0xF8                     ; E2FF  68f8
+	ldi uh,0xF8                     ; E2FF  68f8         key held: start counting 8 polls again
 	bch WAIT_4_KB_12                ; E301  9e25
 WAIT_4_KB_17:
-	ldi xl,0x0B                     ; E303  4a0b         every 800H polls ((7B0BH) b2-0, 7B0CH = 0)
+	ldi xl,0x0B                     ; E303  4a0b         every 2048 polls (about 6 s)?
 	lin x                           ; E305  45
 	bii a,0x07                      ; E306  bf07
 	bzr WAIT_4_KB_19                ; E308  890b
 	lda (x)                         ; E30A  05
 	bzr WAIT_4_KB_19                ; E30B  8908
-	rdp                             ; E30D  fdc0         display off briefly, then on (A04; why?)
-	ldi ul,0xBC                     ; E30F  6abc
+	rdp                             ; E30D  fdc0         NOP on the LH5803 (A04: LCD off for 1.6 ms)
+	ldi ul,0xBC                     ; E30F  6abc         189 * 11 cycles at 1.3 MHz
 WAIT_4_KB_18:
 	lop ul,WAIT_4_KB_18             ; E311  8802
-	sdp                             ; E313  fdc1
+	sdp                             ; E313  fdc1         NOP on the LH5803
 WAIT_4_KB_19:
 	bii (CURSOR_BLNK),0x01          ; E315  ed787c01     cursor blink enabled?
 	bzs WAIT_4_KB_6                 ; E319  9b7d         no: sleep
 	adi (CURS_BLNK_CTR),0x01        ; E31B  ef7b0d01     blink counter + 1
 	bcr WAIT_4_KB_6                 ; E31F  9183         not yet: sleep
-	ori (CURS_BLNK_CTR),0x80        ; E321  eb7b0d80
+	ori (CURS_BLNK_CTR),0x80        ; E321  eb7b0d80     next change in 128 polls (0.4 s)
 	psh u                           ; E325  fda8
 	vej 0xCC                        ; E327  cc           X := cursor position (787EH)
 	.db lo(CURS_POS_NBUF_H)         ; E328  7e
 	adi (CURSOR_BLNK),0x80          ; E329  ef787c80     toggle b7: blinked character shown?
-	ldi a,0x7F                      ; E32D  b57f
+	ldi a,0x7F                      ; E32D  b57f         7F: cursor block
 	bcr WAIT_4_KB_20                ; E32F  8103         was not shown: show the cursor
 	lda (BLNKD_CHAR_CODE)           ; E331  a5787d       was shown: restore the character
 WAIT_4_KB_20:
 	vmj 0x8A                        ; E334  cd8a         draw it at X
-	pop u                           ; E336  fd2a
+	pop u                           ; E336  fd2a         UH, the release counter
 	bch WAIT_4_KB_6                 ; E338  9e9c
 WAIT_4_KB_21:
-	ldi a,0x0E                      ; E33A  b50e         BREAK: A = 0EH, C = 1
+	ldi a,0x0E                      ; E33A  b50e         BREAK: A = 0E, C = 1
 	sec                             ; E33C  fb
 	rtn                             ; E33D  9a
 	.db 0x38                        ; E33E  38           unused
@@ -7937,139 +8423,147 @@ KANA_KEYPAGE_1:
 
 
 ;------------------------------------------------------------------------------
-; $E366 - Decode a key: X -> its byte of the keyboard layout (FExxH), U -> SYMB0
-; (A04's name AUTO_OFF_2 is a misnomer.)  Mode keys change SYMB0 and wait for the next
-; key: 01H SHIFT (b1), 1BH DEF (b7), 02H: with PRT_B b3 set SML (b3) toggles; else
-; kana (b2) toggles while KATAFLAGS is 00H / 80H, and with any other value (FFH,
-; as the PC-1600 sets it) DEF, SML and kana go off.  Letters (41H..) become DEF
-; codes (+40H) or lower case (+20H, SML xor SHIFT); in kana mode (b2) the code comes
-; from the kana table, with SHIFT from its second half (+40H).
-; Returns A = code, C = 0, with SHIFT and DEF cleared.  The code uses b3 as SML and
-; b2 as kana; the symbol table's "b2 SML" does not match ***.
+; $E366 - Decodes a key with SHIFT, DEF, SML and kana
+; Second part of WAIT_4_KB.  SHIFT (01), SML (02) and DEF (1B) only change the
+; annunciators in 764E (b1 SHIFT, b2 kana, b3 SML, b7 DEF) and wait for the next key.
+; Letters: DEF + 40, lower case + 20 (SML or SHIFT, not both).  SHIFT on another key
+; and kana take the code from a table (40 further on = with SHIFT).
+; DEF SPACE = 80, DEF "=" = 9D; DEF has no effect on other keys.
+; SML (02) toggles b3 when PRT_B b3 is set; else kana (b2) toggles while KATAFLAGS is
+; 00H / 80H, and with any other value (FFH, as the PC-1600 sets it) DEF, SML and kana
+; go off.
+;
+;   Entry parameters: X-Reg -> byte of the keyboard layout (FE80 + key number)
+; Modified registers: A = key code, C = 0; U = 764E, X; SHIFT and DEF off
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-AUTO_OFF_2:
-	ldi uh,0x76                     ; E366  6876
+KEY_DECODE:
+	ldi uh,0x76                     ; E366  6876         U -> 764E, the annunciators
 	ldi ul,0x4E                     ; E368  6a4e
 	ori (CURS_CTRL),0x01            ; E36A  eb7b0e01     CURS_CTRL b0: the key is held
 	lda (x)                         ; E36E  05
 	cpi a,0x3E                      ; E36F  b73e         below 3EH?
-	bcr AUTO_OFF_14                 ; E371  8155         yes: mode and control keys
+	bcr KEY_DECODE_12               ; E371  8155         yes: mode and control keys
 	cpi a,0x41                      ; E373  b741         41H or above (letters)?
-	bcs AUTO_OFF_5                  ; E375  8316         yes
+	bcs KEY_DECODE_3                ; E375  8316         yes
 	bii (u),0x04                    ; E377  6d04         3EH-40H: kana mode (b2)?
-	bzs AUTO_OFF_10                 ; E379  8b36         no: plain code
-AUTO_OFF_3:
-	rie                             ; E37B  fdbe
+	bzs KEY_DECODE_8                ; E379  8b36         no: plain code
+KEY_DECODE_1:
+	rie                             ; E37B  fdbe         no interrupt may change PV now
 
 ; Kana: the code from the kana keyboard table, PV per KATAFLAGS b7.
 	lda (KATAFLAGS)                 ; E37D  a5785d       KATAFLAGS b7 -> PV
 	shl                             ; E380  d9
 	rpv                             ; E381  b8
-	bcr AUTO_OFF_2_1                ; E382  8101
+	bcr KEY_DECODE_2                ; E382  8101
 	spv                             ; E384  a8
-AUTO_OFF_2_1:
+KEY_DECODE_2:
 	sjp KANA_KEYPAGE                ; E385  bee357       page of the kana table
 	dec a                           ; E388  df
-	sta xh                          ; E389  08
+	sta xh                          ; E389  08           X -> same key in the kana table
 	lda (x)                         ; E38A  05
-	bch AUTO_OFF_11                 ; E38B  8e26
-AUTO_OFF_5:
+	bch KEY_DECODE_9                ; E38B  8e26
+KEY_DECODE_3:
 	bii (u),0x80                    ; E38D  6d80         letter: DEF (b7)?
-	bzr AUTO_OFF_8                  ; E38F  8916         yes: DEF code
+	bzr KEY_DECODE_6                ; E38F  8916         yes: DEF code
 	bii (u),0x04                    ; E391  6d04         kana mode?
-	bzr AUTO_OFF_3                  ; E393  991a         yes: kana table
+	bzr KEY_DECODE_1                ; E393  991a         yes: kana table
 	bii (u),0x08                    ; E395  6d08         SML (b3)?
-	bzr AUTO_OFF_7                  ; E397  8908
+	bzr KEY_DECODE_5                ; E397  8908
 	bii (u),0x02                    ; E399  6d02         SHIFT (b1)?
-	bzr AUTO_OFF_9                  ; E39B  890f         yes: lower case
-AUTO_OFF_6:
+	bzr KEY_DECODE_7                ; E39B  890f         yes: lower case
+KEY_DECODE_4:
 	rec                             ; E39D  f9
-AUTO_OFF_6_1:
+KEY_DECODE_4_1:
 	ani (u),0x7D                    ; E39E  697d         SHIFT and DEF off
 	rtn                             ; E3A0  9a
-AUTO_OFF_7:
+KEY_DECODE_5:
 	bii (u),0x02                    ; E3A1  6d02         SML: SHIFT as well?
-	bzs AUTO_OFF_9                  ; E3A3  8b07         no: lower case
-	bch AUTO_OFF_6                  ; E3A5  9e0a         SML + SHIFT: upper case
-AUTO_OFF_8:
+	bzs KEY_DECODE_7                ; E3A3  8b07         no: lower case
+	bch KEY_DECODE_4                ; E3A5  9e0a         SML + SHIFT: upper case
+KEY_DECODE_6:
 	rec                             ; E3A7  f9
 	adi a,0x40                      ; E3A8  b340         DEF: + 40H
-	bch AUTO_OFF_6                  ; E3AA  9e0f
-AUTO_OFF_9:
+	bch KEY_DECODE_4                ; E3AA  9e0f
+KEY_DECODE_7:
 	rec                             ; E3AC  f9
 	adi a,0x20                      ; E3AD  b320         lower case: + 20H
-	bch AUTO_OFF_6                  ; E3AF  9e14
-AUTO_OFF_10:
+	bch KEY_DECODE_4                ; E3AF  9e14
+KEY_DECODE_8:
 	rie                             ; E3B1  fdbe         plain code (interrupts off as for kana)
-AUTO_OFF_11:
+KEY_DECODE_9:
 	bii (u),0x02                    ; E3B3  6d02         SHIFT?
-	bzs AUTO_OFF_12                 ; E3B5  8b05
+	bzs KEY_DECODE_10               ; E3B5  8b05
 	ldi a,0x40                      ; E3B7  b540         yes: the code 40H further on
 	adr x                           ; E3B9  fdca
 	lda (x)                         ; E3BB  05
-AUTO_OFF_12:
+KEY_DECODE_10:
 	vmj 0xA0                        ; E3BC  cda0         PV from PU_PV again
 	sie                             ; E3BE  fd81
-	bch AUTO_OFF_6                  ; E3C0  9e25
-AUTO_OFF_13:
+	bch KEY_DECODE_4                ; E3C0  9e25
+KEY_DECODE_11:
 	bii (u),0x04                    ; E3C2  6d04         kana mode?
-	bzr AUTO_OFF_3                  ; E3C4  994b         yes: kana table
-	bch AUTO_OFF_10                 ; E3C6  9e17         no: plain code
-AUTO_OFF_14:
+	bzr KEY_DECODE_1                ; E3C4  994b         yes: kana table
+	bch KEY_DECODE_8                ; E3C6  9e17         no: plain code
+KEY_DECODE_12:
 	cpi a,0x01                      ; E3C8  b701         01H: SHIFT key?
-	bzs AUTO_OFF_15                 ; E3CA  8b1c
+	bzs KEY_DECODE_13               ; E3CA  8b1c
 	cpi a,0x02                      ; E3CC  b702         02H: SML key?
-	bzs AUTO_OFF_17                 ; E3CE  8b26
+	bzs KEY_DECODE_15               ; E3CE  8b26
 	cpi a,0x1B                      ; E3D0  b71b         1BH: DEF key?
-	bzs AUTO_OFF_16                 ; E3D2  8b1b
+	bzs KEY_DECODE_14               ; E3D2  8b1b
 	bii (u),0x80                    ; E3D4  6d80         DEF on?
-	bzs AUTO_OFF_13                 ; E3D6  9b16         no: as a normal key
+	bzs KEY_DECODE_11               ; E3D6  9b16         no: as a normal key
 	cpi a,0x20                      ; E3D8  b720         DEF + SPACE?
-	bzs AUTO_OFF_2_2                ; E3DA  8b08
+	bzs KEY_DECODE_12_1             ; E3DA  8b08
 	cpi a,0x3D                      ; E3DC  b73d         DEF + '='?
-	bzr AUTO_OFF_13                 ; E3DE  991e         no: as a normal key
-	ldi a,0x9D                      ; E3E0  b59d
-	bch AUTO_OFF_6                  ; E3E2  9e47
-AUTO_OFF_2_2:
-	ldi a,0x80                      ; E3E4  b580
-	bch AUTO_OFF_6                  ; E3E6  9e4b
-AUTO_OFF_15:
+	bzr KEY_DECODE_11               ; E3DE  991e         no: as a normal key
+	ldi a,0x9D                      ; E3E0  b59d         DEF "=": code 9D
+	bch KEY_DECODE_4                ; E3E2  9e47
+KEY_DECODE_12_1:
+	ldi a,0x80                      ; E3E4  b580         DEF SPACE: code 80
+	bch KEY_DECODE_4                ; E3E6  9e4b
+KEY_DECODE_13:
 	lda (u)                         ; E3E8  25           toggle SHIFT, DEF off
 	eai a,0x02                      ; E3E9  bd02
 	ani a,0x7F                      ; E3EB  b97f
-	bch AUTO_OFF_18                 ; E3ED  8e19
-AUTO_OFF_16:
+	bch KEY_DECODE_16               ; E3ED  8e19
+KEY_DECODE_14:
 	lda (u)                         ; E3EF  25           toggle DEF, SHIFT off
 	eai a,0x80                      ; E3F0  bd80
 	ani a,0xFD                      ; E3F2  b9fd
-	bch AUTO_OFF_18                 ; E3F4  8e12
-AUTO_OFF_17:
-	bii #(PC1500_PRT_B),0x08        ; E3F6  fdedf00f08   PRT_B b3 set (model jumper?)
-	bzr AUTO_OFF_19                 ; E3FB  890f         yes: SML toggles b3
+	bch KEY_DECODE_16               ; E3F4  8e12
+KEY_DECODE_15:
+	bii #(PC1500_PRT_B),0x08        ; E3F6  fdedf00f08   LH5810 OPB b3: 1 = SML model, 0 = kana ?
+	bzr KEY_DECODE_17               ; E3FB  890f         yes: SML toggles b3
 	lda (KATAFLAGS)                 ; E3FD  a5785d       KATAFLAGS (FFH on the PC-1600)
 	shl                             ; E400  d9           anything but 00H / 80H?
-	bzr AUTO_OFF_20                 ; E401  8910         yes: modes off
+	bzr KEY_DECODE_18               ; E401  8910         yes: modes off
 	lda (u)                         ; E403  25           toggle kana (b2); SML, DEF off
 	eai a,0x04                      ; E404  bd04
 	ani a,0x77                      ; E406  b977
-AUTO_OFF_18:
+KEY_DECODE_16:
 	sta (u)                         ; E408  2e
 	jmp WAIT_4_KB                   ; E409  bae243       wait for the next key
-AUTO_OFF_19:
+KEY_DECODE_17:
 	lda (u)                         ; E40C  25           toggle SML (b3); kana, DEF off
 	eai a,0x08                      ; E40D  bd08
 	ani a,0x7B                      ; E40F  b97b
-	bch AUTO_OFF_18                 ; E411  9e0b
-AUTO_OFF_20:
+	bch KEY_DECODE_16               ; E411  9e0b
+KEY_DECODE_18:
 	lda (u)                         ; E413  25           DEF, SML and kana off
 	ani a,0x73                      ; E414  b973
-	bch AUTO_OFF_18                 ; E416  9e10
+	bch KEY_DECODE_16               ; E416  9e10
 
 
 
 ;------------------------------------------------------------------------------
-; $E418 - Checks whether key is pressed. If not, Z=1
-; All strobe lines (A = FFH) through ISKEY_1.
+; $E418 - Is any key pressed?
+; All strobe lines through ISKEY_1.
+;
+;   Entry parameters: None
+; Modified registers: A = 0, Z = 1: no key; Z = 0: key(s) pressed; UL
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ISKEY:
 	ldi a,0xFF                      ; E418  b5ff         all strobe lines
@@ -8077,32 +8571,34 @@ ISKEY:
 
 
 ;------------------------------------------------------------------------------
-; $E41A - Keyboard query of the strobe lines in A.  No key pressed: Z=1
-; A = the pressed keys of these lines (bit set = key).  The old title said Z=0 when no
-; key is pressed: wrong ***, the code gives Z=1 (all inputs high).
+; $E41A - Reads the keys on the strobe lines in A
+; Only lines switched to output are driven (low); the others float.
 ;
-;   Entry parameters: A = strobe lines (LH5810 port A bits)
-; Modified registers: A, UL
+;   Entry parameters: A = strobe lines (LH5810 port A, bit set = line used)
+; Modified registers: A = pressed keys (bit set = pressed), Z = 1: none; UL = FF
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ISKEY_1:
-	sta #(PC1500_PRT_A_DIR)         ; E41A  fdaef00c     strobed lines as outputs
-	ani #(PC1500_PRT_A),0x00        ; E41E  fde9f00e00   strobed lines driven low
-	ldi ul,0x03                     ; E423  6a03
+	sta #(PC1500_PRT_A_DIR)         ; E41A  fdaef00c     LH5810 DDA: strobed lines are outputs
+	ani #(PC1500_PRT_A),0x00        ; E41E  fde9f00e00   LH5810 OPA := 0: they go low
+	ldi ul,0x03                     ; E423  6a03         41 cycles (32 us) for the lines to settle
 ISKEY_2:
 	lop ul,ISKEY_2                  ; E425  8802
-	ita                             ; E427  fdba         key inputs (low = pressed)
+	ita                             ; E427  fdba         CPU input port: key lines, 0 = pressed
 	eai a,0xFF                      ; E429  bdff         inverted: Z = no key
 	rtn                             ; E42B  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $E42C - Keyboard query: ASCII code in accumulator. If no key pressed: C=1
-; The strobe lines are scanned one at a time; the first key found gives the key
-; number XL = 80H + 8 * line + column and A = its byte of the layout at FExxH.
+; $E42C - Keyboard query: which key is pressed?
+; The strobe lines are scanned one at a time, b0 first; the first key found counts.
+; Key number = 80 + 8 * line + (7 - input bit).
 ;
-; Modified registers: A = layout code, X-Reg -> FE00H + key number, UL
-;   Error conditions: C=1: no key (A = 0)
+;   Entry parameters: None
+; Modified registers: key: C = 0, A = its byte of the layout (FE80 ff.),
+;                     XL = key number, XH = FE; none: C = 1, A = 0; UL
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 KEY_2_ASCII:
 	ldi xl,0x80                     ; E42C  4a80         key number base 80H, first line
@@ -8112,10 +8608,10 @@ KEY_2_ASCII_1:
 	sjp ISKEY_1                     ; E431  bee41a       a key on this line?
 	bzr KEY_2_ASCII_3               ; E434  890e         yes
 	rec                             ; E436  f9
-	ldi a,0x08                      ; E437  b508
+	ldi a,0x08                      ; E437  b508         no: key number of the next line
 	adc xl                          ; E439  02
 	sta xl                          ; E43A  0a
-	lda xh                          ; E43B  84
+	lda xh                          ; E43B  84           next strobe line
 	shl                             ; E43C  d9
 	bcs KEY_2_ASCII_2               ; E43D  8302         all 8 done: no key, C
 	bzr KEY_2_ASCII_1               ; E43F  9911
@@ -8124,7 +8620,7 @@ KEY_2_ASCII_2:
 	rtn                             ; E443  9a
 KEY_2_ASCII_3:
 	shl                             ; E444  d9           find the column from b7 down
-	bcs KEY_2_ASCII_4               ; E445  8305
+	bcs KEY_2_ASCII_4               ; E445  8305         found
 	inc xl                          ; E447  40
 	bcr KEY_2_ASCII_3               ; E448  9106
 	bch KEY_2_ASCII_2               ; E44A  9e0b         wrapped: no key
@@ -8137,94 +8633,108 @@ KEY_2_ASCII_4:
 
 
 ;------------------------------------------------------------------------------
-; $E451 - (A6) Checks if Break was pressed. If so, Z=0; if no Z=1
+; $E451 - (A6) Was the ON / BREAK key pressed?
+; The LH5810 latches the key (rising edge of PB7) in IF b1 until the ROM clears it.
+;
+;   Entry parameters: None
+; Modified registers: Z = 0: BREAK pressed, Z = 1: not
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CHK_BRK:
-	bii #(PC1500_IF_REG),0x02       ; E451  fdedf00b02   LH5810 IF b1: the ON / BREAK key
+	bii #(PC1500_IF_REG),0x02       ; E451  fdedf00b02   LH5810 IF b1: ON / BREAK key
 	rtn                             ; E456  9a
 
 
 
 ;------------------------------------------------------------------------------
 ; $E457 - Basic command OPN ["device"]
-; Without an argument OPN := 60H (LCD).  "LCD" gives 60H too; else the peripheral ROMs
-; (55H at XX00H) are searched for the name at XX02H, and OPN := XH / 2, + 80H for PV = 1.
-; Errors: 1 syntax, 34 no such device.
+; Selects the token table (OPN_TBL) for the tokens F0xx: 60 = LCD without an argument
+; or with "LCD", else the peripheral ROM with that name at XX02 (ends with CR):
+; OPN_TBL = XH / 2, + 80 for PV = 1.
 ; PC-1600: PV is restored as well (TOK_TABL_SRCH_PV), where A04 only enabled the
 ; interrupts (SIE at $E462).
+;
+;   Entry parameters: Y-Reg = program pointer
+; Modified registers: All registers, PV; interrupts on
+;   Error conditions: 1 syntax, 34 no such device
 ;------------------------------------------------------------------------------
 BCMD_OPN:
-	vej 0xC8                        ; E457  c8           argument follows?
+	vej 0xC8                        ; E457  c8           (C8) argument?  no: LCD
 	.db BCMD_OPN_3-$-1              ; E458  0e
 	psh y                           ; E459  fd98
 BCMD_OPN_1:
-	ldi a,0x60                      ; E45B  b560
+	ldi a,0x60                      ; E45B  b560         C000 / 2: LCD
 BCMD_OPN_2:
 	sta (OPN)                       ; E45D  ae79d1
 	pop y                           ; E460  fd1a
 	sjp TOK_TABL_SRCH_PV            ; E462  bee4c9       PV and interrupts back
 	dec y                           ; E465  56
-	vej 0xE2                        ; E466  e2           next statement
+	vej 0xE2                        ; E466  e2           (E2) next statement
 BCMD_OPN_3:
-	vej 0xC6                        ; E467  c6           back to the argument
-	vmj 0x36                        ; E468  cd36         string -> CSI in AR-X; none: error 1
-	bcr BCMD_PRINT_8                ; E46A  81ba
-	vej 0xC8                        ; E46C  c8           not the end of the statement: error 1
+	vej 0xC6                        ; E467  c6           (C6) back to the first character
+	vmj 0x36                        ; E468  cd36         (36) name -> AR-X (pointer and length)
+	bcr BCMD_PRINT_8                ; E46A  81ba         no string: error 1
+	vej 0xC8                        ; E46C  c8           (C8) end of statement, else error 1
 	.db BCMD_PRINT_8-$-1            ; E46D  b8
 	psh y                           ; E46E  fd98
-	ldi xh,0x7A                     ; E470  487a
+	ldi xh,0x7A                     ; E470  487a         (82) name to AR-Y
 	ldi yh,0x7A                     ; E472  587a
 	vmj 0x82                        ; E474  cd82         the device name (CSI) -> AR-Y
-	ldi yh,0xE4                     ; E476  58e4
+	ldi yh,0xE4                     ; E476  58e4         Y -> "LCD"
 	ldi yl,0xE3                     ; E478  5ae3
-	vmj 0x9E                        ; E47A  cd9e         equal (Z=0)?
+	vmj 0x9E                        ; E47A  cd9e         (9E) the same?
 	bzr BCMD_OPN_1                  ; E47C  9923         yes: LCD
-	vmj 0xBE                        ; E47E  cdbe         first peripheral ROM
+	vmj 0xBE                        ; E47E  cdbe         (BE) first peripheral ROM
 	bcr BCMD_OPN_5                  ; E480  8114         none: error 34
 BCMD_OPN_4:
 	psh u                           ; E482  fda8
 	psh x                           ; E484  fd88
-	ldi xl,0x02                     ; E486  4a02
+	ldi xl,0x02                     ; E486  4a02         Y -> XX02, name of the device
 	stx y                           ; E488  fd5a
-	vmj 0x9E                        ; E48A  cd9e         this name?
+	vmj 0x9E                        ; E48A  cd9e         (9E) the one asked for?
 	pop x                           ; E48C  fd0a
 	pop u                           ; E48E  fd2a
 	bzr BCMD_OPN_6                  ; E490  8909         yes
-	vmj 0xBC                        ; E492  cdbc
+	vmj 0xBC                        ; E492  cdbc         (BC) no: next lower ROM
 	bcs BCMD_OPN_4                  ; E494  9314
 BCMD_OPN_5:
 	pop y                           ; E496  fd1a
-	ldi uh,0x22                     ; E498  6822         error 34 (22H)
+	ldi uh,0x22                     ; E498  6822         error 34
 	vej 0xE0                        ; E49A  e0
 BCMD_OPN_6:
-	lda uh                          ; E49B  a4           UH b0 -> C: the PV of the ROM
+	lda uh                          ; E49B  a4           UH b0 = PV of the ROM
 	shr                             ; E49C  d5
 	lda xh                          ; E49D  84           OPN := PV * 80H + XH / 2
-	ror                             ; E49E  d1
+	ror                             ; E49E  d1           PV to b7, page / 2
 	bch BCMD_OPN_2                  ; E49F  9e44
 
 
 
 ;------------------------------------------------------------------------------
-; $E4A1 - (9E) Comparison of two strings
-; A04 $E4A0; one byte later here (VEJ (E0) added before it), ends with JMP.
-; The string at Y-Reg (up to '"', CR or 80 characters, VMJ ($0C)) becomes a CSI in
-; AR-X and is compared with the CSI in AR-Y by COMPARE_STR, operator 4 (=).
-; Equal: AR-X := 1 and Z=0; else AR-X := 0 (Z=1).
+; $E4A1 - (9E) Compares a text with a string
+; PC-1600: one byte later than in A04 ($E4A0), as VEJ (E0) was added before it.
+;
+;   Entry parameters: Y-Reg -> text, ends with '"' or CR; AR-Y = pointer and
+;                     length (CSI) of the string
+; Modified registers: Z = 0: equal, Z = 1: different; AR-X = 1 / 0, all registers
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 STR_COMP:
-	vmj 0x0C                        ; E4A1  cd0c         CSI of the string at Y-Reg -> AR-X
-	ldi a,0x04                      ; E4A3  b504         operator 4: =
+	vmj 0x0C                        ; E4A1  cd0c         (0C) pointer and length of the text -> AR-X
+	ldi a,0x04                      ; E4A3  b504         operator "="
 	jmp COMPARE_STR                 ; E4A5  bad0f9
 
 
 
 ;------------------------------------------------------------------------------
-; $E4A8 - (BE) Find the first peripheral ROM (55H at XX00H) below C000H
-; Tried at XH = B8H, AFH, A6H, 9DH, 94H, 8BH, 82H, first with PV=0 (UH = 2), then
-; with PV=1 (UH = 1).  Found: C=1, A = 55H, X -> XX00H, PV as in that pass,
-; interrupts off.  None: C=0, PV from PU_PV, interrupts on.  The old note "CE-150:
-; UH = 2, CE-158: UH = 1" is the PV pass, read for the usual modules.
+; $E4A8 - (BE) Finds the first peripheral ROM (55 at XX00) below C000
+; Tried at XH = B8, B0, A8, A0, 98, 90, 88, 80, first with PV = 0 (UH = 2), then with
+; PV = 1 (UH = 1).
+;
+;   Entry parameters: None
+; Modified registers: found: C = 1, A = 55, X -> XX00, UH b0 = PV, PV switched,
+;                     interrupts off; none: C = 0, PV from PU_PV, interrupts on; X, A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TOK_TABL_SRCH:
 	rie                             ; E4A8  fdbe         interrupts off, PV := 0
@@ -8242,14 +8752,17 @@ TOK_TABL_SRCH_2:
 
 
 ;------------------------------------------------------------------------------
-; $E4B7 - (BC) Searches for the next lower peripheral ROM (8200H-B800H) below the
-; address area pointed to by X-Reg (same exits as VMJ ($BE)).
+; $E4B7 - (BC) Finds the next lower peripheral ROM after (BE) or (BC)
+;
+;   Entry parameters: XH = page of the last ROM, UH and PV as (BE) left them
+; Modified registers: as (BE)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TOK_TABL_SRCH_3:
 	lda uh                          ; E4B7  a4
-	cpi xh,0x88                     ; E4B8  4c88         XH below 88H?
-	bcr TOK_TABL_SRCH_4             ; E4BA  8106         yes: this pass done
-	lda xh                          ; E4BC  84           XH - 9
+	cpi xh,0x88                     ; E4B8  4c88         XH = 80: all pages done?
+	bcr TOK_TABL_SRCH_4             ; E4BA  8106         yes: this PV is done
+	lda xh                          ; E4BC  84           C = 1: XH - 9 + 1 = XH - 8
 	adi a,0xF7                      ; E4BD  b3f7
 	sta xh                          ; E4BF  08
 	bch TOK_TABL_SRCH_2             ; E4C0  9e12
@@ -8275,9 +8788,13 @@ TOK_TABL_SRCH_6:
 
 
 ;------------------------------------------------------------------------------
-; $E4CE - Searches for the peripheral ROM whose table number (XX01H) is in UL
-; Found: C=1, PU_PV := UH (b0 = the PV of the ROM), interrupts on, X -> XX01H.  Not
-; found: C=0.  The old line said the number is in the accumulator: it is UL ***.
+; $E4CE - Searches for the peripheral ROM with the table number UL (byte XX01)
+; Used for PRINT #-n and INPUT #-n with n >= 2.
+;
+;   Entry parameters: UL = table number
+; Modified registers: found: C = 1, X -> XX01, PU_PV := UH (b0 = PV), PV set;
+;                     not found: C = 0, PV from PU_PV; A, UH
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TOK_TABL_SRCH_7:
 	vmj 0xBE                        ; E4CE  cdbe         first peripheral ROM
@@ -8297,7 +8814,7 @@ TOK_TABL_SRCH_10:
 	sie                             ; E4E0  fd81
 	rtn                             ; E4E2  9a
 
-; Text for comparison OPN "LCD"
+; Device name "LCD" for OPN
 	.db 0x4C, 0x43, 0x44, 0x0D      ; E4E3  4c43440d     LCD/CR
 
 
@@ -8336,27 +8853,27 @@ BCMD_PRINTNUM_1_1:
 	vej 0xD0                        ; E4FB  d0           n -> U; out of range: error
 	.db 0x08                        ; E4FC  08
 	.db BCMD_PRINT_7-$-1            ; E4FD  27
-	cpi a,0x02                      ; E4FE  b702         n below 2?
-	bcr BCMD_PRINT_4                ; E500  8111         yes: tape
-	sjp TOK_TABL_SRCH_7             ; E502  bee4ce       peripheral ROM with table number n
-	bcr BCMD_PRINT_6                ; E505  811c         none: error 35
+	cpi a,0x02                      ; E4FE  b702         n = 0 or 1?
+	bcr BCMD_PRINT_4                ; E500  8111         yes: cassette
+	sjp TOK_TABL_SRCH_7             ; E502  bee4ce       ROM with table number n, PV set
+	bcr BCMD_PRINT_6                ; E505  811c         not there: error 35
 	ldi xl,0x10                     ; E507  4a10         XX10H: PRINT entry
 	bii (CASS_FLAG),0x80            ; E509  ed787980     INPUT (b7)?
 	bzs BCMD_PRINT_2                ; E50D  8b02
-	ldi xl,0x0D                     ; E50F  4a0d
+	ldi xl,0x0D                     ; E50F  4a0d         XX0D: INPUT entry
 BCMD_PRINT_2:
 	stx p                           ; E511  fd5e         run the peripheral's entry
 BCMD_PRINT_4:
-	shr                             ; E513  d5           n = 1?
+	shr                             ; E513  d5           C = b0 of n
 	bcr BCMD_PRINT_5                ; E514  8104
-	ori (CASS_FLAG),0x10            ; E516  eb787910     yes: CASS_FLAG b4 := 1
+	ori (CASS_FLAG),0x10            ; E516  eb787910     n = 1: second recorder (b4)
 BCMD_PRINT_5:
-	ldi a,0x5C                      ; E51A  b55c         table 5CH: the CE-150 tape
-	vmj 0x3C                        ; E51C  cd3c
+	ldi a,0x5C                      ; E51A  b55c         table B800, PV = 0: CE-150
+	vmj 0x3C                        ; E51C  cd3c         (3C) there?
 	bcr BCMD_PRINT_6                ; E51E  8103
-	jmp PCJUMP01                    ; E520  bab8a3       CE-150 ROM
+	jmp PCJUMP01                    ; E520  bab8a3       CE-150: cassette PRINT # / INPUT #
 BCMD_PRINT_6:
-	ldi uh,0x23                     ; E523  6823         error 35 (23H)
+	ldi uh,0x23                     ; E523  6823         error 35
 BCMD_PRINT_7:
 	vej 0xE0                        ; E525  e0
 BCMD_PRINT_8:
@@ -8622,17 +9139,15 @@ P_MAPPRG_3:
 
 
 ;------------------------------------------------------------------------------
-; $E655 - (A2) Beep on / off by BEEP_PTR b0
-; BEEP_PTR (786BH) b0 = 1: beep off, LH5810 PRT_C b7 := 0, C=1; b0 = 0: beep on,
-; PRT_C b7 := 1, C=0.  The old header named 7868H and PC6: the code uses 786BH and
-; PRT_C b7 (F008H) ***.
+; $E655 - (A2) Switches the buzzer line by BEEP ON / OFF
+; LH5810 PRT_C b7 (F008H): low = silent.  A04 uses b6 (PC6) of its LH5810.
 ;
-;   Entry parameters: BEEP_PTR b0
-; Modified registers: PRT_C b7; no registers.  Beep off: Carry flag=1
+;   Entry parameters: BEEP_PTR (786B) b0: 0 = BEEP ON, 1 = BEEP OFF
+; Modified registers: C = 0: on, PRT_C b7 := 1; C = 1: off, PRT_C b7 := 0
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 BEEP_ON_OFF:
-	bii (BEEP_PTR),0x01             ; E655  ed786b01     b0 set: beep off?
+	bii (BEEP_PTR),0x01             ; E655  ed786b01     BEEP OFF?
 	bzs BEEP_ON_OFF_1               ; E659  8b07
 	ani #(PC1500_PRT_C),0x7F        ; E65B  fde9f0087f   PRT_C b7 := 0
 	sec                             ; E660  fb
@@ -8645,7 +9160,11 @@ BEEP_ON_OFF_1:
 
 
 ;------------------------------------------------------------------------------
-; $E669 - Standard Beep (pitch UL = 8, duration X = 01A0H)
+; $E669 - Standard beep: pitch 8 (3.8 kHz), 161 periods (42 ms)
+;
+;   Entry parameters: None
+; Modified registers: as BEEP; X = 01A0
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 BEEP_STD:
 	ldi ul,0x08                     ; E669  6a08
@@ -8656,11 +9175,13 @@ BEEP_STD:
 
 ;------------------------------------------------------------------------------
 ; $E66F - Beep with duration in X-Reg and pitch in UL
-; One period per loop: PRT_C := C8H, wait, := 48H, wait.  Stops when XH reaches 0
-; (X counts the periods) or at an LH5810 interrupt flag (IF b0 / b1, BREAK).
+; One period per loop: PRT_C := C8H (b7 high), wait, := 48H, wait.  Each wait is
+; 11 * UL + 8 cycles.  Ends when XH reaches 0, that is after X - 00FF periods, or at
+; once when the LH5810 flags BREAK or an IRQ.
 ;
-;   Entry parameters: X-Reg = duration, UL = pitch (delay per half period)
-; Modified registers: A
+;   Entry parameters: X-Reg = periods + 00FF, UL = pitch
+; Modified registers: A; Z = 1: finished, Z = 0: stopped by BREAK / IRQ
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 BEEP:
 	psh y                           ; E66F  fd98
@@ -8676,10 +9197,10 @@ BEEP_5:
 	lda uh                          ; E67F  a4
 	sta ul                          ; E680  2a
 BEEP_1:
-	lop ul,BEEP_1                   ; E681  8802
-	bii #(PC1500_IF_REG),0x03       ; E683  fdedf00b03   IRQ or BREAK flag?
+	lop ul,BEEP_1                   ; E681  8802         11 * UL + 8 cycles
+	bii #(PC1500_IF_REG),0x03       ; E683  fdedf00b03   LH5810 IF b1 / b0: BREAK or IRQ?
 	bzr BEEP_2                      ; E688  8915         yes: stop
-	dec x                           ; E68A  46           count the period
+	dec x                           ; E68A  46           one period less
 	lda xh                          ; E68B  84
 	bzs BEEP_2                      ; E68C  8b11         XH = 0: done
 	ldi a,0x48                      ; E68E  b548         PRT_C b7 low
@@ -8687,8 +9208,8 @@ BEEP_1:
 	lda uh                          ; E692  a4
 	sta ul                          ; E693  2a
 BEEP_3:
-	lop ul,BEEP_3                   ; E694  8802
-	ldi ul,0x01                     ; E696  6a01
+	lop ul,BEEP_3                   ; E694  8802         11 * UL + 8 cycles
+	ldi ul,0x01                     ; E696  6a01         padding, 25 cycles with the LOP
 BEEP_4:
 	lop ul,BEEP_4                   ; E698  8802         padding to match the first half
 	sec                             ; E69A  fb
@@ -8920,7 +9441,7 @@ TIMER_ISR:
 ; The column comes from XL / 2 and the row of the display RAM (74xxH-77xxH).
 ;
 ;   Entry parameters: X-Reg = display RAM address, A = the new byte
-; Modified registers: A, X-Reg
+; Modified registers: UH = the byte, A = its low nibble, C = page 76 / 77
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 LCD1500_BYTE:
@@ -9104,29 +9625,30 @@ LCD1500_CLR_1:
 
 
 ;------------------------------------------------------------------------------
-; $E8CA - Display Program
-; Show the line in the input buffer (7BB0H-7BFFH, ended by 0DH) on the LCD.  The
-; 26 characters are built in 7A08H-7A21H (keywords expanded by TOK_PROCESS and
-; followed by a space) and put out with OUTBUF_2_LCD_1.  DISPARAM selects:
-; b0 / b4 / b5 -> PRGM_DISP_16 (b4: line number first, STATUS_CHK_7; b5: the value
-; of AR-X, SHOW_ARX); b6: the window follows the cursor Y and the cursor
-; blinks; else the line from its start.  With an INPUT waiting (BREAKPARAM b4,
-; STATUS_CHK) the text goes after the prompt (CURSOR_PTR) and is padded to the
-; old length CHARPOS_LCD.  (787BH) := the low byte of the place in 7A08H.. that
-; holds the cursor character; it is cleared only by STATUS_CHK_7, else it
-; keeps its old value when the cursor is not reached.
+; $E8CA - Shows the input buffer on the LCD as DISPARAM asks for
+; DISPARAM b4: program line, the number first (PRGM_LINE_DISP); b5: result in AR-X
+; (SHOW_ARX); b0 alone: nothing, the display stays.  Else the text in IN_BUF
+; (7BB0): tokens are expanded into 7A08-7A21, 26 characters.  With the cursor on
+; (b6) the part up to the cursor is shown, without it the line from its start.
+; While INPUT waits (BREAKPARAM b4) only the columns behind the prompt are used.
+; 787B := low byte of the cursor's place in 7A08 ff.; only PRGM_LINE_DISP clears it,
+; so it keeps its old value when the cursor is not reached.
 ; PC-1600: a value is shown with SHOW_ARX ($ECA5) in place of A04's $EEEC.
 ;
-;   Entry parameters: Y-Reg -> the cursor in the input buffer
-; Modified registers: X-Reg, U-Reg, A (Y-Reg and CURSOR_PTR kept)
+;   Entry parameters: DISPARAM, BREAKPARAM; Y-Reg -> cursor position in IN_BUF
+; Modified registers: A, X-Reg, U-Reg, 7A08-7A21 (a long keyword at the end runs
+;                     a few bytes further), 787B, CURS_POS_NBUF, BLNKD_CHAR_CODE,
+;                     CURSOR_BLNK; with INPUT also CHARPOS_LCD.  Y-Reg and
+;                     CURSOR_PTR are kept; with b5 as SHOW_ARX
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 PRGM_DISP:
 	lda (DISPARAM)                  ; E8CA  a57880       DISPARAM b5 / b4 / b0 set?
 	bii a,0x31                      ; E8CD  bf31
-	bzr PRGM_DISP_16                ; E8CF  8996         yes: PRGM_DISP_16
+	bzr PRGM_DISP_16                ; E8CF  8996         yes: handled there
 	psh y                           ; E8D1  fd98         the caller's Y, then the cursor offset YL
 	lda yl                          ; E8D3  14
-	psh a                           ; E8D4  fdc8
+	psh a                           ; E8D4  fdc8         low byte of the cursor position
 	ldi xh,0x7A                     ; E8D6  487a         X -> 7A08H: the line is built here
 	ldi xl,0x08                     ; E8D8  4a08
 	bii (BREAKPARAM),0x10           ; E8DA  ed788a10     an INPUT waiting?
@@ -9134,21 +9656,21 @@ PRGM_DISP:
 	bii (DISPARAM),0x40             ; E8E0  ed788040     DISPARAM b6: cursor shown?
 	bzs PRGM_DISP_3                 ; E8E4  8b11         no: the line from its start
 	psh x                           ; E8E6  fd88
-	ldi a,0xE5                      ; E8E8  b5e5         A = -27: room for 26 characters
+	ldi a,0xE5                      ; E8E8  b5e5         -27: room for 26 characters
 PRGM_DISP_1:
 	ldi uh,0x7B                     ; E8EA  687b         U -> 7BB0H: the walk back stops there
 	ldi ul,0xB0                     ; E8EC  6ab0
 	bch PRGM_DISP_6                 ; E8EE  8e28
 PRGM_DISP_2:
 	psh x                           ; E8F0  fd88
-	lda (0x7877)                    ; E8F2  a57877       A := (7877H) = -(room after the prompt) - 1
+	lda (0x7877)                    ; E8F2  a57877       -(room behind the prompt) - 1
 	bch PRGM_DISP_1                 ; E8F5  9e0d
 PRGM_DISP_3:
 	ldi yh,0x7B                     ; E8F7  587b         Y -> 7BB0H
 	ldi yl,0xB0                     ; E8F9  5ab0
 	bch PRGM_DISP_17                ; E8FB  8e71
 PRGM_DISP_4:
-	bii (DISPARAM),0x40             ; E8FD  ed788040     from STATUS_CHK_12: X, Y after the number
+	bii (DISPARAM),0x40             ; E8FD  ed788040     from PRGM_LINE_DISP_6, X, Y after the number
 	bzs PRGM_DISP_17                ; E901  8b6b         no cursor: show the rest from Y
 	pop a                           ; E903  fd8a         A = the cursor offset
 	psh a                           ; E905  fdc8
@@ -9172,7 +9694,7 @@ PRGM_DISP_6:
 	psh u                           ; E91B  fda8
 	vej 0xC0                        ; E91D  c0           the item at the cursor: token?
 	bcr PRGM_DISP_9                 ; E91E  8116         no (a character): width 1
-	vmj 0x1C                        ; E920  cd1c         (1C) mode 04: A = keyword length
+	vmj 0x1C                        ; E920  cd1c         (1C) D1 = 04: A = keyword length
 	.db 0x04                        ; E922  04
 	bzs PRGM_DISP_9                 ; E923  8b11         not found: width 1
 	sta ul                          ; E925  2a
@@ -9181,7 +9703,7 @@ PRGM_DISP_6:
 	pop a                           ; E929  fd8a
 	adc ul                          ; E92B  22
 	bcs PRGM_DISP_7                 ; E92C  8302         overflows alone: start at the cursor item
-	bch PRGM_DISP_11                ; E92E  8e11
+	bch PRGM_DISP_11                ; E92E  8e11         fits: look at the items before it
 PRGM_DISP_7:
 	vej 0xC6                        ; E930  c6           Y back over the item: it is the start
 	bch PRGM_DISP_14                ; E931  8e28
@@ -9221,18 +9743,18 @@ PRGM_DISP_14:
 	pop x                           ; E95B  fd0a         X -> 7A08H (or after the number)
 	bch PRGM_DISP_17                ; E95D  8e0f
 PRGM_DISP_15:
-	vmj 0x1C                        ; E95F  cd1c         token: A = keyword length (mode 04)
+	vmj 0x1C                        ; E95F  cd1c         token: A = keyword length (D1 = 04)
 	.db 0x04                        ; E961  04
 	bzs PRGM_DISP_9                 ; E962  9b2e         not found: width 1
-	inc a                           ; E964  dd           the keyword and its space
+	inc a                           ; E964  dd           the keyword and the space behind it
 	bch PRGM_DISP_10                ; E965  9e2f
 PRGM_DISP_16:
-	aex                             ; E967  f1           b4 -> b0, b5 -> b1
+	aex                             ; E967  f1           b4 -> b0, b5 -> b1, b0 -> b4
 
-; DISPARAM b4: line number and text (STATUS_CHK_7); b5: AR-X (SHOW_ARX);
+; DISPARAM b4: line number and text (PRGM_LINE_DISP); b5: AR-X (SHOW_ARX);
 ; b0 alone: nothing is shown (SHOW_ARX returns at once).
 	shr                             ; E968  d5           b4 set?
-	bcs STATUS_CHK_7                ; E969  83bb         yes: line number first
+	bcs PRGM_LINE_DISP              ; E969  83bb         yes: line number first
 	jmp SHOW_ARX                    ; E96B  baeca5       b5: show AR-X, else return
 PRGM_DISP_17:
 	pop a                           ; E96E  fd8a         A = the cursor offset
@@ -9253,9 +9775,9 @@ PRGM_DISP_19:
 	sin x                           ; E980  41
 	cpi xl,0x22                     ; E981  4e22         26 characters yet?
 	bcr PRGM_DISP_17                ; E983  9117
-	sjp STATUS_CHK                  ; E985  bee9eb       line full: INPUT waiting?
+	sjp INPUT_DISP_CHK              ; E985  bee9eb       line full: INPUT waiting (C = 0)?
 	bcs PRGM_DISP_27                ; E988  832e         no: 26 characters from column 0
-	ldi a,0x1A                      ; E98A  b51a
+	ldi a,0x1A                      ; E98A  b51a         yes: all that fits behind the prompt
 PRGM_DISP_20:
 	sta uh                          ; E98C  28
 PRGM_DISP_21:
@@ -9267,9 +9789,9 @@ PRGM_DISP_21:
 PRGM_DISP_22:
 	psh y                           ; E997  fd98
 
-; Keyword: its text is copied to X (TOK_PROCESS mode 02), then a space.
+; Keyword: its text is copied to X ((1C) with D1 = 02), then a space.
 	stx y                           ; E999  fd5a         Y := X (copy destination)
-	vmj 0x1C                        ; E99B  cd1c         (1C) mode 02: keyword text -> (Y)
+	vmj 0x1C                        ; E99B  cd1c         (1C) D1 = 02: keyword text -> (Y)
 	.db 0x02                        ; E99D  02
 	bzs PRGM_DISP_24                ; E99E  8b08         not found?
 	ldi a,0x20                      ; E9A0  b520         found: a space after it
@@ -9281,8 +9803,8 @@ PRGM_DISP_24:
 	ldi a,0x7E                      ; E9A8  b57e         unknown token: 7EH
 	bch PRGM_DISP_23                ; E9AA  9e0a
 PRGM_DISP_25:
-	sjp STATUS_CHK                  ; E9AC  bee9eb       end of the line: INPUT waiting?
-	bcr PRGM_DISP_29                ; E9AF  811c         yes: PRGM_DISP_29
+	sjp INPUT_DISP_CHK              ; E9AC  bee9eb       end of the line: INPUT waiting (C = 0)?
+	bcr PRGM_DISP_29                ; E9AF  811c         yes
 	ldi a,0x00                      ; E9B1  b500         no: fill with 00H (blank) to 26
 PRGM_DISP_26:
 	sin x                           ; E9B3  41
@@ -9298,7 +9820,7 @@ PRGM_DISP_28:
 	ldi uh,0x7A                     ; E9C5  687a         U -> 7A08H, A = the count
 	ldi ul,0x08                     ; E9C7  6a08
 	vmj 0x92                        ; E9C9  cd92         (92) to the LCD at CURSOR_PTR
-	bch STATUS_CHK_2                ; E9CB  8e2c         the blink cursor, then return
+	bch CURSOR_SHOW                 ; E9CB  8e2c         the blink cursor, then return
 PRGM_DISP_29:
 	ani (x),0x00                    ; E9CD  4900         end mark 00H
 
@@ -9326,129 +9848,143 @@ PRGM_DISP_31:
 
 
 ;------------------------------------------------------------------------------
-; $E9EB - Checks display and input status
-; C := 0 when an INPUT is waiting (BREAKPARAM b4) and DISPARAM b4 (line-number
-; display) is clear; else C is not changed (PRGM_DISP calls it with C = 1).
-; The A04 header "checks computer status" says no more than that.
+; $E9EB - Is the answer of an INPUT being displayed?
+;
+;   Entry parameters: C = 1
+; Modified registers: C = 0: INPUT waits (BREAKPARAM b4) and no program line is
+;                     shown (DISPARAM b4 = 0); else C is kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-STATUS_CHK:
+INPUT_DISP_CHK:
 	bii (DISPARAM),0x10             ; E9EB  ed788010     line-number display?
-	bzr STATUS_CHK_1                ; E9EF  8907         yes: C unchanged
+	bzr INPUT_DISP_CHK_1            ; E9EF  8907         yes: C unchanged
 	bii (BREAKPARAM),0x10           ; E9F1  ed788a10     INPUT waiting?
-	bzs STATUS_CHK_1                ; E9F5  8b01         no: C unchanged
+	bzs INPUT_DISP_CHK_1            ; E9F5  8b01         no: C unchanged
 	rec                             ; E9F7  f9           INPUT: C = 0
-STATUS_CHK_1:
+INPUT_DISP_CHK_1:
 	rtn                             ; E9F8  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $E9F9 - After PRGM_DISP's output: with DISPARAM b6 the character at the cursor
-; (found by OUTBUF_2_LCD_1) is overdrawn by the block 7FH and blinks; past
-; the end (code below 20H) '_' 5FH is drawn instead, not blinking.
+; $E9F9 - Shows the cursor after PRGM_DISP's output and returns from PRGM_DISP
+; With DISPARAM b6 the character at the cursor (found by OUTBUF_2_LCD_1) is overdrawn
+; by the block 7F and blinks; at the end of the text (code below 20) '_' 5F is
+; drawn instead and does not blink.
+;
+;   Entry parameters: stack: PRGM_DISP's Y-Reg, above it CURSOR_PTR
+; Modified registers: A, X-Reg, U-Reg, CURSOR_BLNK, CURSOR_PTR and Y-Reg restored
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-STATUS_CHK_2:
+CURSOR_SHOW:
 	bii (DISPARAM),0x40             ; E9F9  ed788040     cursor shown (DISPARAM b6)?
-	bzs STATUS_CHK_5                ; E9FD  8b19         no: blinking off
+	bzs CURSOR_SHOW_3               ; E9FD  8b19         no: blinking off
 	vej 0xCC                        ; E9FF  cc           (CC) X := (787EH): its matrix address
 	.db lo(CURS_POS_NBUF_H)         ; EA00  7e
 	lda (BLNKD_CHAR_CODE)           ; EA01  a5787d       the character under the cursor
 	cpi a,0x20                      ; EA04  b720         below 20H (past the end)?
-	bcr STATUS_CHK_6                ; EA06  8116         yes: '_'
+	bcr CURSOR_SHOW_4               ; EA06  8116         yes: '_'
 	ldi a,0x7F                      ; EA08  b57f
-	ori (CURSOR_BLNK),0x81          ; EA0A  eb787c81     ... blink on, block shown now
-STATUS_CHK_3:
+	ori (CURSOR_BLNK),0x81          ; EA0A  eb787c81     blink on, the block is shown now
+CURSOR_SHOW_1:
 	vmj 0x8A                        ; EA0E  cd8a         (8A) draw A at X
-STATUS_CHK_4:
-	pop a                           ; EA10  fd8a
+CURSOR_SHOW_2:
+	pop a                           ; EA10  fd8a         CURSOR_PTR from before
 	sta (CURSOR_PTR)                ; EA12  ae7875
-	pop y                           ; EA15  fd1a
+	pop y                           ; EA15  fd1a         PRGM_DISP's Y-Reg
 	rtn                             ; EA17  9a
-STATUS_CHK_5:
+CURSOR_SHOW_3:
 	ani (CURSOR_BLNK),0x7E          ; EA18  e9787c7e     b0 and b7 off: no blinking
-	bch STATUS_CHK_4                ; EA1C  9e0e
-STATUS_CHK_6:
+	bch CURSOR_SHOW_2               ; EA1C  9e0e
+CURSOR_SHOW_4:
 	ldi a,0x5F                      ; EA1E  b55f         '_' 5FH
-	ani (CURSOR_BLNK),0x7E          ; EA20  e9787c7e
-	bch STATUS_CHK_3                ; EA24  9e18
+	ani (CURSOR_BLNK),0x7E          ; EA20  e9787c7e     no blinking
+	bch CURSOR_SHOW_1               ; EA24  9e18
 
 
 
 ;------------------------------------------------------------------------------
-; $EA26 - Program line display (DISPARAM b4, from PRGM_DISP_16)
-; The line number at the start of the input buffer (up to 6 digits) goes to
-; 7A08H, then ':' (DISPARAM b2) or ' ', and PRGM_DISP_4 adds the text.  A
-; cursor in the number sets (787BH).
+; $EA26 - Program line display (PRGM_DISP with DISPARAM b4)
+; Copies the line number at the start of IN_BUF (up to 6 digits) to 7A08, then ':'
+; (DISPARAM b2) or ' '; PRGM_DISP_4 adds the text.  A cursor inside the number sets
+; 787B.
+;
+;   Entry parameters: Y-Reg -> cursor position in IN_BUF
+; Modified registers: as PRGM_DISP
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-STATUS_CHK_7:
+PRGM_LINE_DISP:
 	psh y                           ; EA26  fd98
 	ani (0x787B),0x00               ; EA28  e9787b00     (787BH) := 0: cursor not placed yet
 	bii (DISPARAM),0x40             ; EA2C  ed788040     cursor shown (DISPARAM b6)?
-	bzr STATUS_CHK_8                ; EA30  8902         yes: YL = the cursor offset
+	bzr PRGM_LINE_DISP_1            ; EA30  8902         yes: YL = cursor position
 	ldi yl,0xB0                     ; EA32  5ab0         no: the cursor is at the start
-STATUS_CHK_8:
+PRGM_LINE_DISP_1:
 	lda yl                          ; EA34  14
 	psh a                           ; EA35  fdc8
 	ldi xh,0x7A                     ; EA37  487a         X -> 7A08H
 	ldi xl,0x08                     ; EA39  4a08
-	ldi yl,0xB0                     ; EA3B  5ab0
-STATUS_CHK_9:
+	ldi yl,0xB0                     ; EA3B  5ab0         Y -> 7BB0
+PRGM_LINE_DISP_2:
 	pop a                           ; EA3D  fd8a
 	psh a                           ; EA3F  fdc8
 	cpa yl                          ; EA41  16           Y at the cursor?
-	bzs STATUS_CHK_14               ; EA42  8b23         yes: STATUS_CHK_14
-	vej 0xC0                        ; EA44  c0
+	bzs PRGM_LINE_DISP_8            ; EA42  8b23         yes
+	vej 0xC0                        ; EA44  c0           (C0) next character
 	cpi a,0x3A                      ; EA45  b73a         a digit?
-	bcs STATUS_CHK_13               ; EA47  8317
+	bcs PRGM_LINE_DISP_7            ; EA47  8317
 	cpi a,0x30                      ; EA49  b730
-	bcr STATUS_CHK_13               ; EA4B  8113         no: the number ends
-	sin x                           ; EA4D  41
-STATUS_CHK_7_1:
+	bcr PRGM_LINE_DISP_7            ; EA4B  8113         no: the number ends
+	sin x                           ; EA4D  41           digit into the line
+PRGM_LINE_DISP_3:
 	cpi xl,0x0E                     ; EA4E  4e0e         6 digits yet?
-	bcr STATUS_CHK_9                ; EA50  9115
-STATUS_CHK_10:
+	bcr PRGM_LINE_DISP_2            ; EA50  9115
+PRGM_LINE_DISP_4:
 	ldi a,0x20                      ; EA52  b520         separator ' ' ...
 	bii (DISPARAM),0x04             ; EA54  ed788004     ... or ':' (DISPARAM b2)?
-	bzs STATUS_CHK_11               ; EA58  8b02
+	bzs PRGM_LINE_DISP_5            ; EA58  8b02
 	ldi a,0x3A                      ; EA5A  b53a
-STATUS_CHK_11:
+PRGM_LINE_DISP_5:
 	sin x                           ; EA5C  41
-STATUS_CHK_12:
+PRGM_LINE_DISP_6:
 	jmp PRGM_DISP_4                 ; EA5D  bae8fd       the text after the number
-STATUS_CHK_13:
+PRGM_LINE_DISP_7:
 	vej 0xC6                        ; EA60  c6           Y back on the non-digit
 	cpi xl,0x09                     ; EA61  4e09         no digit at all?
-	bcr STATUS_CHK_12               ; EA63  9108
-	bch STATUS_CHK_10               ; EA65  9e15
-STATUS_CHK_14:
-	vej 0xC0                        ; EA67  c0           the digit under the cursor?
+	bcr PRGM_LINE_DISP_6            ; EA63  9108
+	bch PRGM_LINE_DISP_4            ; EA65  9e15
+PRGM_LINE_DISP_8:
+	vej 0xC0                        ; EA67  c0           (C0) a digit under the cursor?
 	cpi a,0x3A                      ; EA68  b73a
-	bcs STATUS_CHK_13               ; EA6A  930c
+	bcs PRGM_LINE_DISP_7            ; EA6A  930c
 	cpi a,0x30                      ; EA6C  b730
-	bcr STATUS_CHK_13               ; EA6E  9110
+	bcr PRGM_LINE_DISP_7            ; EA6E  9110
 	sta (x)                         ; EA70  0e           yes: into the line ...
 	lda xl                          ; EA71  04
 	sta (0x787B)                    ; EA72  ae787b       ... and (787BH) := its place
 	inc x                           ; EA75  44
-	bch STATUS_CHK_7_1              ; EA76  9e2a
+	bch PRGM_LINE_DISP_3            ; EA76  9e2a
 
 
 
 ;------------------------------------------------------------------------------
-; $EA78 - (96) Using formatting
-; AR-X as text in 7A10H-7A2FH, in the USING format (USINGM / USINGMD / USINGF)
-; or, without one, in the standard form (9 decimals, else exponent form with
-; 'E' and a 3-character exponent).  A = mode: 1 the text as it is; 2 the last
-; 26 characters when it is longer; 0 always the last 13.  The first character
-; kept must then be a blank, '-' or '+', else error 36 (digits would be cut).
+; $EA78 - (96) Number in AR-X as text, with or without USING format
+; Text in 7A10-7A2F in the USING format (USINGM, USINGMD, USINGF) or, without one, in
+; the standard form: up to 9 decimals, else mantissa, 'E' and a 3-character exponent.
+; A format without integer places (USINGM = 0, like ".##") counts as no format.
+; Mode 1 returns the text as it is, 2 its last 26 characters if it is longer, 0
+; always the last 13.  The window must begin with a blank, '-' or '+', else digits
+; would be lost: error.
 ;
-;   Entry parameters: A = mode 0 / 1 / 2, AR-X = number
-; Modified registers: X-Reg -> the text, A = its length, Y-Reg -> its end, U, AR-S
-;   Error conditions: C = 1 and UH = 24H (error 36)
+;   Entry parameters: A = mode 0, 1 or 2; AR-X = number (BCD)
+; Modified registers: C = 0: X-Reg -> the text, A = its length, Y-Reg -> its last
+;                     character; U-Reg, 7A08-7A37 (AR-Z to AR-S); AR-X is kept
+;   Error conditions: C = 1 and UH = 24H: does not fit (error 36; A04 does not load
+;                     UH)
 ;------------------------------------------------------------------------------
 USING_FORMAT:
 	psh a                           ; EA78  fdc8
-	vmj 0x54                        ; EA7A  cd54
+	vmj 0x54                        ; EA7A  cd54         (54) XH, YH := 7A
 	ldi xl,0x10                     ; EA7C  4a10         14 spaces into 7A10H-7A1DH
 	ldi ul,0x0D                     ; EA7E  6a0d
 	ldi a,0x20                      ; EA80  b520
@@ -9458,7 +9994,7 @@ USING_FORMAT_1:
 	bii (USINGM),0xFF               ; EA85  ed7896ff     USING given (integer places)?
 	bzs USING_FORMAT_9              ; EA89  8b43         no: the standard form
 	bii (USINGF),0x80               ; EA8B  ed789580     exponent format (USINGF b7)?
-	bzr USING_FORMAT_15             ; EA8F  8995         yes: USING_FORMAT_15
+	bzr USING_FORMAT_15             ; EA8F  8995         yes
 	lda (USINGMD)                   ; EA91  a57898       A = USINGMD: decimal places + 1
 	vmj 0x86                        ; EA94  cd86         (86) the digits, USING format
 	bcs USING_FORMAT_17             ; EA96  83a4         error 36
@@ -9543,7 +10079,7 @@ USING_FORMAT_10:
 	ani (x),0x00                    ; EADF  4900         exponent := 0: d.ddd...
 	psh a                           ; EAE1  fdc8
 	ldi a,0x0A                      ; EAE3  b50a         10: 9 decimals
-	vmj 0x86                        ; EAE5  cd86
+	vmj 0x86                        ; EAE5  cd86         (86), C = 0: d.ddd always fits
 	sjp TRUNC_DEC                   ; EAE7  beec2f       Y -> its last digit kept
 USING_FORMAT_11:
 	inc y                           ; EAEA  54
@@ -9555,6 +10091,12 @@ USING_FORMAT_11:
 	pop a                           ; EAF1  fd8a         the mode
 	psh a                           ; EAF3  fdc8
 	bzs USING_FORMAT_14             ; EAF5  8b27         mode 0: make room for the exponent
+
+
+
+;------------------------------------------------------------------------------
+; $EAF7 - Append 'E' and the exponent, 3 characters with the sign.
+;------------------------------------------------------------------------------
 USING_FORMAT_12:
 	ldi a,0x45                      ; EAF7  b545         'E'
 	sin y                           ; EAF9  51
@@ -9580,9 +10122,9 @@ USING_FORMAT_13:
 	pop x                           ; EB1A  fd0a
 	bch USING_FORMAT_2              ; EB1C  9e84
 USING_FORMAT_14:
-	cpi yl,0x27                     ; EB1E  5e27         mode 0: mantissa ends before 7A27H?
+	cpi yl,0x27                     ; EB1E  5e27         mode 0: 'E' at 7A26 or before?
 	bcr USING_FORMAT_12             ; EB20  912b         yes: keep it
-	ldi yl,0x26                     ; EB22  5a26         no: cut it at 7A26H
+	ldi yl,0x26                     ; EB22  5a26         no: 'E' over the digit at 7A26
 	bch USING_FORMAT_12             ; EB24  9e2f
 USING_FORMAT_15:
 	ldi xl,0x00                     ; EB26  4a00         X -> 7A00H
@@ -9596,7 +10138,7 @@ USING_FORMAT_15:
 	bcr USING_FORMAT_16             ; EB32  8102
 	ldi a,0x0D                      ; EB34  b50d
 USING_FORMAT_16:
-	vmj 0x86                        ; EB36  cd86         (86) the mantissa
+	vmj 0x86                        ; EB36  cd86         (86) the mantissa; C = 0: '^' has USINGM > 1
 	lda uh                          ; EB38  a4
 	sta yl                          ; EB39  1a
 	bch USING_FORMAT_11             ; EB3A  9e52
@@ -9607,16 +10149,22 @@ USING_FORMAT_17:
 
 
 ;------------------------------------------------------------------------------
-; $EB40 - (86) Converts AR-X to ASCII according to USING parameters
-; Fixed-point text in 7A10H-7A2FH: units digit at 7A1EH, '.' at 7A1FH, the
-; decimals from 7A20H up to 7A1EH + A.  USINGF b4 inserts ',' every 3 digits,
-; b6 fills the USINGM field with '*', b5 shows '+'; '-' for a negative value.
-; More than 14 integer digits (with commas 11) or more than USINGM: error 36.
+; $EB40 - (86) AR-X as fixed-point text in the USING format
+; Units digit at 7A1E, '.' at 7A1F, the decimals from 7A20 up to 7A1E + A.  USINGF b4
+; inserts ',' every 3 digits, b6 fills the USINGM field with '*', b5 shows '+'; '-'
+; for a negative value.
+; *** ROM bug with USINGM = 1: a value of 1 or more never fits (no room for the sign),
+; and for one below 1 the sign place is 7A1E, which nobody has blanked.  What is left
+; there decides, usually a digit of the number shown before: PRINT USING "#.##";.5
+; gives error 36; after POKE &7A1E,32 it prints .50 (A04, seen in Calc-U).
 ;
-;   Entry parameters: A = last decimal position - 1EH, AR-X = number
-; Modified registers: Y-Reg -> the first character (sign place), X-Reg -> the
-;                    field start (USINGM), UH = the last position, AR-S
-;   Error conditions: C = 1 and UH = 24H (error 36)
+;   Entry parameters: A = last position - 1E (0 = no point, 1 = only the point);
+;                     AR-X = number; XH = YH = 7A; 7A10-7A1D filled with blanks
+; Modified registers: C = 0: Y-Reg -> sign place (with '*' fill the field start),
+;                     X-Reg -> start of the USINGM field (= Y-Reg without USING),
+;                     UH = low byte of the last position; A, UL, AR-S; AR-X is kept
+;   Error conditions: C = 1 and UH = 24H: more than 14 integer digits (with ',' 11) or more than
+;                     USINGM - 1 (error 36)
 ;------------------------------------------------------------------------------
 ARX_2_ASCII:
 	rec                             ; EB40  f9
@@ -9630,9 +10178,9 @@ ARX_2_ASCII:
 	dec x                           ; EB4D  46
 	lda (x)                         ; EB4E  05           the exponent
 	bii a,0x80                      ; EB4F  bf80         negative (value below 1)?
-	bzr ARX_2_ASCII_15              ; EB51  8979         yes: ARX_2_ASCII_15
+	bzr ARX_2_ASCII_15              ; EB51  8979         yes
 	bii (USINGF),0x10               ; EB53  ed789510     ',' wanted (USINGF b4)?
-	bzr ARX_2_ASCII_8               ; EB57  8932         yes: ARX_2_ASCII_8
+	bzr ARX_2_ASCII_8               ; EB57  8932         yes
 	cpi a,0x0E                      ; EB59  b70e         exponent 14 or more (15 digits)?
 	bcs USING_FORMAT_17             ; EB5B  9321         yes: error 36
 ARX_2_ASCII_1:
@@ -9692,16 +10240,16 @@ ARX_2_ASCII_9:
 	ldi a,0x09                      ; EBA4  b509
 ARX_2_ASCII_10:
 	psh a                           ; EBA6  fdc8
-	sjp ARS_SHL_4BITS               ; EBA8  bef78c
+	sjp ARS_SHL_4BITS               ; EBA8  bef78c       next digit into A b7-b4
 	aex                             ; EBAB  f1
 	ani a,0x0F                      ; EBAC  b90f
 	ori a,0x30                      ; EBAE  bb30
 	sin y                           ; EBB0  51
 ARX_2_ASCII_13:
-	lda uh                          ; EBB1  a4
+	lda uh                          ; EBB1  a4           past the last position?
 	cpa yl                          ; EBB2  16
-	bcr ARX_2_ASCII_26              ; EBB3  8176
-	cpi yl,0x1F                     ; EBB5  5e1f
+	bcr ARX_2_ASCII_26              ; EBB3  8176         yes: done
+	cpi yl,0x1F                     ; EBB5  5e1f         at the point 7A1F?
 	bzs ARX_2_ASCII_7               ; EBB7  9b31         yes: no ',' after it
 	lda yl                          ; EBB9  14           next place 1BH / 17H / 13H ...: a ','?
 	eai a,0xFF                      ; EBBA  bdff
@@ -9753,8 +10301,8 @@ ARX_2_ASCII_18:
 	eai a,0xFF                      ; EBF9  bdff         XL := 1FH - USINGM (C = 0): field start
 	adi a,0x20                      ; EBFB  b320
 	sta xl                          ; EBFD  0a
-	lda (x)                         ; EBFE  05           the field's first character (sign room)
-	cpi a,0x20                      ; EBFF  b720         blank?
+	lda (x)                         ; EBFE  05           first place of the field; USINGM = 1: 7A1E
+	cpi a,0x20                      ; EBFF  b720         blank (room for the sign)?
 	bzr USING_FORMAT_17             ; EC01  99c7         no: the number is too long, error 36
 	bii (USINGF),0x40               ; EC03  ed789540     '*' fill (USINGF b6)?
 	bzs ARX_2_ASCII_21              ; EC07  8b0b
@@ -9770,7 +10318,7 @@ ARX_2_ASCII_20:
 ARX_2_ASCII_21:
 	pop a                           ; EC14  fd8a         the sign of the value
 	shl                             ; EC16  d9           negative?
-	bcr ARX_2_ASCII_25              ; EC17  8108         no: ARX_2_ASCII_25
+	bcr ARX_2_ASCII_25              ; EC17  8108         no
 	ldi a,0x2D                      ; EC19  b52d         '-'
 ARX_2_ASCII_22:
 	sta (y)                         ; EC1B  1e
@@ -9792,9 +10340,13 @@ ARX_2_ASCII_26:
 
 
 ;------------------------------------------------------------------------------
-; $EC2F - Y -> the last character to keep of the number text that ends at 7A28H
-; Trailing '0's of the decimals are dropped, and the '.' when no decimal is left
-; (Y then on the units digit).
+; $EC2F - Finds the last character worth keeping of a number text that ends at 7A28
+; Trailing '0's of the decimals are dropped, and the '.' when no decimal is left.
+;
+;   Entry parameters: YH = 7A
+; Modified registers: Y-Reg -> the last character kept (the units digit if no
+;                     decimal is left), A
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TRUNC_DEC:
 	ldi yl,0x28                     ; EC2F  5a28         Y -> 7A28H, the last decimal
@@ -9811,9 +10363,12 @@ TRUNC_DEC_2:
 
 
 ;------------------------------------------------------------------------------
-; $EC3C - Checks whether the value in AR-X can be completely represented with
-; 9 decimal places.  C = 1 if not (exponent 10 or more, below -9, or digits
-; beyond the 9th decimal); C = 0 if it can.
+; $EC3C - Can AR-X be shown completely with 9 decimals?
+;
+;   Entry parameters: AR-X = number, YH = 7A
+; Modified registers: C = 0: yes; C = 1: no (exponent 10 or more, below -9, or digits
+;                     behind the 9th decimal); A, YL
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARX_9DEC_CHK:
 	lda (ARX)                       ; EC3C  a57a00       the exponent
@@ -9841,9 +10396,14 @@ ARX_9DEC_CHK_3:
 
 
 ;------------------------------------------------------------------------------
-; $EC5C - (94) Transfers string whose address is in the X-Reg (length in UL) to
-; free area of the output buffer (from 7B00H + (788FH)).  C = 1 if the buffer end
-; 7BAFH is reached.  (788FH) is not advanced: Y-Reg -> the next free byte.
+; $EC5C - (94) Appends a string to the output buffer
+; Writes from 7B00 + (788F) on and stops at the end of the buffer, 7BAF.  (788F) itself
+; is not advanced.
+;
+;   Entry parameters: X-Reg -> string, UL = length
+; Modified registers: Y-Reg -> the next free byte, X-Reg, A, UL; C = 1 if the string
+;                     was cut, else 0 (length 0: C is kept)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 STR_2_OUTBUF:
 	lda (0x788F)                    ; EC5C  a5788f       (788FH): the next free byte
@@ -9862,14 +10422,18 @@ STR_2_OUTBUF_3:
 
 
 ;------------------------------------------------------------------------------
-; $EC6C - If AR-X contains numeric value, convert if needed, integer to BCD:
-; C=0. If CSI available: Address from X-Reg; load length from to UL; C=1.
+; $EC6C - Prepares the value in AR-X for output: number to BCD, string to X-Reg and UL
+;
+;   Entry parameters: AR-X = BCD number, integer or CSI
+; Modified registers: C = 0: a number, AR-X in BCD;
+;                     C = 1: a string, X-Reg -> text, A = UL = length; U-Reg
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARX_2_BCD:
-	vej 0xD2                        ; EC6C  d2           (D2) string: ARX_2_BCD_1; integer -> BCD
+	vej 0xD2                        ; EC6C  d2           (D2) integer -> BCD; a string: ARX_2_BCD_1
 	.db ARX_2_BCD_1-$-1             ; EC6D  03
-	.db 0x80                        ; EC6E  80
-	rec                             ; EC6F  f9
+	.db 0x80                        ; EC6E  80           format: signed, to AR-X
+	rec                             ; EC6F  f9           number: C = 0
 	rtn                             ; EC70  9a
 ARX_2_BCD_1:
 	vej 0xDC                        ; EC71  dc           (DC) X -> text, A = UL = length
@@ -9880,10 +10444,15 @@ ARX_2_BCD_2:
 
 
 ;------------------------------------------------------------------------------
-; $EC74 - (98) A string in AR-X to the output buffer
-; Only strings are handled: the text goes to the output buffer in the width
-; USING_CHR (the & field: cut or padded with blanks), C = 1.  A number is not
-; converted (the A04 title said so): C = 0, the caller formats it (USING_FORMAT).
+; $EC74 - (98) Appends a string in AR-X to the output buffer; a number only becomes BCD
+; A USING '&' field (USING_CHR) sets the width: longer strings are cut, shorter ones
+; filled with blanks.  (788F) is not advanced.
+;
+;   Entry parameters: AR-X = number or CSI
+; Modified registers: C = 0: number, AR-X in BCD, nothing written;
+;                     C = 1: string written, Y-Reg -> the next free byte; A, X-Reg,
+;                     U-Reg
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 BCD_2_ASCII_OUTBUF:
 	sjp ARX_2_BCD                   ; EC74  beec6c       string?
@@ -9897,11 +10466,12 @@ BCD_2_ASCII_OUTBUF:
 
 
 ;------------------------------------------------------------------------------
-; $EC82 - Transfers string pointed to by X-Reg into output buffer. Then writes
-; A-UL spaces to the output buffer.  Returns C = 1 (also when the buffer is
-; full); the old header's "C = 1 if full" is not the whole truth.
+; $EC82 - Appends a string and blanks up to a given width to the output buffer
 ;
-;   Entry parameters: X-Reg -> text, UL = length, A = width (A >= UL), C = 1
+;   Entry parameters: X-Reg -> text, UL = length, A = width (not below UL), C = 1
+; Modified registers: Y-Reg -> the next free byte, A, X-Reg, UL; C = 1, also when
+;                     the buffer is full
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XREG_STR_2_OUTBUF:
 	sbc ul                          ; EC82  20           A := the blanks to add
@@ -9930,11 +10500,11 @@ XREG_STR_2_OUTBUF_6:
 
 
 ;------------------------------------------------------------------------------
-; $EC9C - Deletes cursor flag and matrix pointer
-;   Entry parameters: None
+; $EC9C - Cursor off, column 0
 ;
-; Modified registers: Cursor flag (CURSOR_ENA b0) and matrix pointer
-;                    (CURSOR_PTR, INIT_MTRX) are cleared
+;       Entry points: INIT_MTRX only column 0
+;   Entry parameters: None
+; Modified registers: CURSOR_ENA b0 = 0, CURSOR_PTR = 0
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 INIT_CURS:
@@ -10024,8 +10594,8 @@ LH_TRAPOFF:
 
 
 ;------------------------------------------------------------------------------
-; $ECFA - Output of 26 characters of the output buffer
-; (7B60H-7B79H, at CURSOR_PTR; see OUTBUF_2_LCD_1).
+; $ECFA - Shows the first 26 characters of the output buffer (7B60-7B79)
+; From column CURSOR_PTR on, as OUTBUF_2_LCD_1.  Not called in the known ROMs.
 ;------------------------------------------------------------------------------
 OUTBUF_2_LCD:
 	ldi a,0x1A                      ; ECFA  b51a         26 characters
@@ -10035,13 +10605,16 @@ OUTBUF_2_LCD:
 
 
 ;------------------------------------------------------------------------------
-; $ED00 - (92) Output text on LCD. U-Reg contains start address; A the length
-; From the column CURSOR_PTR on, which advances by 6 per character.  The
-; character whose address low byte is (787BH) is the cursor's: its matrix
-; address goes to CURS_POS_NBUF, its code to BLNKD_CHAR_CODE.
+; $ED00 - (92) Shows text on the LCD from column CURSOR_PTR on
+; CURSOR_PTR advances by 6 per character.  The place whose address has the low byte
+; (787B) is the cursor's, also the one behind the last character: its matrix address
+; goes to CURS_POS_NBUF (787E/787F), its code to BLNKD_CHAR_CODE.
 ;
-; Modified registers: X-Reg -> the next matrix column, U-Reg, A; Y-Reg kept
-;   Error conditions: C = 1 if the display is full
+;   Entry parameters: U-Reg -> text, A = length
+; Modified registers: X-Reg -> the next matrix column, A, U-Reg, CURSOR_PTR;
+;                     interrupts on; Y-Reg kept
+;   Error conditions: C = 1: the display is full; CURSOR_PTR then still points to
+;                     the last character shown
 ;------------------------------------------------------------------------------
 OUTBUF_2_LCD_1:
 	psh a                           ; ED00  fdc8
@@ -10084,9 +10657,11 @@ OUTBUF_2_LCD_5:
 
 
 ;------------------------------------------------------------------------------
-; $ED3B - Outputs text from U-Reg on LCD, # characters in XL. The output is
-; independent of the value of the matrix pointer: from column 0, and the old
-; CURSOR_PTR is restored.  C as OUTBUF_2_LCD_1.
+; $ED3B - Shows text on the LCD from column 0; CURSOR_PTR is kept
+;
+;   Entry parameters: U-Reg -> text, XL = length
+; Modified registers: X-Reg, U-Reg, A; C = 1: the display is full
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XREG_2_LCD:
 	lda (CURSOR_PTR)                ; ED3B  a57875       the old CURSOR_PTR kept; from column 0
@@ -10101,8 +10676,13 @@ XREG_2_LCD:
 
 
 ;------------------------------------------------------------------------------
-; $ED4D - Output a character at the next matrix column
-; A at CURSOR_PTR, then CURSOR_PTR + 6; at the last cell it wraps to 0.
+; $ED4D - Shows the character in A at CURSOR_PTR and advances it
+; Not called in this ROM; the CE-158 terminal uses it ($9C68).
+;
+;   Entry parameters: A = character
+; Modified registers: CURSOR_PTR + 6, or 0 behind the last place; X-Reg, U-Reg, A;
+;                     interrupts on
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CHAR_OUT:
 	sjp CHAR_OUT_1                  ; ED4D  beed57
@@ -10113,9 +10693,11 @@ CHAR_OUT:
 
 
 ;------------------------------------------------------------------------------
-; $ED57 - Output of the character in accumulator at next matrix column
-; The output address is calculated automatically (from CURSOR_PTR);
-; CURSOR_PTR is not changed.  C = 1 if the character was the last one.
+; $ED57 - Shows the character in A at CURSOR_PTR, which is not changed
+;
+;   Entry parameters: A = character
+; Modified registers: as (8A)
+;   Error conditions: C = 1: the character reached the end of the display
 ;------------------------------------------------------------------------------
 CHAR_OUT_1:
 	sta uh                          ; ED57  28
@@ -10125,13 +10707,14 @@ CHAR_OUT_1:
 
 
 ;------------------------------------------------------------------------------
-; $ED5B - (8A) Output of ASCII character in accumulator starting at matrix
-; column address pointed to by X-Reg. Second character set is recognized.
-; Five glyph columns and a blank one through GPRINT_OUT_1 (LCD and display
-; RAM).  Afterwards PV follows PU_PV again and the interrupts are enabled.
+; $ED5B - (8A) Shows the character in A at the matrix address X-Reg
+; Five glyph columns and a blank one.  Codes from 80 on come from the second character
+; set if there is one (CHAR_2_ADDR).
 ;
-; Modified registers: X-Reg -> the next character (+ 6 columns), U-Reg, A
-;   Error conditions: C = 1 if X-Reg ran past the display RAM (78xxH)
+;   Entry parameters: A = character, X-Reg = matrix address as from (8C), page 74-77
+; Modified registers: X-Reg -> the next character (+ 6 columns), U-Reg, A; PV as in
+;                     PU_PV, interrupts on; Y-Reg kept
+;   Error conditions: C = 1: X-Reg is behind the last column (page 78)
 ;------------------------------------------------------------------------------
 CHAR_OUT_2:
 	psh y                           ; ED5B  fd98
@@ -10139,9 +10722,9 @@ CHAR_OUT_2:
 	ldi ul,0x04                     ; ED60  6a04         5 columns
 CHAR_OUT_3:
 	lin y                           ; ED62  55
-	vmj 0x88                        ; ED63  cd88         (88) to LCD and display RAM
-	cpi xh,0x78                     ; ED65  4c78         past the display RAM?
-	bcs CHAR_OUT_4                  ; ED67  8308
+	vmj 0x88                        ; ED63  cd88         (88) one column
+	cpi xh,0x78                     ; ED65  4c78         behind the last column?
+	bcs CHAR_OUT_4                  ; ED67  8308         yes: the rest is cut off
 	lop ul,CHAR_OUT_3               ; ED69  8809
 	ldi a,0x00                      ; ED6B  b500         blank 6th column
 	vmj 0x88                        ; ED6D  cd88
@@ -10149,7 +10732,7 @@ CHAR_OUT_3:
 CHAR_OUT_4:
 	rpv                             ; ED71  b8           PV back as in PU_PV (kana glyphs)
 	bii (PU_PV),0x01                ; ED72  ed79d001
-	bzs CHAR_OUT_5                  ; ED76  8b01
+	bzs CHAR_OUT_5                  ; ED76  8b01         b0 = 0: PV stays reset
 	spv                             ; ED78  a8
 CHAR_OUT_5:
 	sie                             ; ED79  fd81         interrupts on (CHAR_2_ADDR: RIE)
@@ -10158,11 +10741,11 @@ CHAR_OUT_5:
 
 
 ;------------------------------------------------------------------------------
-; $ED7D - Converts characters in the accumulator to HEX nibble
-;   Entry parameters: Accumulator contains ASCII characters
+; $ED7D - Converts a hex digit in A to its value
 ;
-; Modified registers: Accumulator contains converted HEX nibble (00-0F)
-;   Error conditions: Carry=0 if ASCII characters cannot be converted (C=1: ok)
+;   Entry parameters: A = character '0'-'9', 'A'-'F'
+; Modified registers: A = 00-0F, C = 1
+;   Error conditions: C = 0: not a hex digit, A unchanged
 ;------------------------------------------------------------------------------
 CHAR_2_HEX:
 	cpi a,0x47                      ; ED7D  b747         'G' or above?
@@ -10186,13 +10769,11 @@ CHAR_2_HEX_3:
 
 
 ;------------------------------------------------------------------------------
-; $ED95 - Convert 2 ASCII characters to a hex byte
-;   Entry parameters: X-Reg must point to the 1st character to be converted
+; $ED95 - Converts two hex digits at X-Reg to a byte
 ;
-; Modified registers: X-Reg was incremented by 2 (1 if the first one failed),
-;                    Accumulator contains hex value, C = 1; U-Reg kept.
-;                    (The old header said Carry=0 here: wrong.)
-;   Error conditions: Carry=0 if ASCII characters cannot be converted to hex.
+;   Entry parameters: X-Reg -> the first digit
+; Modified registers: A = value, C = 1; X-Reg + 2 (+ 1 if the first one failed)
+;   Error conditions: C = 0: not hex digits
 ;------------------------------------------------------------------------------
 ASCII_2_HEX:
 	psh u                           ; ED95  fda8
@@ -10204,7 +10785,7 @@ ASCII_2_HEX:
 	lin x                           ; ED9F  45
 	sjp CHAR_2_HEX                  ; EDA0  beed7d
 	bcr ASCII_2_HEX_1               ; EDA3  8103
-	rec                             ; EDA5  f9
+	rec                             ; EDA5  f9           low + high nibble
 	adc uh                          ; EDA6  a2
 	sec                             ; EDA7  fb           C = 1: ok
 ASCII_2_HEX_1:
@@ -10214,8 +10795,11 @@ ASCII_2_HEX_1:
 
 
 ;------------------------------------------------------------------------------
-; $EDAB - (90) Checks whether the matrix pointer is still in the permissible
-; range 0-155: A = CURSOR_PTR, C = 1 if 156 or above.
+; $EDAB - (90) Is CURSOR_PTR on the display (0-155)?
+;
+;   Entry parameters: None
+; Modified registers: A = CURSOR_PTR; C = 0: yes, C = 1: 156 or above
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 MTRX_IN_RANGE:
 	lda (CURSOR_PTR)                ; EDAB  a57875
@@ -10225,9 +10809,11 @@ MTRX_IN_RANGE:
 
 
 ;------------------------------------------------------------------------------
-; $EDB1 - (8E) Increases matrix pointer if still in the permissible range
-; 0-155: CURSOR_PTR + 1, at most 9CH.  C = 1 when the result is 9CH (clamped
-; or just reached); A = the new value.
+; $EDB1 - (8E) Next matrix column: CURSOR_PTR + 1, at most 156
+;
+;   Entry parameters: None
+; Modified registers: A = CURSOR_PTR = new value; C = 1: 156, behind the display
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 MTRX_INC:
 	lda (CURSOR_PTR)                ; EDB1  a57875
@@ -10236,7 +10822,7 @@ MTRX_INC:
 	cpi a,0x9C                      ; EDB7  b79c         156 or above?
 MTRX_INC_1:
 	bcr MTRX_INC_2                  ; EDB9  8102         no: store it
-	ldi a,0x9C                      ; EDBB  b59c
+	ldi a,0x9C                      ; EDBB  b59c         yes: stay at 156
 MTRX_INC_2:
 	sta (CURSOR_PTR)                ; EDBD  ae7875
 	rtn                             ; EDC0  9a
@@ -10244,10 +10830,14 @@ MTRX_INC_2:
 
 
 ;------------------------------------------------------------------------------
-; $EDC1 - Save the display RAM in 7B10H-7BABH
-; 7600H-764DH -> 7B10H-7B5DH, 7700H-774DH -> 7B5EH-7BABH (the string buffer
-; and the output buffer).  The old title "cache of 7810-7BFF" was wrong.
-; C is the page flag: 1 for the first page.  Y-Reg kept.
+; $EDC1 - Saves the display RAM in 7B10-7BAB
+; 7600-764D -> 7B10-7B5D, 7700-774D -> 7B5E-7BAB: over the string buffer and the output
+; buffer.  The annunciators (764E, 764F) are not saved.  C is the page counter.
+;
+;       Entry points: LCD_CACHE_1 with Y-Reg already on the stack (SAVE_LCD_CURS)
+;   Entry parameters: None
+; Modified registers: X-Reg, UL = FF, C = 0; A and Y-Reg kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 LCD_CACHE:
 	psh y                           ; EDC1  fd98
@@ -10270,9 +10860,16 @@ LCD_CACHE_3:
 
 
 ;------------------------------------------------------------------------------
-; $EDD8 - Retrieve the display RAM from 7B10H-7BABH and redraw the LCD
-; The reverse of LCD_CACHE, with the Z-80 trap off, then LCD1500_ALLX.
-; PC-1600: GPRINT_INI (with the Z-80 trap off) in place of A04's set-up.
+; $EDD8 - Restores the display RAM from 7B10-7BAB and redraws the LCD
+; Counterpart of LCD_CACHE.
+; PC-1600: GPRINT_INI (with the Z-80 trap off) in place of A04's set-up, then
+; LCD1500_ALLX, which switches the trap on again.  A04 keeps A and returns C = 0.
+;
+;       Entry points: LCD_RESTORE_1 with Y-Reg already on the stack
+;                     (RESTORE_LCD_CURS)
+;   Entry parameters: None
+; Modified registers: X-Reg = 7BAC, UL = FF, A = 0, C = 1, Z = 0; UH and Y-Reg kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 LCD_RESTORE:
 	psh y                           ; EDD8  fd98         the caller's Y (popped by LCD1500_ALL)
@@ -10285,7 +10882,7 @@ LCD_RESTORE_3:
 	tin                             ; EDE1  f5           (X) -> (Y)
 	lop ul,LCD_RESTORE_3            ; EDE2  8803
 	bcr LCD_CLR_1                   ; EDE4  8197         second page done: redraw the LCD
-	rec                             ; EDE6  f9           then 7700H
+	rec                             ; EDE6  f9           then 7700-774D
 	ldi yh,0x77                     ; EDE7  5877
 	bch LCD_RESTORE_2               ; EDE9  9e0e
 
@@ -10298,9 +10895,12 @@ LCD_RESTORE_4:
 
 
 ;------------------------------------------------------------------------------
-; $EDEF - Output characters from accumulator to next matrix column address
-; The column pattern A at CURSOR_PTR (GPRINT); CURSOR_PTR is not advanced.
+; $EDEF - Shows the bit pattern in A in matrix column CURSOR_PTR, which is not changed
 ; PC-1600: the LCD is written directly (LCD1500_BYTE), then the display RAM.
+;
+;   Entry parameters: A = pattern, b0 = top dot
+; Modified registers: as (88)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 GPRINT_OUT:
 	sta uh                          ; EDEF  28           the pattern
@@ -10309,22 +10909,27 @@ GPRINT_OUT:
 	bch GPRINT_OUT_1                ; EDF3  8e01
 	.db 0x55                        ; EDF5  55           ?? 'U'
 
-; (88) Output of accumulator as "GPRINT" value on LCD
+; (88) Writes the bit pattern in A into the matrix column X-Reg
 ; PC-1600: LCD1500_BYTE writes the LCD itself, then continues at GPRINT_OUT_5 with
-; the display RAM (X-Reg and f.) and switches the Z-80 trap on again.
-; Bits 3-0 go to (X), bits 7-4 to (X+1): low nibbles in 74xx/75xx, high
-; nibbles in 76xx/77xx.  X-Reg -> the next column (next page after xx4DH).
+; the display RAM and switches the Z-80 trap on again.
+; Bits 3-0 (dots 1-4) go to (X), b6-b4 (dots 5-7) to (X+1): into the low nibbles for
+; page 74 / 75, the high nibbles for 76 / 77 (b7 has no dot).
+;
+;   Entry parameters: A = pattern, X-Reg = matrix address as from (8C)
+; Modified registers: X-Reg -> the next column (page 78 behind the last one),
+;                     UH = pattern, A; UL and Y-Reg kept
+;   Error conditions: None
 GPRINT_OUT_1:
 	jmp LCD1500_BYTE                ; EDF6  bae7e1       the LCD first (trap off)
 GPRINT_OUT_5:
 	bcs GPRINT_OUT_4                ; EDF9  8318         back from LCD1500_BYTE: 76xx/77xx?
-	ani (x),0xF0                    ; EDFB  49f0         low nibble into (X) b3-b0
+	ani (x),0xF0                    ; EDFB  49f0         low nibbles: the other column stays
 	ora (x)                         ; EDFD  0b
-	sin x                           ; EDFE  41
+	sin x                           ; EDFE  41           even byte done
 	lda uh                          ; EDFF  a4           the high nibble ...
-	aex                             ; EE00  f1
+	aex                             ; EE00  f1           dots 5-7 (b7 unused)
 	ani a,0x0F                      ; EE01  b90f
-	ani (x),0xF0                    ; EE03  49f0
+	ani (x),0xF0                    ; EE03  49f0         odd byte, the other column stays
 GPRINT_OUT_2:
 	ora (x)                         ; EE05  0b
 	sin x                           ; EE06  41
@@ -10336,11 +10941,11 @@ GPRINT_OUT_3:
 	ldi xl,0x00                     ; EE0F  4a00         yes: X -> the next page
 	bch LCD_RESTORE_4               ; EE11  9e28
 GPRINT_OUT_4:
-	aex                             ; EE13  f1           high nibbles: low nibble into (X) b7-b4
+	aex                             ; EE13  f1           dots 1-4 into (X) b7-b4
 	ani (x),0x0F                    ; EE14  490f
 	ora (x)                         ; EE16  0b
 	sin x                           ; EE17  41
-	lda uh                          ; EE18  a4           the high nibble into (X+1) b7-b4
+	lda uh                          ; EE18  a4           dots 5-7 into (X+1) b7-b4
 	ani a,0xF0                      ; EE19  b9f0
 	ani (x),0x0F                    ; EE1B  490f
 	bch GPRINT_OUT_2                ; EE1D  9e1a
@@ -10348,8 +10953,11 @@ GPRINT_OUT_4:
 
 
 ;------------------------------------------------------------------------------
-; $EE1F - (8C) Calculate in X-Reg matrix column address from pointer in $7875
-; (CURSOR_PTR, 0-155).
+; $EE1F - (8C) X-Reg := matrix address of column CURSOR_PTR
+;
+;   Entry parameters: CURSOR_PTR = 0-155
+; Modified registers: as XREG_2_MATRIX_COL_1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XREG_2_MATRIX_COL:
 	lda (CURSOR_PTR)                ; EE1F  a57875
@@ -10357,10 +10965,14 @@ XREG_2_MATRIX_COL:
 
 
 ;------------------------------------------------------------------------------
-; $EE22 - Calculated from the accumulator matrix column address in the X-Reg
-; A = column 0-155 (not checked): 0-38 -> 7400H + 2n, 39-77 -> 7500H + 2n,
-; 78-116 -> 7600H + 2n, 117-155 -> 7700H + 2n, n counted in the quarter.
-; 74xxH / 75xxH (low nibbles) are 76xxH / 77xxH again (A9 not decoded?).
+; $EE22 - X-Reg := matrix address of the column in A
+; Columns 0-38 -> 7400 + 2n, 39-77 -> 7500 + 2n, 78-116 -> 7600 + 2n, 117-155 ->
+; 7700 + 2n, n counted from the start of the quarter.  Pages 74 / 75 stand for the low
+; nibbles of pages 76 / 77, see (88).
+;
+;   Entry parameters: A = column 0-155 (not checked)
+; Modified registers: X-Reg, A = XL
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XREG_2_MATRIX_COL_1:
 	cpi a,0x4E                      ; EE22  b74e         column 78 or above?
@@ -10380,7 +10992,7 @@ XREG_2_MATRIX_COL_2:
 XREG_2_MATRIX_COL_3:
 	cpi a,0x75                      ; EE36  b775         column 117 or above?
 	bcs XREG_2_MATRIX_COL_4         ; EE38  8307
-	sbi a,0x4D                      ; EE3A  b14d
+	sbi a,0x4D                      ; EE3A  b14d         C = 0: A - 78
 	ldi xh,0x76                     ; EE3C  4876         78-116: X := 7600H + 2 (A - 78)
 	shl                             ; EE3E  d9
 	sta xl                          ; EE3F  0a
@@ -10395,25 +11007,28 @@ XREG_2_MATRIX_COL_4:
 
 
 ;------------------------------------------------------------------------------
-; $EE48 - Retrieves the address in character set table for characters in the
-; accumulator. 2nd Character set is taken into account.
-; Table address is passed to Y-Reg: FC00H + 5 * code (codes below 20H as 20H).
-; Codes 80H and up: with KATAFLAGS b6-b0 all 0 the kana glyphs at
-; KATACHAR:00 + 5 * (code - 80H), PV := KATAFLAGS b7, interrupts off (undone
-; in CHAR_OUT_2); else as code - 80H of the main font.
+; $EE48 - Y-Reg := address of the 5-byte glyph of the character in A
+; Main font FC00 + 5 * code, codes below 20 give the blank.  From 80 on the second
+; character set is used if KATAFLAGS b6-b0 = 0: KATACHAR * 256 + 5 * (code - 80) with
+; PV = KATAFLAGS b7; without one the main font with code - 80.
 ; PC-1600: the page of the kana glyphs comes from P_KANAPAGE ($EF6A).  But RESET
 ; (LHPOWER_0) sets KATAFLAGS = FFH, so after RESET codes 80H-FFH take the main
 ; font: 80H-9FH blank, A0H-FFH the glyphs of 20H-7FH.  The built-in kana glyphs
 ; (C700H, C6BDH) are reached only with KATAFLAGS = 00H or 80H (POKE?) ***?
+;
+;   Entry parameters: A = character
+; Modified registers: Y-Reg, A; second set: PV, interrupts off (the caller
+;                     restores both)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CHAR_2_ADDR:
 	shl                             ; EE48  d9           code 80H or above?
-	bcs CHAR_2_ADDR_4               ; EE49  830f         yes: CHAR_2_ADDR_4
+	bcs CHAR_2_ADDR_4               ; EE49  830f         yes
 CHAR_2_ADDR_1:
 	ldi yh,0xFC                     ; EE4B  58fc         Y -> font page FCH
 	cpi a,0x40                      ; EE4D  b740         A = 2 * code: code 20H or above?
 	bcs CHAR_2_ADDR_2               ; EE4F  8302
-	ldi a,0x40                      ; EE51  b540
+	ldi a,0x40                      ; EE51  b540         no: the blank
 CHAR_2_ADDR_2:
 	sta yl                          ; EE53  1a
 CHAR_2_ADDR_3:
@@ -10442,18 +11057,18 @@ CHAR_2_ADDR_6:
 
 
 ;------------------------------------------------------------------------------
-; $EE71 - (F2) Clears the LCD display
-; PC-1600: both halves of the PC-1500 display RAM are cleared (not the symbol
-; bytes xx4EH/xx4FH) and the LCD window redrawn (LCD1500_ALL).
+; $EE71 - (F2) Clears the display
+; Display RAM 7600-764D and 7700-774D := 0; the annunciators stay.
+; PC-1600: the LCD window is then redrawn (LCD1500_ALLX), which sets C; A04 keeps C.
 ;
 ;   Entry parameters: None
-; Modified registers: U-Reg, Accumulator (0)
+; Modified registers: U-Reg = 77FF, A = 0, C = 1, Z = 0; X-Reg and Y-Reg kept
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 LCD_CLR:
 	ldi uh,0x76                     ; EE71  6876         7600H-764DH := 0 ...
 	sjp LCD1500_CLR                 ; EE73  bee8bf
-	ldi uh,0x77                     ; EE76  6877         ... 7700H-774DH := 0
+	ldi uh,0x77                     ; EE76  6877         and 7700-774D
 	sjp LCD1500_CLR                 ; EE78  bee8bf
 	psh y                           ; EE7B  fd98         Y and X kept for LCD1500_ALL
 
@@ -10464,12 +11079,17 @@ LCD_CLR_1:
 
 
 ;------------------------------------------------------------------------------
-; $EE80 - Save the cursor state and the display
-; CURSOR_BLNK, BLNKD_CHAR_CODE and CURS_POS_NBUF (787CH-787FH) -> 786CH-786FH,
-; CURSOR_ENA b7 := 1, then LCD_CACHE (display RAM -> 7B10H-7BABH).
+; $EE80 - Saves the cursor state and the display
+; CURSOR_BLNK, BLNKD_CHAR_CODE and CURS_POS_NBUF (787C-787F) -> 786C-786F, the display
+; RAM -> 7B10-7BAB; CURSOR_ENA b7 := 1.  This overwrites the string buffer (7B10-7B5F),
+; so a string result in AR-X is made empty; a number only loses its digits 11 and 12.
+;
+;   Entry parameters: None
+; Modified registers: X-Reg, UL = FF, 7A07 = 0, C = 0; A and Y-Reg kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SAVE_LCD_CURS:
-	ani (0x7A07),0x00               ; EE80  e97a0700     (7A07H) := 0 ?
+	ani (0x7A07),0x00               ; EE80  e97a0700     a string in AR-X := "": its text is lost
 	ori (CURSOR_ENA),0x80           ; EE84  eb787480     CURSOR_ENA b7: display saved
 	psh y                           ; EE88  fd98
 	ldi xh,0x78                     ; EE8A  4878         X -> 787CH, Y -> 786CH: 4 bytes
@@ -10485,10 +11105,15 @@ SAVE_LCD_CURS_1:
 
 
 ;------------------------------------------------------------------------------
-; $EE99 - Transfer back cursor parameters and display
-; Only when CURSOR_ENA b7 (saved by SAVE_LCD_CURS): 786CH-786FH -> 787CH-787FH,
-; then LCD_RESTORE (LCD redrawn).  C = 1 in both cases (LCD1500_ALL ends with
-; C = 1), so C does not tell whether a display was saved.  b7 stays set.
+; $EE99 - Restores the cursor state and the display saved by SAVE_LCD_CURS
+; Does nothing if none is saved (CURSOR_ENA b7 = 0).  b7 stays set.
+; PC-1600: C = 1 in both cases (LCD1500_ALL ends with C = 1), so C does not tell
+; whether a display was saved (A04: C = 0 if restored); Z does: 0 = restored, 1 = not.
+;
+;   Entry parameters: None
+; Modified registers: C = 1; nothing saved: registers kept; else X-Reg = 7BAC, UL = FF,
+;                     A = 0; UH and Y-Reg kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 RESTORE_LCD_CURS:
 	bii (CURSOR_ENA),0x80           ; EE99  ed787480     a display saved?
@@ -10533,22 +11158,28 @@ DELAY64_1_2:
 
 
 ;------------------------------------------------------------------------------
-; $EECB - Basic command POINT
-; POINT n: the 7-dot pattern of column n (0-155) of the display as a number.
-; As A04; the error branch still ends in the middle of PSH Y (USING_2_STK_3).
-; Errors: 19 column out of range.
+; $EECB - Basic function POINT n
+; The dots of matrix column n as a number: b0 = top dot .. b6 = bottom dot; b7 as GPRINT
+; stored it.
+; *** ROM bug without visible effect: the error branch of (D0) ends at EF17, inside
+; PSH Y (FD 98).  The CPU runs the byte 98, an undefined opcode, and then the RTN at
+; EF18; 4A instead of 49 would have been right.
+;
+;   Entry parameters: AR-X = column
+; Modified registers: AR-X = pattern (integer), X-Reg, U-Reg, A; UH = 0
+;   Error conditions: 19 column not 0-155, 17 not a number; UH = code
 ;------------------------------------------------------------------------------
 BCMD_POINT:
-	vej 0xD0                        ; EECB  d0           (D0) 0AH: integer 0-155, else error 19
+	vej 0xD0                        ; EECB  d0           (D0) U := column 0..155, A = UL
 	.db 0x0A                        ; EECC  0a
-	.db USING_2_STK_3-$-1           ; EECD  49
+	.db USING_2_STK_3-$-1           ; EECD  49           *** error: EF17 (98), then RTN at EF18
 	sjp XREG_2_MATRIX_COL_1         ; EECE  beee22       X := matrix address of column A
-	cpi xh,0x76                     ; EED1  4c76         76xx/77xx: high nibbles?
+	cpi xh,0x76                     ; EED1  4c76         page 76 / 77: high nibbles?
 	bcs BCMD_POINT_2                ; EED3  830d
-	lin x                           ; EED5  45           low nibble of (X): b3-b0
+	lin x                           ; EED5  45           dots 1-4 from (X) b3-b0
 	ani a,0x0F                      ; EED6  b90f
 	sta ul                          ; EED8  2a
-	lin x                           ; EED9  45           low nibble of (X+1) -> b7-b4
+	lin x                           ; EED9  45           dots 5-7 from (X+1) b3-b0
 	ani a,0x0F                      ; EEDA  b90f
 	aex                             ; EEDC  f1
 BCMD_POINT_1:
@@ -10556,11 +11187,11 @@ BCMD_POINT_1:
 	adc ul                          ; EEDE  22
 	jmp BCMD_LEN_2                  ; EEDF  bad9e4       result to AR-X (UH = 0)
 BCMD_POINT_2:
-	lin x                           ; EEE2  45           high nibble of (X) -> b3-b0
+	lin x                           ; EEE2  45           dots 1-4 from (X) b7-b4
 	ani a,0xF0                      ; EEE3  b9f0
 	aex                             ; EEE5  f1
 	sta ul                          ; EEE6  2a
-	lin x                           ; EEE7  45
+	lin x                           ; EEE7  45           dots 5-7 from (X+1) b7-b4
 	ani a,0xF0                      ; EEE8  b9f0
 	bch BCMD_POINT_1                ; EEEA  9e0f
 
@@ -10591,35 +11222,47 @@ CURSOR_OFF_1:
 
 
 ;------------------------------------------------------------------------------
-; $EF03 - Saves USING parameters on processor stack ($7895-$7897)
-; and deletes USING parameters: USINGF, USINGM, USING_CHR are pushed under the
-; return address (it is popped into Y-Reg, which is therefore lost) and set 0;
-; USINGMD is not touched.  STK_2_USING undoes it.
+; $EF03 - Puts the USING parameters on the stack and switches USING off
+; USINGF, USINGM and USING_CHR (7895-7897) are pushed and cleared; USINGMD stays.
+; Counterpart: STK_2_USING.
+;
+;   Entry parameters: None
+; Modified registers: 3 bytes on the stack, 7895-7897 = 0; A = 0, X-Reg, UL = FF,
+;                     Y-Reg = return address
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 USING_2_STK:
 	ldi xh,0x78                     ; EF03  4878         X -> USINGF
 	ldi xl,0x95                     ; EF05  4a95
-	pop y                           ; EF07  fd1a         Y := the return address
+	pop y                           ; EF07  fd1a         the return address, pushed back below
 	ldi ul,0x02                     ; EF09  6a02
 USING_2_STK_1:
 	lin x                           ; EF0B  45
-	psh a                           ; EF0C  fdc8
+	psh a                           ; EF0C  fdc8         7895, 7896, 7897
 	lop ul,USING_2_STK_1            ; EF0E  8805
-	dec x                           ; EF10  46
+	dec x                           ; EF10  46           X -> 7897
 	ldi a,0x00                      ; EF11  b500         the 3 bytes := 0
-	sde x                           ; EF13  43
+	sde x                           ; EF13  43           7897, 7896, 7895 := 0
 	sde x                           ; EF14  43
 	sta (x)                         ; EF15  0e
 USING_2_STK_2:
-	psh y                           ; EF16  fd98         return through Y
+	psh y                           ; EF16  fd98         return address; POINT's errors enter at EF17
 USING_2_STK_3 = $ - 1
 	rtn                             ; EF18  9a
 	.db 0x02, 0x04                  ; EF19  0204         ?? '..'
 
-; STR$ helper: AR-X as a string in the standard form (USING put aside)
-; USING_FORMAT mode 1, without the blank of a positive sign; AR-X := its CSI.
-; (A04 name ARX_2_STRNG; from STR$ at $D9D2.)
-USING_2_STK_4:
+
+
+;------------------------------------------------------------------------------
+; $EF1B - Makes the number in AR-X a string in standard form
+; For STR$ ($D9D2).  USING is switched off meanwhile; a leading blank is dropped.
+; The text stays in 7A10-7A2F, the CSI in AR-X points there.
+;
+;   Entry parameters: AR-X = number (BCD)
+; Modified registers: AR-X = CSI, all registers, AR-Y to AR-S, CURSOR_ENA b7 = 0
+;   Error conditions: None
+;------------------------------------------------------------------------------
+ARX_2_STRNG:
 	sjp USING_2_STK                 ; EF1B  beef03       USING parameters aside, cleared
 	ldi a,0x01                      ; EF1E  b501         (96) mode 1: X -> text, A = length
 	vmj 0x96                        ; EF20  cd96
@@ -10632,24 +11275,27 @@ USING_2_STK_4:
 ARX_2_STRNG_1:
 	lda ul                          ; EF2A  24
 	vmj 0x24                        ; EF2B  cd24         (24) AR-X := CSI of X, length A
-	ani (CURSOR_ENA),0x7F           ; EF2D  e978747f     CURSOR_ENA b7 := 0 (no saved display?)
+	ani (CURSOR_ENA),0x7F           ; EF2D  e978747f     saved display given up (not touched here)
 	sjp STK_2_USING                 ; EF31  beef35       USING parameters back
 	rtn                             ; EF34  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $EF35 - Gets USING parameters from stack
-; The 3 bytes pushed by USING_2_STK back into USING_CHR, USINGM, USINGF;
-; the return address passes through Y-Reg (lost).
+; $EF35 - Takes the USING parameters back from the stack
+; Counterpart of USING_2_STK.
+;
+;   Entry parameters: 3 bytes on the stack
+; Modified registers: 7895-7897, A, X-Reg, UL = FF, Y-Reg = return address
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 STK_2_USING:
 	ldi xh,0x78                     ; EF35  4878         X -> USING_CHR
 	ldi xl,0x97                     ; EF37  4a97
-	pop y                           ; EF39  fd1a
+	pop y                           ; EF39  fd1a         the return address
 	ldi ul,0x02                     ; EF3B  6a02
 STK_2_USING_1:
-	pop a                           ; EF3D  fd8a
+	pop a                           ; EF3D  fd8a         7897, 7896, 7895
 	sde x                           ; EF3F  43
 	lop ul,STK_2_USING_1            ; EF40  8805
 	bch USING_2_STK_2               ; EF42  9e2e         return through Y
@@ -10657,23 +11303,25 @@ STK_2_USING_1:
 
 
 ;------------------------------------------------------------------------------
-; $EF44 - Outputs text on LCD display
-; The text at X-Reg (ended by 00H, at most 26 characters) on the cleared LCD,
-; from column 0; the blinking cursor is switched off.
+; $EF44 - Clears the display and shows the text at X-Reg from column 0
 ; PC-1600: ends with CURSOR_OFF, now at $ECE8.
+;
+;   Entry parameters: X-Reg -> text, ends with 00 or after 26 characters
+; Modified registers: A, X-Reg, U-Reg, blinking off; Y-Reg and CURSOR_PTR kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TXT_2_LCD:
 	psh x                           ; EF44  fd88
-	ldi a,0x00                      ; EF46  b500
-	ldi ul,0x19                     ; EF48  6a19
-TXT_2_LCD_3:
+	ldi a,0x00                      ; EF46  b500         A counts the characters
+	ldi ul,0x19                     ; EF48  6a19         26 at most
+TXT_2_LCD_2:
 	bii (x),0xFF                    ; EF4A  4dff         end mark 00H?
 	bzs TXT_2_LCD_1                 ; EF4C  8b04
 	inc a                           ; EF4E  dd
 	inc x                           ; EF4F  44
-	lop ul,TXT_2_LCD_3              ; EF50  8808
+	lop ul,TXT_2_LCD_2              ; EF50  8808
 TXT_2_LCD_1:
-	sta xl                          ; EF52  0a
+	sta xl                          ; EF52  0a           XL = length
 	vej 0xF2                        ; EF53  f2           (F2) clear the LCD
 	pop u                           ; EF54  fd2a         U -> the text
 	sjp XREG_2_LCD                  ; EF56  beed3b       the text from column 0
@@ -10682,17 +11330,21 @@ TXT_2_LCD_1:
 
 
 ;------------------------------------------------------------------------------
-; $EF5B - Text output on LCD from (AR-Y)
-; The text from 7A10H up to X-Reg (XL - 10H characters), as TXT_2_LCD.
+; $EF5B - Clears the display and shows the text that begins at 7A10
+; Used for the error messages.
 ; The 3 bytes EF67H-EF69H after it sit at the address of A04's PREP_LCD_OUT,
 ; which the CE-158 calls directly ($96FD): BAH DCH 32H would run as JMP $DC32,
 ; i.e. PREP_LCD_OUT_OLD (so that copy is not unreferenced).
+;
+;   Entry parameters: X-Reg -> behind the text
+; Modified registers: as TXT_2_LCD
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-TXT_2_LCD_2:
+TXT_7A10_2_LCD:
 	rec                             ; EF5B  f9
-	ldi a,0xF0                      ; EF5C  b5f0         A = XL - 10H: the count
+	ldi a,0xF0                      ; EF5C  b5f0         A := XL - 10, the length
 	adc xl                          ; EF5E  02
-	ldi uh,0x7A                     ; EF5F  687a
+	ldi uh,0x7A                     ; EF5F  687a         U -> the text
 	ldi ul,0x10                     ; EF61  6a10
 	psh u                           ; EF63  fda8
 	bch TXT_2_LCD_1                 ; EF65  9e15         as TXT_2_LCD
@@ -10718,7 +11370,12 @@ P_KANAPAGE_1:
 
 
 ;------------------------------------------------------------------------------
-; $EF79 - Redraw the LCD window (LCD1500_ALL), with Y-Reg and X-Reg pushed for it
+; $EF79 - Redraws the LCD window (LCD1500_ALL), with Y-Reg and X-Reg pushed for it
+;
+;       Entry points: LCD1500_ALLX with Y-Reg already on the stack
+;   Entry parameters: None
+; Modified registers: A = 0, C = 1, Z = 0, Z-80 trap on; X-Reg, Y-Reg, U-Reg kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 LCD1500_ALLY:
 	psh y                           ; EF79  fd98
@@ -10730,87 +11387,105 @@ LCD1500_ALLX:
 
 
 ;------------------------------------------------------------------------------
-; $EF81 - Clears output buffer
-; 7B60H-7BAFH := 0 (80 bytes).
-;   Entry parameters: None
+; $EF81 - Clears the output buffer, 7B60-7BAF
 ;
-; Modified registers: X-Reg, U-Reg, Accumulator
+;   Entry parameters: None
+; Modified registers: A = 0, X-Reg = 7BB0, UL = FF; C kept
 ;   Error conditions: None
 ;------------------------------------------------------------------------------
 OUTBUF_CLR:
 	ldi xh,0x7B                     ; EF81  487b         X -> 7B60H
 	ldi xl,0x60                     ; EF83  4a60
-	ldi ul,0x4F                     ; EF85  6a4f
+	ldi ul,0x4F                     ; EF85  6a4f         80 bytes
 	vmj 0xBA                        ; EF87  cdba         (BA) clear them
 	rtn                             ; EF89  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $EF8A - Continuation of BCMD_SIN ($F3BB) (A04 code, unrelated to OUTBUF_CLR)
-; YL = 07H, A = 06H for the decimal add at BCMD_SIN_3 (?).
+; $EF8A - Part of BCMD_SIN: rounds the angle in AR-X to 11 digits
+; Reached by a jump from F3BB and goes back to BCMD_SIN_3 (F3BE), which adds 6 to the
+; byte at 7A07 in decimal, with carries.
+;
+;   Entry parameters: AR-X = angle in degrees, YH = 7A
+; Modified registers: YL = 07, A = 06
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-OUTBUF_CLR_1:
-	ldi yl,0x07                     ; EF8A  5a07
-	ldi a,0x06                      ; EF8C  b506
+BCMD_SIN_RND:
+	ldi yl,0x07                     ; EF8A  5a07         Y -> 7A07, digits 11 and 12
+	ldi a,0x06                      ; EF8C  b506         added to the 12th digit
 	jmp BCMD_SIN_3                  ; EF8E  baf3be
 
 
 
 ;------------------------------------------------------------------------------
-; $EF91 - Continuation of ADDIT (ADDIT_6): AR-X was 0, the result AR-Y is finished
-; by ARX_2_BCD_ABS.
+; $EF91 - ADDIT, AR-X was 0: normalizes the result (AR-Y, already copied to AR-X)
 ;------------------------------------------------------------------------------
-OUTBUF_CLR_2:
-	jmp ARX_2_BCD_ABS               ; EF91  baf65d
+ADDIT_10:
+	jmp ARX_2_BCD_ABS               ; EF91  baf65d       also checks the exponent; UH = 0, C = 0
 
 
 
 ;------------------------------------------------------------------------------
-; $EF94 - Binary + and - of the expression evaluator (from STR_CONCAT, $D961)
-; YL = the operator.  Exit: UH = 0 (GET_VAR_INDEX_32) or the error code in UH
-; with C (GET_VAR_INDEX_33).
+; $EF94 - Operators + and - of the expression evaluator
+; Jumped to from STR_CONCAT ($D961); OP_ADD_SUB_2 is also the end of * / ^. Leaves
+; through the common operator exit GET_VAR_INDEX_32 (UH = 0) or _33 (UH = error code).
+;
+;   Entry parameters: YL = operator character, AR-X and AR-Y = left and right operand,
+;                     stack: Y-Reg, X-Reg of the evaluator
+; Modified registers: AR-X = result, AR-Y, A, X-Reg, Y-Reg, U-Reg
+;   Error conditions: UH = error code (37)
 ;------------------------------------------------------------------------------
-OUTBUF_CLR_3:
+OP_ADD_SUB:
 	cpi yl,0x2B                     ; EF94  5e2b         '+'?
-	bzs OUTBUF_CLR_4                ; EF96  8b04
+	bzs OP_ADD_SUB_1                ; EF96  8b04
 	adi (0x7A11),0x80               ; EF98  ef7a1180     '-': AR-Y sign (7A11H b7) flipped
-OUTBUF_CLR_4:
+OP_ADD_SUB_1:
 	vej 0xF0                        ; EF9C  f0           (F0) AR-X := AR-X + AR-Y
-OUTBUF_CLR_5:
-	bcs OUTBUF_CLR_3_1              ; EF9D  8303         error (UH)?
+OP_ADD_SUB_2:
+	bcs OP_ADD_SUB_3                ; EF9D  8303         error (UH)?
 	jmp GET_VAR_INDEX_32            ; EF9F  bad8f0       no: UH := 0
-OUTBUF_CLR_3_1:
+OP_ADD_SUB_3:
 	jmp GET_VAR_INDEX_33            ; EFA2  bad8f2
 
 
 
 ;------------------------------------------------------------------------------
-; $EFA5 - Binary * and / of the expression evaluator (from $D967)
+; $EFA5 - Operators * and / of the expression evaluator
+; Jumped to from STR_CONCAT ($D967).
+;
+;   Entry parameters: YL = operator character, otherwise as OP_ADD_SUB
+; Modified registers: AR-X = result; as MULTIPLY / DIVISION
+;   Error conditions: UH = error code (37, 38)
 ;------------------------------------------------------------------------------
-OUTBUF_CLR_6:
+OP_MUL_DIV:
 	cpi yl,0x2A                     ; EFA5  5e2a         '*'?
-	bzr OUTBUF_CLR_7                ; EFA7  8904
+	bzr OP_MUL_DIV_1                ; EFA7  8904
 	vmj 0x7E                        ; EFA9  cd7e         (7E) AR-X := AR-X * AR-Y
-	bch OUTBUF_CLR_5                ; EFAB  9e10
-OUTBUF_CLR_7:
+	bch OP_ADD_SUB_2                ; EFAB  9e10
+OP_MUL_DIV_1:
 	vmj 0x58                        ; EFAD  cd58         '/': (58) AR-X := AR-X / AR-Y
-	bch OUTBUF_CLR_5                ; EFAF  9e14
+	bch OP_ADD_SUB_2                ; EFAF  9e14
 
 
 
 ;------------------------------------------------------------------------------
-; $EFB1 - Binary ^ of the expression evaluator (from $D96A)
+; $EFB1 - Operator ^ of the expression evaluator
+; Jumped to from STR_CONCAT ($D96A); AR-X and AR-Y as for OP_ADD_SUB.
 ;------------------------------------------------------------------------------
-OUTBUF_CLR_8:
+OP_POWER:
 	sjp ARX_POW_ARY                 ; EFB1  bef89c       AR-X := AR-X ^ AR-Y
-	bch OUTBUF_CLR_5                ; EFB4  9e19
+	bch OP_ADD_SUB_2                ; EFB4  9e19
 
 
 
 ;------------------------------------------------------------------------------
 ; $EFB6 - Subtraction: AR-X = AR-X - AR-Y
 ; The sign of AR-Y is flipped, then ADDIT.
+;
+;   Entry parameters: AR-X, AR-Y = BCD numbers
+; Modified registers: as ADDIT
+;   Error conditions: as ADDIT
 ;------------------------------------------------------------------------------
 SUBTR:
 	adi (0x7A11),0x80               ; EFB6  ef7a1180     AR-Y sign (7A11H b7) flipped
@@ -10819,13 +11494,14 @@ SUBTR:
 
 ;------------------------------------------------------------------------------
 ; $EFBA - (F0) Addition: AR-X = AR-X + AR-Y
-; The exponents are aligned (the smaller operand shifted right; 12 or more
-; digits apart: it vanishes), the mantissas added or, for different signs,
-; subtracted (ADDIT_7), then normalised with the sign by ARX_2_BCD_ABS_2 (52).
+; The exponents are aligned (the operand with the smaller exponent is shifted right;
+; 12 or more digits apart: it vanishes), the mantissas added or, for different signs,
+; subtracted (ADDIT_7), then normalized with the sign by ARX_2_BCD_ABS_2 (52).
 ;
-;   Entry parameters: AR-X, AR-Y = BCD numbers
-; Modified registers: X-Reg, Y-Reg, U-Reg, A, AR-Y
-;   Error conditions: C = 1 and UH = error code (overflow)
+;   Entry parameters: AR-X, AR-Y = normalized BCD numbers
+; Modified registers: AR-X = sum, AR-Y (sign cleared, perhaps shifted), A, X-Reg, Y-Reg, U-Reg
+;   Error conditions: C = 1 and UH = 25H (error 37, overflow); else C = 0 (UH is not
+;                     set to 0 if AR-Y was 0)
 ;------------------------------------------------------------------------------
 ADDIT:
 	vmj 0x54                        ; EFBA  cd54         (54) XH = YH = 7AH
@@ -10855,7 +11531,7 @@ ADDIT_1:
 ADDIT_2:
 	cpi a,0x0C                      ; EFDE  b70c         12 digits or more?
 	bcs ADDIT_9                     ; EFE0  8321         yes: the smaller one vanishes
-	sjp ARX_MINUS_ARV_7             ; EFE2  bef7f7       shift it right by A digits
+	sjp XREG_SHR_DIGITS             ; EFE2  bef7f7       shift it right by A digits
 ADDIT_3:
 	pop a                           ; EFE5  fd8a         sign X xor sign Y
 	psh a                           ; EFE7  fdc8
@@ -10872,7 +11548,7 @@ ADDIT_5:
 	bch MULTIPLY_3                  ; EFF4  8e61
 ADDIT_6:
 	vmj 0x56                        ; EFF6  cd56         (56) AR-X := AR-Y
-	bch OUTBUF_CLR_2                ; EFF8  9e69
+	bch ADDIT_10                    ; EFF8  9e69
 ADDIT_3_7:
 	ldi a,0x1F                      ; EFFA  b51f         too far apart: A = 1FH, C picks
 	bch ADDIT_1                     ; EFFC  9e2e
@@ -10886,14 +11562,14 @@ ADDIT_9:
 ; Difference of 12 digits or more: the smaller operand vanishes.
 	ani a,0xF9                      ; F004  b9f9
 	sta xl                          ; F006  0a
-	sjp CLR_ARITHMETIC_REGS_3       ; F007  bef761       its sign/overflow byte and mantissa := 0
+	sjp CLR_7_XREG                  ; F007  bef761       its sign/overflow byte and mantissa := 0
 	bch ADDIT_3                     ; F00A  9e27
 ADDIT_7:
 	vmj 0x7A                        ; F00C  cd7a         mantissa AR-X - AR-Y
 
 ; Signs differ: subtract the mantissas, the larger magnitude gives the sign.
 	bcs ADDIT_4                     ; F00E  9323         no borrow: sign = sign of AR-X
-	sjp ARX_MINUS_ARV_5             ; F010  bef7eb       borrow: negate the mantissa (|Y| - |X|)
+	sjp NEG_SM_ARX                  ; F010  bef7eb       borrow: negate the mantissa (|Y| - |X|)
 	pop a                           ; F013  fd8a
 	eai a,0x80                      ; F015  bd80         -> 00H: result takes the sign of AR-Y
 	bch ADDIT_5                     ; F017  9e2a
@@ -10901,8 +11577,8 @@ ADDIT_7:
 
 
 ;------------------------------------------------------------------------------
-; $F019 - SQUARE: AR-X = AR-X * AR-X
-; Copies AR-X to AR-Y and continues in MULTIPLY.
+; $F019 - Square: AR-X = AR-X * AR-X
+; Copies AR-X to AR-Y and continues in MULTIPLY. Used by SIN / COS and ASN / ACS.
 ;
 ;   Entry parameters: AR-X = number
 ; Modified registers: as MULTIPLY; AR-Y = old AR-X
@@ -10918,26 +11594,29 @@ SQUARE:
 ; Adds the exponents, then multiplies the mantissas digit by digit: for each digit of
 ; the multiplicand (copied to AR-Z, lowest digit first) ADD_N_AR adds the multiples
 ; 1, 2, 4, 8 of AR-Y (AR-Y, AR-U, AR-V, AR-W) to AR-X, which is shifted right one digit
-; after each digit. Exponent overflow: error 37; underflow: result 0.
+; between the digits. Exponent overflow: error 37; underflow: result 0.
 ; *** On an exponent overflow / underflow (MULTIPLY_4) the sign of AR-Y stays cleared.
+; *** Exponent sum exactly 127 and product of the mantissas >= 10: the normalization
+; steps the exponent from 7FH to 80H and takes it for an underflow: 9E99 * 9E28 gives
+; 0 instead of error 37 (seen in Calc-U).
 ;
 ;   Entry parameters: AR-X, AR-Y = factors
-; Modified registers: A, X, Y, U; AR-Z, AR-U, AR-V, AR-W; AR-Y keeps its value
-;   Error conditions: CY and UH = 25H (error 37)
+; Modified registers: AR-X = product; A, X, Y, U; AR-Z, AR-U, AR-V, AR-W; AR-Y keeps its value
+;   Error conditions: C = 1 and UH = 25H (error 37); else C = 0, UH = 0
 ;------------------------------------------------------------------------------
 MULTIPLY:
 	vmj 0x54                        ; F01A  cd54
 	ldi xl,0x01                     ; F01C  4a01
 	ldi yl,0x11                     ; F01E  5a11
 	vmj 0x7C                        ; F020  cd7c         signs to the stack, signs cleared
-	lda (y)                         ; F022  15
+	lda (y)                         ; F022  15           exponent of AR-Y ...
 	rec                             ; F023  f9
-	adc (x)                         ; F024  03           + exponent of AR-X
+	adc (x)                         ; F024  03           ... + exponent of AR-X
 	bvs MULTIPLY_4                  ; F025  8f33         out of range: overflow or underflow
 	sta (x)                         ; F027  0e
 	vmj 0x78                        ; F028  cd78         multiplicand -> AR-Z
 	vmj 0x76                        ; F02A  cd76         product := 0
-	sjp ARX_MINUS_ARV_12            ; F02C  bef820       AR-U = 2*Y, AR-V = 4*Y, AR-W = 8*Y
+	sjp ARY_MULT_2_4_8              ; F02C  bef820       AR-U = 2*Y, AR-V = 4*Y, AR-W = 8*Y
 	ldi yl,0x0F                     ; F02F  5a0f         Y -> last byte of the multiplicand
 MULTIPLY_1:
 	psh y                           ; F031  fd98
@@ -10952,11 +11631,11 @@ MULTIPLY_1:
 	pop a                           ; F03E  fd8a
 	ani a,0xF0                      ; F040  b9f0
 	sjp ADD_N_AR                    ; F042  bef067       product += digit * AR-Y
-	pop y                           ; F045  fd1a
+	pop y                           ; F045  fd1a         multiplicand pointer
 	dec y                           ; F047  56           next byte of the multiplicand
 	cpi yl,0x0A                     ; F048  5e0a         below 7A0AH (all 12 digits done)?
 	bcr MULTIPLY_2                  ; F04A  8104         yes
-	vmj 0x74                        ; F04C  cd74
+	vmj 0x74                        ; F04C  cd74         product / 10
 	bch MULTIPLY_1                  ; F04E  9e1f
 MULTIPLY_2:
 	pop u                           ; F050  fd2a         UH = sign combination, UL = sign of AR-Y
@@ -10993,7 +11672,8 @@ MULTIPLY_7:
 ; AR-V = 4*AR-Y, AR-W = 8*AR-Y, so A = digit * 10H adds digit * AR-Y.
 ;
 ;   Entry parameters: A = mask, XH = YH = 7AH
-; Modified registers: A, X, Y, U
+; Modified registers: AR-X = sum; A, X, Y, U
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ADD_N_AR:
 	sta uh                          ; F067  28           UH = mask
@@ -11012,7 +11692,7 @@ ADD_N_AR_2:
 	adi a,0xF8                      ; F077  b3f8         A - 8: the next AR down
 	bch ADD_N_AR_1                  ; F079  9e11
 ADD_N_AR_3:
-	bzr ADD_N_AR_2                  ; F07B  9909         more bits left?
+	bzr ADD_N_AR_2                  ; F07B  9909         mask was not 0 yet: go on
 	pop a                           ; F07D  fd8a
 	rtn                             ; F07F  9a
 
@@ -11020,11 +11700,12 @@ ADD_N_AR_3:
 
 ;------------------------------------------------------------------------------
 ; $F080 - (6E) RECIPRICAL: AR-X = 1 / AR-X
-; AR-Y := 1, swapped with AR-X, then DIVISION.
+; AR-Y := 1, swapped with AR-X, then DIVISION. Never overflows; 1 / x below 1E-99
+; becomes 0.
 ;
-;   Entry parameters: AR-X = number
+;   Entry parameters: AR-X = number, XH = YH = 7AH
 ; Modified registers: as DIVISION; AR-Y = old AR-X
-;   Error conditions: CY and UH = error code (38 for AR-X = 0, 37)
+;   Error conditions: C = 1 and UH = 26H (error 38) for AR-X = 0
 ;------------------------------------------------------------------------------
 RECIPRICAL:
 	vmj 0x6A                        ; F080  cd6a         AR-Y := 1
@@ -11039,10 +11720,12 @@ RECIPRICAL:
 ; 2*Y (AR-U) and Y from the remainder in AR-X, which is shifted left after each digit.
 ; Divisor 0: error 38; exponent overflow: error 37; underflow: result 0.
 ; *** On these exits the sign of AR-Y stays cleared (as MULTIPLY).
+; *** Exponent difference X - Y = 128 and quotient of the mantissas >= 1: 0 instead of
+; error 37, as in MULTIPLY (9E99 / 1E-29; seen in Calc-U).
 ;
 ;   Entry parameters: AR-X = dividend, AR-Y = divisor
-; Modified registers: A, X, Y, U; AR-Z, AR-U, AR-V; AR-Y keeps its value
-;   Error conditions: CY and UH = error code (37, 38)
+; Modified registers: AR-X = quotient; A, X, Y, U; AR-Z, AR-U, AR-V; AR-Y keeps its value
+;   Error conditions: C = 1 and UH = 25H / 26H (error 37, 38); else C = 0, UH = 0
 ;------------------------------------------------------------------------------
 DIVISION:
 	vmj 0x54                        ; F084  cd54
@@ -11057,7 +11740,7 @@ DIVISION:
 	bvs MULTIPLY_4                  ; F095  9f3d         out of range: overflow or underflow
 	sta (x)                         ; F097  0e
 	sjp CLR_SM_ARZ                  ; F098  bef74b       quotient := 0
-	sjp ARX_MINUS_ARV_11            ; F09B  bef81c       AR-U = 2*Y, AR-V = 4*Y
+	sjp ARY_MULT_2_4                ; F09B  bef81c       AR-U = 2*Y, AR-V = 4*Y
 	ldi a,0x0C                      ; F09E  b50c         13 digits
 	psh a                           ; F0A0  fdc8
 DIVISION_1:
@@ -11079,8 +11762,8 @@ DIVISION_4:
 	dec a                           ; F0B2  df
 	bcr DIVISION_10                 ; F0B3  8129         all digits done
 	psh a                           ; F0B5  fdc8
-	vej 0xEA                        ; F0B7  ea
-	sjp ARZ_SHL_4BITS               ; F0B8  bef798
+	vej 0xEA                        ; F0B7  ea           remainder * 10
+	sjp ARZ_SHL_4BITS               ; F0B8  bef798       quotient * 10
 	bch DIVISION_1                  ; F0BB  9e1b
 DIVISION_5:
 	sjp ARX_MINUS_ARV               ; F0BD  bef7d9       - 4*Y again: remainder - 8*Y
@@ -11103,7 +11786,7 @@ DIVISION_10:
 	sjp XFER_SM_ARZ2ARX             ; F0DE  bef71f       quotient -> AR-X
 	bch MULTIPLY_2                  ; F0E1  9e93         signs and normalization as MULTIPLY
 DIVISION_11:
-	pop x                           ; F0E3  fd0a
+	pop x                           ; F0E3  fd0a         drop the two signs
 	ldi uh,0x26                     ; F0E5  6826         error 38: division by zero
 	sec                             ; F0E7  fb
 	rtn                             ; F0E8  9a
@@ -11111,14 +11794,14 @@ DIVISION_11:
 
 
 ;------------------------------------------------------------------------------
-; $F0E9 - SQR_ROOT: AR-X = SQR(AR-X)
+; $F0E9 - Basic command SQR: AR-X = square root of AR-X
 ; Halves the exponent (an odd one multiplies the mantissa by 10 first), then finds
 ; 12 root digits into AR-Z by subtracting the odd numbers 1, 3, 5, ... at each digit
-; position (kept in AR-Y). Negative argument: error 39.
+; position (kept in AR-Y). Negative argument: error 39. Also called by the arc functions.
 ;
 ;   Entry parameters: AR-X = number
-; Modified registers: A, X, Y, U; AR-Y, AR-Z
-;   Error conditions: CY and UH = 27H (error 39)
+; Modified registers: AR-X = root; A, X, Y, U; AR-Y, AR-Z
+;   Error conditions: C = 1 and UH = 27H (error 39); else C = 0, UH = 0
 ;------------------------------------------------------------------------------
 SQR_ROOT:
 	vmj 0x54                        ; F0E9  cd54
@@ -11136,8 +11819,8 @@ SQR_ROOT_1:
 	bcr SQR_ROOT_2                  ; F0F9  8101         even
 	vej 0xEA                        ; F0FB  ea           odd: mantissa * 10
 SQR_ROOT_2:
-	vmj 0x70                        ; F0FC  cd70
-	sjp CLR_SM_ARZ                  ; F0FE  bef74b
+	vmj 0x70                        ; F0FC  cd70         odd number := 0
+	sjp CLR_SM_ARZ                  ; F0FE  bef74b       root := 0
 	ldi a,0x24                      ; F101  b524         position: AR-Y byte 12H, high nibble
 	ori (0x7A12),0x10               ; F103  eb7a1210     first odd number 1
 	bch SQR_ROOT_7                  ; F107  8e26
@@ -11151,9 +11834,9 @@ SQR_ROOT_3:
 	rec                             ; F10F  f9
 	adi a,0xF8                      ; F110  b3f8         X := Y - 8: the AR-Z byte of this digit
 	sta xl                          ; F112  0a
-	pop a                           ; F113  fd8a         nibble of this digit (20H high, 02H low)
+	pop a                           ; F113  fd8a         nibble increment (20H high, 02H low)
 	cpi a,0x0F                      ; F115  b70f         high nibble?
-	lda uh                          ; F117  a4
+	lda uh                          ; F117  a4           the digit found
 	bcr SQR_ROOT_4                  ; F118  8106         no: low nibble
 	aex                             ; F11A  f1
 	sta (x)                         ; F11B  0e
@@ -11187,7 +11870,7 @@ SQR_ROOT_8:
 SQR_ROOT_9:
 	vmj 0x7A                        ; F13F  cd7a         remainder - odd number
 	bcr SQR_ROOT_3                  ; F141  913a         borrow: digit done
-	pop y                           ; F143  fd1a
+	pop y                           ; F143  fd1a         fits: add 2 at this digit position
 	pop a                           ; F145  fd8a
 	psh a                           ; F147  fdc8
 	psh y                           ; F149  fd98
@@ -11201,7 +11884,7 @@ SQR_ROOT_10:
 	bch SQR_ROOT_9                  ; F154  9e17
 SQR_ROOT_11:
 	sjp XFER_SM_ARZ2ARX             ; F156  bef71f       root -> AR-X (exponent kept)
-	pop a                           ; F159  fd8a
+	pop a                           ; F159  fd8a         drop the digit position
 	vej 0xE8                        ; F15B  e8           normalize (positive)
 	rtn                             ; F15C  9a
 SQR_ROOT_12:
@@ -11216,7 +11899,7 @@ SQR_ROOT_12:
 ;
 ;   Entry parameters: AR-X = argument
 ; Modified registers: as LOG
-;   Error conditions: CY and UH = error code (39, 37)
+;   Error conditions: as LOG
 ;------------------------------------------------------------------------------
 BCMD_LN:
 	ldi a,0x02                      ; F161  b502         b1: LN
@@ -11228,17 +11911,18 @@ BCMD_LN:
 ; $F165 - Basic command LOG
 ; Decimal logarithm. x < 1 is replaced by 1/x (result negated). x = m * 10^e:
 ; LOG x = e + LOG m, LOG m by pseudo-division (EXPONENT_26) with the table of
-; LOG(1 + 10^-k) at FC00H. x <= 0: error 39. Flags on the stack: b0 negate, b1 LN.
+; LOG(1 + 10^-k) at FC00H. Flags on the stack: b0 negate, b1 LN.
 ;
 ;   Entry parameters: AR-X = argument
-; Modified registers: A, X, Y, U; AR-X..AR-W
-;   Error conditions: CY and UH = error code (39, 37)
+; Modified registers: AR-X = logarithm; A, X, Y, U; AR-Y..AR-W
+;   Error conditions: C = 1 and UH = 27H (error 39) for x <= 0; else C = 0.
+;                     Error 37 is coded, but no logarithm is large enough for it
 ;------------------------------------------------------------------------------
 BCMD_LOG:
 	ldi a,0x00                      ; F165  b500         flags: LOG
 BCMD_LOG_1:
-	vmj 0x54                        ; F167  cd54
-	ldi xl,0x02                     ; F169  4a02
+	vmj 0x54                        ; F167  cd54         (54) XH = YH = 7AH
+	ldi xl,0x02                     ; F169  4a02         X -> first mantissa byte
 	ldi xl,0x02                     ; F16B  4a02         *** loaded twice (as A04)
 	bii (x),0xF0                    ; F16D  4df0         first digit 0 (x = 0)?
 	bzs SQR_ROOT_12                 ; F16F  9b14         yes: error 39
@@ -11248,14 +11932,14 @@ BCMD_LOG_1:
 	dec x                           ; F176  46
 	bii (x),0x80                    ; F177  4d80         exponent negative (x < 1)?
 	bzr BCMD_LOG_9                  ; F179  8947         yes: use 1/x
-	psh a                           ; F17B  fdc8
+	psh a                           ; F17B  fdc8         flags
 BCMD_LOG_2:
 	lda (x)                         ; F17D  05
 
 ; x >= 1 now. Keep the exponent e, take m - 1 with m = mantissa (1 <= m < 10).
 	psh a                           ; F17E  fdc8
 BCMD_LOG_3:
-	ani (x),0x00                    ; F180  4900
+	ani (x),0x00                    ; F180  4900         exponent 0: AR-X = m
 	adi (0x7A02),0xF0               ; F182  ef7a02f0     first digit - 1: m - 1
 	vej 0xE8                        ; F186  e8           normalize m - 1
 	lda (ARX)                       ; F187  a57a00       exponent of m - 1
@@ -11273,7 +11957,7 @@ BCMD_LOG_4:
 	vej 0xE6                        ; F19B  e6           LOG m -> AR-Y
 	pop a                           ; F19C  fd8a         e (exponent of x)
 	sta ul                          ; F19E  2a
-	ldi a,0x00                      ; F19F  b500
+	ldi a,0x00                      ; F19F  b500         UH = 0: U = e
 	sta uh                          ; F1A1  28
 	bcs BCMD_LOG_5                  ; F1A2  8304         normalize overflow? (never: LOG m < 1)
 	vmj 0x10                        ; F1A4  cd10         U (e) -> AR-X as BCD
@@ -11288,7 +11972,7 @@ BCMD_LOG_5:
 BCMD_LOG_6:
 	shr                             ; F1B3  d5           b1: LN?
 	bcr EXPONENT_11                 ; F1B4  817a         no: done, no error
-	sjp ARX_MINUS_ARV_26            ; F1B6  bef87b       AR-Y := LOG e (0.4342944819)
+	sjp LOGE_2_ARY                  ; F1B6  bef87b       AR-Y := LOG e (0.4342944819)
 	vmj 0x58                        ; F1B9  cd58         LN = LOG x / LOG e
 	bcs BCMD_LOG_7                  ; F1BB  8301         error: error 37
 	rtn                             ; F1BD  9a
@@ -11310,15 +11994,15 @@ BCMD_LOG_9:
 
 ;------------------------------------------------------------------------------
 ; $F1CB - Basic command EXP
-; EXP x = 10^(x * LOG e), through EXPONENT.
+; EXP x = 10^(x * LOG e), through EXPONENT (falls through).
 ;
 ;   Entry parameters: AR-X = argument
 ; Modified registers: as EXPONENT
-;   Error conditions: CY and UH = 25H (error 37)
+;   Error conditions: C = 1 and UH = 25H (error 37)
 ;------------------------------------------------------------------------------
 BCMD_EXP:
 	vmj 0x54                        ; F1CB  cd54
-	sjp ARX_MINUS_ARV_26            ; F1CD  bef87b       AR-Y := LOG e (0.4342944819)
+	sjp LOGE_2_ARY                  ; F1CD  bef87b       AR-Y := LOG e (0.4342944819)
 	vmj 0x7E                        ; F1D0  cd7e         x * LOG e
 	bcs BCMD_LOG_7                  ; F1D2  9316         overflow: error 37
 
@@ -11332,15 +12016,15 @@ BCMD_EXP:
 ; exponent, a negative x takes the reciprocal. |x| >= 100: overflow (error 37) or 0.
 ;
 ;   Entry parameters: AR-X = exponent x
-; Modified registers: A, X, Y, U; AR-X..AR-W
-;   Error conditions: CY and UH = 25H (error 37)
+; Modified registers: AR-X = 10^x; A, X, Y, U; AR-Y..AR-W
+;   Error conditions: C = 1 and UH = 25H (error 37); else C = 0
 ;------------------------------------------------------------------------------
 EXPONENT:
 	vmj 0x54                        ; F1D4  cd54
 	vmj 0x6C                        ; F1D6  cd6c         A = sign, cleared: |x|
 	psh a                           ; F1D8  fdc8
 	dec x                           ; F1DA  46
-	lda (x)                         ; F1DB  05
+	lda (x)                         ; F1DB  05           its exponent
 	bzs EXPONENT_9                  ; F1DC  8b48         0: 1 <= |x| < 10
 	bii a,0x80                      ; F1DE  bf80         negative: |x| < 1
 	bzr EXPONENT_8                  ; F1E0  8940
@@ -11352,8 +12036,8 @@ EXPONENT:
 	ldi ul,0x05                     ; F1E8  6a05
 EXPONENT_1:
 	inc x                           ; F1EA  44
-	lde x                           ; F1EB  47
-	sin x                           ; F1EC  41
+	lde x                           ; F1EB  47           next mantissa byte ...
+	sin x                           ; F1EC  41           ... one byte to the left
 	lop ul,EXPONENT_1               ; F1ED  8805
 	ani (x),0x00                    ; F1EF  4900
 EXPONENT_2:
@@ -11375,7 +12059,7 @@ EXPONENT_4:
 	dec x                           ; F205  46
 	sta (x)                         ; F206  0e
 	vej 0xE8                        ; F207  e8
-	vej 0xD0                        ; F208  d0           n -> U (0..255), else error 37
+	vej 0xD0                        ; F208  d0           (D0) n -> U; cannot fail, n <= 99
 	.db 0x08                        ; F209  08
 	.db EXPONENT_7-$-1              ; F20A  15
 	ldi xh,0x7A                     ; F20B  487a
@@ -11392,7 +12076,7 @@ EXPONENT_5:
 EXPONENT_6:
 	rtn                             ; F21F  9a
 EXPONENT_7:
-	bch BCMD_LOG_7                  ; F220  9e64
+	bch BCMD_LOG_7                  ; F220  9e64         error 37 (not reached)
 EXPONENT_8:
 	eai a,0xFF                      ; F222  bdff         |x| < 1: start index -e-1
 	bch EXPONENT_3                  ; F224  9e33
@@ -11413,22 +12097,28 @@ EXPONENT_11:
 
 
 ;------------------------------------------------------------------------------
-; $F233 - Pseudo-multiplication / rotation, shared by EXPONENT (ARU b0 = 1) and SIN/COS/TAN
-; (ARU b0 = 0). Phase 1, k = 0..12 (counter on the stack), table index UH = start + k:
-; subtract c(UH) = 10^UH * LOG(1 + 10^-UH) (FC00H, from index 12 on LOG e) or
+; $F233 - Pseudo-multiplication / rotation of EXPONENT and SIN / COS / TAN
+; Phase 1, k = 0..12 (counter on the stack), table index UH = start + k: subtract
+; c(UH) = 10^UH * LOG(1 + 10^-UH) (FC00H, from index 12 on LOG e) or
 ; 10^UH * ATN(10^-UH) in degrees (FC68H, from index 6 on 180/PI) from AR-X as often
 ; as it fits; the count q(k) goes into the low digit of AR-W, then AR-W and AR-X * 10.
-; The entries are stored 10 times too large (LOG 2 as 3.0103, 45 degrees as 4.5).
+; The table holds 10 times the logarithm (LOG 2 as 3.0103), but a tenth of the angle
+; (45 degrees as 4.5).
+;
+;   Entry parameters: jumped to; AR-X = argument, UH = start index,
+;                     (ARU) b0 = 1: exponential, 0: trigonometric
+; Modified registers: A, X, Y, U, AR-Z, AR-W; exponential: AR-Y = 10^f, on to EXPONENT_4;
+;                     trigonometric: AR-X, AR-Y = vector, on to BCMD_SIN_11
 ;------------------------------------------------------------------------------
 EXPONENT_12:
 	sjp CLR_SM_ARW                  ; F233  bef74f       counts := 0
-	vmj 0x70                        ; F236  cd70
-	ldi a,0x00                      ; F238  b500
+	vmj 0x70                        ; F236  cd70         AR-Y := 0
+	ldi a,0x00                      ; F238  b500         k = 0
 	psh a                           ; F23A  fdc8
 EXPONENT_13:
 	lda uh                          ; F23C  a4
-	bii (ARU),0x01                  ; F23D  ed7a1801     trigonometric?
-	bzs EXPONENT_14                 ; F241  8b08
+	bii (ARU),0x01                  ; F23D  ed7a1801     exponential?
+	bzs EXPONENT_14                 ; F241  8b08         no: trigonometric
 	cpi a,0x0D                      ; F243  b70d         exponential: index 12 at most
 	bcr EXPONENT_15                 ; F245  810d
 	ldi a,0x0C                      ; F247  b50c         12: LOG e (LOG(1 + t) ~ t * LOG e)
@@ -11450,7 +12140,7 @@ EXPONENT_16:
 	pop a                           ; F25D  fd8a
 	psh a                           ; F25F  fdc8
 	sta yl                          ; F261  1a
-	sjp ARX_MINUS_ARV_2             ; F262  bef7df       AR-X - c(k)
+	sjp ARX_MINUS_YREG              ; F262  bef7df       AR-X - c(UH)
 	bcr EXPONENT_17                 ; F265  8106         borrow: q(k) done
 	adi (0x7A2F),0x01               ; F267  ef7a2f01     q(k) + 1
 	bch EXPONENT_16                 ; F26B  9e10
@@ -11476,14 +12166,14 @@ EXPONENT_18:
 ; (ARZ), byte 0 of AR-Z, := UH + 1 (0: the cross term is too small and skipped).
 	psh a                           ; F285  fdc8
 	vmj 0x76                        ; F287  cd76         AR-X := 0
-	vmj 0x70                        ; F289  cd70
+	vmj 0x70                        ; F289  cd70         AR-Y := 0
 	ori (0x7A11),0x01               ; F28B  eb7a1101     AR-Y := 1 (in byte 1)
 EXPONENT_19:
 	lda uh                          ; F28F  a4
-	cpi a,0x07                      ; F290  b707         trigonometric: UH < 7?
+	cpi a,0x07                      ; F290  b707         trigonometric: is UH < 7?
 	bii (ARU),0x01                  ; F292  ed7a1801
 	bzs EXPONENT_20                 ; F296  8b02
-	cpi a,0x0D                      ; F298  b70d         exponential: UH < 13?
+	cpi a,0x0D                      ; F298  b70d         exponential: is UH < 13?
 EXPONENT_20:
 	bcr EXPONENT_21                 ; F29A  8102         yes: (ARZ) := UH + 1
 	ldi a,0xFF                      ; F29C  b5ff         no: (ARZ) := 0, no cross term
@@ -11498,7 +12188,7 @@ EXPONENT_22:
 	bii (ARU),0x01                  ; F2AA  ed7a1801     exponential?
 	bzs EXPONENT_23                 ; F2AE  8b08
 	sjp XFER_SM_ARY2ARZ             ; F2B0  bef725       yes: AR-Z := AR-Y
-	sjp ARX_MINUS_ARV_17            ; F2B3  bef83c       AR-Y += AR-Z >> UH digits: * (1 + 10^-UH)
+	sjp ARY_PLUS_ARZ_SHR            ; F2B3  bef83c       AR-Y += AR-Z >> UH digits: * (1 + 10^-UH)
 	bch EXPONENT_22                 ; F2B6  9e16
 EXPONENT_23:
 	vmj 0x78                        ; F2B8  cd78         AR-Z := AR-X
@@ -11509,10 +12199,10 @@ EXPONENT_23:
 	bzs EXPONENT_22                 ; F2BE  9b1e         0: no cross term
 	dec a                           ; F2C0  df
 	ldi xl,0x0F                     ; F2C1  4a0f
-	sjp ARX_MINUS_ARV_8             ; F2C3  bef805       AR-Z >> UH bytes (x * 10^-2UH)
+	sjp XREG_SHR_BYTES              ; F2C3  bef805       AR-Z >> UH bytes (x * 10^-2UH)
 	ldi xl,0x17                     ; F2C6  4a17
 	ldi yl,0x0F                     ; F2C8  5a0f
-	sjp ARX_MINUS_ARV_3             ; F2CA  bef7e1       AR-Y -= AR-Z
+	sjp XREG_MINUS_YREG             ; F2CA  bef7e1       AR-Y -= AR-Z
 	bch EXPONENT_22                 ; F2CD  9e2d
 EXPONENT_24:
 	pop a                           ; F2CF  fd8a
@@ -11534,15 +12224,22 @@ EXPONENT_25:
 
 
 ;------------------------------------------------------------------------------
-; $F2EC - Pseudo-division, shared by LOG (ARU b0 = 1) and ATN/ASN/ACS (ARU b0 = 0). Phase 1:
-; count how often the step fits for k = 0..12, the counts q(k) into the digits of
-; AR-W. Logarithm: AR-Y grows by (1 + 10^-k) per step and is subtracted from AR-X.
-; Arc tangent: a rotation step of AR-X / AR-Y per count (vectoring).
+; $F2EC - Pseudo-division of LOG and ATN / ASN / ACS
+; Phase 1: count how often the step fits for k = 0..12 (table index UH = start + k),
+; the counts q(k) go into the digits of AR-W. Logarithm: AR-Y grows by the factor
+; (1 + 10^-UH) per step and is subtracted from AR-X. Arc tangent: a rotation step of
+; AR-X / AR-Y per count (vectoring). Phase 2: AR-X := sum of the counted constants.
+;
+;   Entry parameters: jumped to; AR-X = argument, UH = start index,
+;                     (ARU) b0 = 1: logarithm, 0: arc tangent
+; Modified registers: AR-X = sum in the table's scale (logarithm 10 times too large,
+;                     angle 10 times too small; exponent unchanged), A, X, Y, U,
+;                     AR-Y, AR-Z, AR-W; on to BCMD_LOG_4 or BCMD_ASN_6
 ;------------------------------------------------------------------------------
 EXPONENT_26:
 	sjp CLR_SM_ARW                  ; F2EC  bef74f       counts := 0
 	vmj 0x6A                        ; F2EF  cd6a         AR-Y := 1 (product / y of the vector)
-	ldi a,0x00                      ; F2F1  b500
+	ldi a,0x00                      ; F2F1  b500         k = 0
 	psh a                           ; F2F3  fdc8
 EXPONENT_27:
 	lda uh                          ; F2F5  a4
@@ -11555,12 +12252,12 @@ EXPONENT_28:
 	ldi a,0xFF                      ; F302  b5ff         no: (ARZ) := 0, no cross term
 EXPONENT_29:
 	inc a                           ; F304  dd
-	sta (ARZ)                       ; F305  ae7a08
+	sta (ARZ)                       ; F305  ae7a08       (ARZ) = shift + 1
 	bii (ARU),0x01                  ; F308  ed7a1801     logarithm?
-	bzs EXPONENT_31                 ; F30C  8b05
+	bzs EXPONENT_31                 ; F30C  8b05         no: arc tangent
 	bch EXPONENT_33                 ; F30E  8e16         yes: AR-Z := AR-Y
 EXPONENT_30:
-	sjp ARX_MINUS_ARV_19            ; F310  bef84d       AR-Y += AR-Z >> UH bytes (x * 10^-2UH)
+	sjp ARY_PLUS_ARZ_SHRB           ; F310  bef84d       AR-Y += AR-Z >> UH bytes (x * 10^-2UH)
 EXPONENT_31:
 	vmj 0x78                        ; F313  cd78         AR-Z := AR-X
 EXPONENT_32:
@@ -11569,7 +12266,7 @@ EXPONENT_32:
 	adi (0x7A2F),0x01               ; F319  ef7a2f01     q(k) + 1
 	bii (ARU),0x01                  ; F31D  ed7a1801     trigonometric?
 	bzs EXPONENT_30                 ; F321  9b13
-	sjp ARX_MINUS_ARV_17            ; F323  bef83c       log: AR-Y *= (1 + 10^-UH)
+	sjp ARY_PLUS_ARZ_SHR            ; F323  bef83c       log: AR-Y *= (1 + 10^-UH)
 EXPONENT_33:
 	sjp XFER_SM_ARY2ARZ             ; F326  bef725       AR-Z := AR-Y
 	bch EXPONENT_32                 ; F329  9e16
@@ -11580,9 +12277,9 @@ EXPONENT_34:
 	bcs EXPONENT_35                 ; F330  830b         yes: phase 2
 	inc a                           ; F332  dd
 	psh a                           ; F333  fdc8
-	inc uh                          ; F335  fd60
+	inc uh                          ; F335  fd60         next table index
 	sjp ARW_SHL_4BITS               ; F337  bef794       counts * 10: next digit q(k)
-	vej 0xEA                        ; F33A  ea
+	vej 0xEA                        ; F33A  ea           AR-X * 10
 	bch EXPONENT_27                 ; F33B  9e48
 EXPONENT_35:
 	psh a                           ; F33D  fdc8         k = 12
@@ -11592,15 +12289,15 @@ EXPONENT_35:
 	vmj 0x76                        ; F33F  cd76         sum := 0
 EXPONENT_36:
 	lda uh                          ; F341  a4
-	bii (ARU),0x01                  ; F342  ed7a1801
-	bzs EXPONENT_37                 ; F346  8b08
+	bii (ARU),0x01                  ; F342  ed7a1801     logarithm?
+	bzs EXPONENT_37                 ; F346  8b08         no: arc tangent
 	cpi a,0x0D                      ; F348  b70d         logarithm: index 12 at most
 	bcr EXPONENT_38                 ; F34A  810d
 	ldi a,0x0C                      ; F34C  b50c         12: LOG e
 	bch EXPONENT_38                 ; F34E  8e09
 EXPONENT_37:
 	rec                             ; F350  f9           trigonometric: arc tangent table at FC68H
-	adi a,0x0D                      ; F351  b30d
+	adi a,0x0D                      ; F351  b30d         index 0DH..: entries from FC68H on
 	cpi a,0x14                      ; F353  b714
 	bcr EXPONENT_38                 ; F355  8102
 	ldi a,0x13                      ; F357  b513         13H: 180/PI
@@ -11608,7 +12305,7 @@ EXPONENT_38:
 	shl                             ; F359  d9
 	shl                             ; F35A  d9
 	shl                             ; F35B  d9
-	ori a,0x07                      ; F35C  bb07
+	ori a,0x07                      ; F35C  bb07         YL := 8 * index + 7: entry byte 7
 	psh a                           ; F35E  fdc8
 	ldi yh,0xFC                     ; F360  58fc
 EXPONENT_39:
@@ -11619,19 +12316,19 @@ EXPONENT_39:
 	adi (x),0xFF                    ; F36A  4fff         q(k) - 1
 	psh a                           ; F36C  fdc8
 	sta yl                          ; F36E  1a
-	vmj 0x72                        ; F36F  cd72         sum += c(k)
+	vmj 0x72                        ; F36F  cd72         sum += c(UH)
 	bch EXPONENT_39                 ; F371  9e11
 EXPONENT_40:
 	pop a                           ; F373  fd8a
 	dec a                           ; F375  df
 	bcr EXPONENT_41                 ; F376  810b         k = 0 done
 	psh a                           ; F378  fdc8
-	dec uh                          ; F37A  fd62
+	dec uh                          ; F37A  fd62         previous table index
 	sjp ARW_SHR_4BITS               ; F37C  bef769       counts / 10: next q(k) in the low digit
 	vmj 0x74                        ; F37F  cd74         sum / 10
 	bch EXPONENT_36                 ; F381  9e42
 EXPONENT_41:
-	ldi yh,0x7A                     ; F383  587a
+	ldi yh,0x7A                     ; F383  587a         YH back to the AR
 	bii (ARU),0x01                  ; F385  ed7a1801     logarithm?
 	bzs EXPONENT_42                 ; F389  8b03
 	jmp BCMD_LOG_4                  ; F38B  baf196       yes: back in LOG
@@ -11646,14 +12343,14 @@ EXPONENT_42:
 ;
 ;   Entry parameters: AR-X = angle in the current angle mode
 ; Modified registers: as SIN
-;   Error conditions: CY and UH = error code (39, 37)
+;   Error conditions: as SIN
 ;------------------------------------------------------------------------------
 BCMD_COS:
 	ani (0x7A01),0x00               ; F391  e97a0100     sign cleared: COS(-x) = COS x
 	ldi a,0x00                      ; F395  b500         ARU := 0: SIN/COS
 	sta (ARU)                       ; F397  ae7a18
 	ldi a,0x01                      ; F39A  b501         ARV := 1: one quadrant ahead
-	bch BCMD_SIN_2                  ; F39C  8e0b
+	bch BCMD_SIN_2                  ; F39C  8e0b         sign positive, on as SIN
 
 
 
@@ -11665,7 +12362,7 @@ BCMD_COS:
 ;
 ;   Entry parameters: AR-X = angle in the current angle mode
 ; Modified registers: as SIN
-;   Error conditions: CY and UH = error code (39, 37)
+;   Error conditions: C = 1 and UH = 27H / 25H (error 39, 37); else C = 0, UH = 0
 ;------------------------------------------------------------------------------
 BCMD_TAN:
 	ldi a,0x40                      ; F39E  b540         ARU b6: TAN
@@ -11678,12 +12375,12 @@ BCMD_TAN:
 ; Converts the angle to degrees (RADIAN * 180/PI, GRAD * 0.9), reduces it modulo
 ; 360 and 90 (quadrant into ARV) and to 0..45 degrees, then rotates (EXPONENT_12)
 ; to get TAN t, from which SIN = t / SQR(1 + t^2), COS = 1 / SQR(1 + t^2).
-; ARV flags: b0 use the complement (COS form / 1/TAN), b4 negate TAN, b5 negate.
-; |angle| >= 1E10 degrees: error 39.
+; ARV flags: b0 use the complement (COS form / 1/TAN), b4 negate TAN, b5 negate SIN / COS.
 ;
 ;   Entry parameters: AR-X = angle in the current angle mode
-; Modified registers: A, X, Y, U; AR-X..AR-S
-;   Error conditions: CY and UH = error code (39, 37)
+; Modified registers: AR-X = result; A, X, Y, U; AR-Y..AR-S
+;   Error conditions: C = 1 and UH = 27H (error 39) for an angle of 1E10 degrees or
+;                     more; else C = 0, UH = 0
 ;------------------------------------------------------------------------------
 BCMD_SIN:
 	ldi a,0x00                      ; F3A2  b500         ARU := 0: SIN
@@ -11693,17 +12390,17 @@ BCMD_SIN_1:
 BCMD_SIN_2:
 	sta (ARV)                       ; F3A9  ae7a20
 	vmj 0x54                        ; F3AC  cd54
-	vmj 0x6C                        ; F3AE  cd6c
+	vmj 0x6C                        ; F3AE  cd6c         sign of the angle, cleared
 	psh a                           ; F3B0  fdc8
-	sjp ARX_MINUS_ARV_20            ; F3B2  bef85a       AR-Y := factor to degrees (CY), DEG: NC
+	sjp ANGLE_FACTOR_2_ARY          ; F3B2  bef85a       AR-Y := factor to degrees (CY), DEG: NC
 	bcr BCMD_SIN_4                  ; F3B5  8115         DEGREE: nothing to convert
 	vmj 0x7E                        ; F3B7  cd7e         angle * factor
 	bcs BCMD_SIN_15                 ; F3B9  83d1         overflow: error 39
-	jmp OUTBUF_CLR_1                ; F3BB  baef8a       round to 11 digits (A = 6, Y -> 7A07H)
+	jmp BCMD_SIN_RND                ; F3BB  baef8a       round to 11 digits (A = 6, Y -> 7A07H)
 BCMD_SIN_3:
 	dca (y)                         ; F3BE  9c           6 first: a 12th digit >= 4 rounds up
 
-; Rounding helper (from OUTBUF_CLR_1): add A at Y, carry to the left, clear the
+; Rounding helper (from BCMD_SIN_RND): add A at Y, carry to the left, clear the
 ; 12th digit and normalize.
 	sde y                           ; F3BF  53
 	ldi a,0x00                      ; F3C0  b500
@@ -11716,12 +12413,12 @@ BCMD_SIN_4:
 	ldi xl,0x00                     ; F3CC  4a00
 
 ; Reduce the angle modulo 360.
-	lda (x)                         ; F3CE  05
+	lda (x)                         ; F3CE  05           exponent
 	bii a,0x80                      ; F3CF  bf80         below 1 degree?
 	bzr BCMD_SIN_10                 ; F3D1  8956         yes: no reduction
 	cpi a,0x0A                      ; F3D3  b70a         1E10 or above?
 	bcs BCMD_SIN_15                 ; F3D5  83b5         yes: error 39
-	vmj 0x70                        ; F3D7  cd70
+	vmj 0x70                        ; F3D7  cd70         AR-Y := 0
 	ori (0x7A11),0x36               ; F3D9  eb7a1136     AR-Y := 360 (36 in byte 1)
 	vmj 0x74                        ; F3DD  cd74         AR-X / 10
 	sjp ARY_SHR_4BITS               ; F3DF  bef771       AR-Y / 10
@@ -11733,12 +12430,12 @@ BCMD_SIN_6:
 	vej 0xEE                        ; F3E8  ee           restore
 	bii (0x7A11),0x0F               ; F3E9  ed7a110f     still the 360 step (byte 1 not 0)?
 	bzs BCMD_SIN_8                  ; F3ED  8b13         no: the 90 step is done
-	adi (ARX),0xFF                  ; F3EF  ef7a00ff     digit level - 1 (exponent as counter)
+	adi (ARX),0xFF                  ; F3EF  ef7a00ff     digit level - 1 (the exponent counts)
 	bcr BCMD_SIN_7                  ; F3F3  8103         units reached: now modulo 90
 	vej 0xEA                        ; F3F5  ea           next digit: AR-X * 10
 	bch BCMD_SIN_5                  ; F3F6  9e16
 BCMD_SIN_7:
-	vmj 0x70                        ; F3F8  cd70
+	vmj 0x70                        ; F3F8  cd70         AR-Y := 0
 	ori (0x7A12),0x90               ; F3FA  eb7a1290     AR-Y := 90
 	ldi uh,0x00                     ; F3FE  6800         quadrant count := 0
 	bch BCMD_SIN_6                  ; F400  9e1e
@@ -11762,7 +12459,7 @@ BCMD_SIN_8:
 	ori (x),0x50                    ; F417  4b50
 	vmj 0x7A                        ; F419  cd7a         angle - 45
 	bcr BCMD_SIN_9                  ; F41B  8107         below 45: restore
-	sjp ARX_MINUS_ARV_5             ; F41D  bef7eb       above: negate: 45 - angle
+	sjp NEG_SM_ARX                  ; F41D  bef7eb       above: negate: 45 - angle
 	adi (ARV),0x01                  ; F420  ef7a2001     toggle b0: use the complement
 BCMD_SIN_9:
 	vej 0xEE                        ; F424  ee           + 45: angle or 90 - angle
@@ -11782,7 +12479,7 @@ BCMD_SIN_11:
 	ani (ARY),0x00                  ; F432  e97a1000     AR-Y exponent := 0 (its 1 is in byte 1)
 
 ; Back from the rotation: AR-X / AR-Y = TAN of the reduced angle.
-	vej 0xE8                        ; F436  e8
+	vej 0xE8                        ; F436  e8           normalize AR-X
 	vmj 0x66                        ; F437  cd66         swap: normalize AR-Y as well
 	vej 0xE8                        ; F439  e8
 	vmj 0x66                        ; F43A  cd66
@@ -11825,7 +12522,7 @@ BCMD_SIN_14:
 	bii (ARV),0x10                  ; F486  ed7a2010     b4: negate?
 	bch BCMD_SIN_12                 ; F48A  9e17
 BCMD_SIN_15:
-	pop a                           ; F48C  fd8a
+	pop a                           ; F48C  fd8a         drop the sign
 BCMD_SIN_16:
 	ldi uh,0x27                     ; F48E  6827         error 39: illegal argument
 	sec                             ; F490  fb
@@ -11839,7 +12536,7 @@ BCMD_SIN_16:
 ;
 ;   Entry parameters: AR-X = argument (-1..1)
 ; Modified registers: as ASN
-;   Error conditions: CY and UH = error code (39, 37)
+;   Error conditions: as ASN
 ;------------------------------------------------------------------------------
 BCMD_ACS:
 	ldi a,0x20                      ; F492  b520         ARU b5: ACS
@@ -11851,10 +12548,12 @@ BCMD_ACS:
 ; $F496 - Basic command ATN
 ; |x| >= 1: ATN x = 90 degrees - ATN(1/x) (ARU b7). The arc tangent comes from
 ; the pseudo-division (EXPONENT_26) with the table ATN(10^-k) at FC68H.
+; For 0 < |x| < 1 the carry of the caller reaches the test at BCMD_ASN_4: C = 1 gives
+; error 39. The function call of the evaluator (PV_BANK_3) comes here with C = 0.
 ;
-;   Entry parameters: AR-X = argument
+;   Entry parameters: AR-X = argument, C = 0
 ; Modified registers: as ASN
-;   Error conditions: CY and UH = error code (39, 37)
+;   Error conditions: as ASN
 ;------------------------------------------------------------------------------
 BCMD_ATN:
 	ldi a,0x40                      ; F496  b540         ARU b6: ATN
@@ -11866,10 +12565,12 @@ BCMD_ATN:
 ; $F49A - Basic command ASN
 ; ASN x = ATN(x / SQR(1 - x^2)); x = 1: 90 degrees. The result is converted from
 ; degrees to the angle mode (RADIAN / GRAD). |x| > 1: error 39.
+; (ARU) flags: b5 ACS, b6 ATN, b7 result = 90 - ATN.
 ;
 ;   Entry parameters: AR-X = argument (-1..1)
-; Modified registers: A, X, Y, U; AR-X..AR-S
-;   Error conditions: CY and UH = error code (39, 37)
+; Modified registers: AR-X = angle; A, X, Y, U; AR-Y..AR-S
+;   Error conditions: C = 1 and UH = 27H (error 39); error 37 is coded for the final
+;                     steps, but an angle cannot overflow. Else C = 0
 ;------------------------------------------------------------------------------
 BCMD_ASN:
 	ldi a,0x00                      ; F49A  b500         ARU := 0: ASN
@@ -11883,7 +12584,7 @@ BCMD_ASN_1:
 	vmj 0x80                        ; F4AB  cd80         |x| -> AR-S
 	sjp SQUARE                      ; F4AD  bef019       x^2
 	bcs BCMD_SIN_15                 ; F4B0  9326         overflow: error 39
-	vmj 0x6A                        ; F4B2  cd6a
+	vmj 0x6A                        ; F4B2  cd6a         (6A) AR-Y := 1
 	adi (0x7A01),0x80               ; F4B4  ef7a0180     -x^2
 	vej 0xF0                        ; F4B8  f0           1 - x^2
 	bcs BCMD_SIN_15                 ; F4B9  932f         overflow: error 39
@@ -11904,17 +12605,17 @@ BCMD_ASN_3:
 	bzs BCMD_ASN_7                  ; F4D6  8b36         yes: angle 0
 	bii (ARX),0x80                  ; F4D8  ed7a0080     |t| < 1?
 	bzr BCMD_ASN_4                  ; F4DC  8906
-	vmj 0x6E                        ; F4DE  cd6e         no: 1/t
+	vmj 0x6E                        ; F4DE  cd6e         no: 1/t, C = 0
 	adi (ARU),0x80                  ; F4E0  ef7a1880     ARU b7: 90 - ATN (clears CY)
 BCMD_ASN_4:
-	bcs BCMD_SIN_15                 ; F4E4  935a         error 39 (ATN, |t| < 1: caller's CY ?)
+	bcs BCMD_SIN_15                 ; F4E4  935a         never; ATN |t| < 1: C of the caller (0)
 	lda (ARX)                       ; F4E6  a57a00
 	eai a,0xFF                      ; F4E9  bdff
 	inc a                           ; F4EB  dd
 	sta uh                          ; F4EC  28           UH = start index (leading zeros)
 	jmp EXPONENT_26                 ; F4ED  baf2ec       pseudo-division, back to BCMD_ASN_6
 BCMD_ASN_5:
-	sjp ARX_MINUS_ARV_28            ; F4F0  bef883       AR-Y := 90
+	sjp C90_2_ARY                   ; F4F0  bef883       AR-Y := 90
 	vmj 0x56                        ; F4F3  cd56         angle 90
 	bch BCMD_ASN_7                  ; F4F5  8e17
 BCMD_ASN_6:
@@ -11925,7 +12626,7 @@ BCMD_ASN_6:
 	bcs BCMD_ASN_9                  ; F4FC  832e         overflow: error 37
 	bii (ARU),0x80                  ; F4FE  ed7a1880     90 - ATN?
 	bzs BCMD_ASN_7                  ; F502  8b0a
-	sjp ARX_MINUS_ARV_28            ; F504  bef883       AR-Y := 90
+	sjp C90_2_ARY                   ; F504  bef883       AR-Y := 90
 	adi (0x7A01),0x80               ; F507  ef7a0180     -angle
 	vej 0xF0                        ; F50B  f0           90 - angle
 	bcs BCMD_ASN_9                  ; F50C  831e
@@ -11937,12 +12638,12 @@ BCMD_ASN_7:
 	shl                             ; F513  d9           x negative?
 	bcr BCMD_ASN_8                  ; F514  810c
 	bii (ARU),0x20                  ; F516  ed7a1820     ACS?
-	bzs BCMD_ASN_8                  ; F51A  8b06
-	sjp ARX_MINUS_ARV_29            ; F51C  bef887       AR-Y := 180
+	bzs BCMD_ASN_8                  ; F51A  8b06         no: ASN, ATN
+	sjp C180_2_ARY                  ; F51C  bef887       AR-Y := 180
 	vej 0xF0                        ; F51F  f0           180 - ACS|x|
 	bcs BCMD_ASN_10                 ; F520  830c
 BCMD_ASN_8:
-	sjp ARX_MINUS_ARV_20            ; F522  bef85a       AR-Y := factor (CY), DEG: NC
+	sjp ANGLE_FACTOR_2_ARY          ; F522  bef85a       AR-Y := factor (CY), DEG: NC
 	bcr BCMD_PI_1                   ; F525  8195         DEGREE: done
 	vmj 0x58                        ; F527  cd58         degrees / factor
 	bcs BCMD_ASN_10                 ; F529  8303
@@ -11960,12 +12661,12 @@ BCMD_ASN_10:
 ; d + mm / 60 + ss / 3600 (divisions by 0.6 on the shifted parts).
 ;
 ;   Entry parameters: AR-X = d.mmss
-; Modified registers: A, X, Y, U; AR-X, AR-Y, AR-S, AR-Z..AR-W
-;   Error conditions: CY and UH = 25H (error 37)
+; Modified registers: AR-X = decimal degrees; A, X, Y, U; AR-Y, AR-S, AR-Z..AR-V
+;   Error conditions: C = 1 and UH = 25H (error 37)
 ;------------------------------------------------------------------------------
 BCMD_DEG:
 	vmj 0x54                        ; F531  cd54
-	vmj 0x6C                        ; F533  cd6c
+	vmj 0x6C                        ; F533  cd6c         sign of x, cleared
 	psh a                           ; F535  fdc8
 	sjp RND_2DEC_PLACES             ; F537  bef6a9       AR-X = d.mm, AR-Y = 0.00ss..
 	vmj 0x64                        ; F53A  cd64         d.mm -> AR-S
@@ -11986,7 +12687,7 @@ BCMD_DEG:
 	vmj 0x58                        ; F554  cd58         / 60 (scaled)
 	bcs BCMD_ASN_9                  ; F556  932c
 	vej 0xE6                        ; F558  e6           -> AR-Y
-	vmj 0x64                        ; F559  cd64
+	vmj 0x64                        ; F559  cd64         AR-X = d
 	vej 0xE8                        ; F55B  e8
 	vej 0xF0                        ; F55C  f0           d + fraction
 	bcs BCMD_ASN_9                  ; F55D  9333
@@ -11998,14 +12699,15 @@ BCMD_DEG:
 ;------------------------------------------------------------------------------
 ; $F564 - Basic command DMS
 ; DMS x: decimal degrees -> d.mmss (minutes and seconds as decimals, * 0.6 each).
+; The result keeps 10 digits.
 ;
 ;   Entry parameters: AR-X = decimal degrees
-; Modified registers: A, X, Y, U; AR-X, AR-Y, AR-S, AR-Z..AR-W
-;   Error conditions: CY and UH = 25H (error 37)
+; Modified registers: AR-X = d.mmss; A, X, Y, U; AR-Y, AR-S, AR-Z..AR-W
+;   Error conditions: C = 1 and UH = 25H (error 37)
 ;------------------------------------------------------------------------------
 BCMD_DMS:
 	vmj 0x54                        ; F564  cd54
-	vmj 0x6C                        ; F566  cd6c
+	vmj 0x6C                        ; F566  cd6c         sign of x, cleared
 	psh a                           ; F568  fdc8
 	vmj 0x60                        ; F56A  cd60         AR-X = d, AR-Y = fraction
 	vmj 0x64                        ; F56C  cd64         d -> AR-S
@@ -12014,7 +12716,7 @@ BCMD_DMS:
 	vmj 0x62                        ; F571  cd62         AR-Y := 0.6
 	vmj 0x7E                        ; F573  cd7e         minutes / 100
 	vej 0xE6                        ; F575  e6           -> AR-Y
-	vmj 0x64                        ; F576  cd64
+	vmj 0x64                        ; F576  cd64         AR-X = d
 	vej 0xE8                        ; F578  e8
 	vej 0xF0                        ; F579  f0           d.mm..
 	sjp RND_2DEC_PLACES             ; F57A  bef6a9       AR-X = d.mm, AR-Y = rest
@@ -12024,12 +12726,12 @@ BCMD_DMS:
 	vmj 0x62                        ; F582  cd62         AR-Y := 0.6
 	vmj 0x7E                        ; F584  cd7e         seconds / 10000
 	sjp RAND_GEN_7                  ; F586  bef63c       digits 11 and 12 := 0
-	vej 0xE6                        ; F589  e6
+	vej 0xE6                        ; F589  e6           seconds -> AR-Y
 	vmj 0x64                        ; F58A  cd64         AR-X = d.mm
 	vej 0xE8                        ; F58C  e8
 	vej 0xF0                        ; F58D  f0           d.mmss
 	bcs BCMD_ASN_9                  ; F58E  9364
-	pop a                           ; F590  fd8a
+	pop a                           ; F590  fd8a         sign
 	vmj 0x52                        ; F592  cd52         normalize with the sign
 	jmp RAND_GEN_7                  ; F594  baf63c       digits 11 and 12 := 0
 
@@ -12038,8 +12740,8 @@ BCMD_DMS:
 ;------------------------------------------------------------------------------
 ; $F597 - Basic command ABS
 ;   Entry parameters: AR-X = number
-; Modified registers: UH = 0
-;   Error conditions: NC
+; Modified registers: AR-X = |x|; UH = 0
+;   Error conditions: None (C = 0)
 ;------------------------------------------------------------------------------
 BCMD_ABS:
 	ani (0x7A01),0x00               ; F597  e97a0100     sign := positive
@@ -12053,8 +12755,8 @@ BCMD_ABS_1:
 ; AR-X := -1, 0 or 1.
 ;
 ;   Entry parameters: AR-X = number
-; Modified registers: A, X, U
-;   Error conditions: NC
+; Modified registers: AR-X = result; A, X, U (UH = 0)
+;   Error conditions: None (C = 0)
 ;------------------------------------------------------------------------------
 BCMD_SGN:
 	ldi xh,0x7A                     ; F59D  487a
@@ -12069,7 +12771,7 @@ BCMD_SGN:
 	bzs BCMD_ABS_1                  ; F5AB  9b12         yes: result 0
 	lda uh                          ; F5AD  a4
 	ldi xl,0x01                     ; F5AE  4a01
-	sin x                           ; F5B0  41
+	sin x                           ; F5B0  41           sign of x
 	ori (x),0x10                    ; F5B1  4b10         mantissa 1
 	bch BCMD_ABS_1                  ; F5B3  9e1a
 
@@ -12077,15 +12779,15 @@ BCMD_SGN:
 
 ;------------------------------------------------------------------------------
 ; $F5B5 - Basic command PI
-; AR-X := PI (3.14159265359, from FBF8H through AR-Y). (Old title said "to AR-Y".)
+; AR-X := PI (3.14159265359, from FBF8H through AR-Y).
 ;
-;   Entry parameters: none
-; Modified registers: A, X, Y, U; AR-X, AR-Y = PI
-;   Error conditions: NC
+;   Entry parameters: None
+; Modified registers: AR-X, AR-Y = PI; A, X, Y, U (UH = 0)
+;   Error conditions: None (C = 0)
 ;------------------------------------------------------------------------------
 BCMD_PI:
 	vmj 0x54                        ; F5B5  cd54
-	sjp ARX_MINUS_ARV_25            ; F5B7  bef875       AR-Y := PI
+	sjp PI_2_ARY                    ; F5B7  bef875       AR-Y := PI
 	vmj 0x56                        ; F5BA  cd56         AR-X := AR-Y
 BCMD_PI_1:
 	bch ARX2BCD2_9                  ; F5BC  8ee7         UH = 0, NC
@@ -12098,15 +12800,15 @@ BCMD_PI_1:
 ; gives -(INT |x| + 1).
 ;
 ;   Entry parameters: AR-X = number
-; Modified registers: A, X, Y, U; AR-Y = fraction
-;   Error conditions: CY and UH = 25H (error 37)
+; Modified registers: AR-X = INT x; A, X, Y, U (UH = 0); AR-Y
+;   Error conditions: None (C = 0)
 ;------------------------------------------------------------------------------
 BCMD_INT:
 	vmj 0x54                        ; F5BE  cd54
-	vmj 0x6C                        ; F5C0  cd6c
+	vmj 0x6C                        ; F5C0  cd6c         sign of x, cleared
 	psh a                           ; F5C2  fdc8
 	vmj 0x60                        ; F5C4  cd60         AR-X = integer part, AR-Y = fraction
-	pop a                           ; F5C6  fd8a         positive (Z from POP A)?
+	pop a                           ; F5C6  fd8a         sign: positive (Z from POP A)?
 	bzs BCMD_INT_3                  ; F5C8  8b0b         yes: normalize with sign 0
 	ldi xl,0x11                     ; F5CA  4a11         negative: fraction 0?
 	ldi ul,0x06                     ; F5CC  6a06
@@ -12128,13 +12830,14 @@ BCMD_INT_4:
 
 ;------------------------------------------------------------------------------
 ; $F5DD - Basic command RND
-; RND x: x < 1 (or 0): random number 0 < r < 1. x >= 1: INT(r * x) + 1 (1..x for an
-; integer x). x < 0: the digits of |x| seed the generator, a random number 0..1 is
-; returned. x >= 1E10: error 39.
+; RND x: 0 <= x < 1: random number 0.dddddddddd. x >= 1: INT(r * x) + 1 (1..x for an
+; integer x). x < 0: the digits of |x| seed the generator, a random number 0.ddd is
+; returned. x >= 1E10: error 39 (the seed has advanced all the same).
 ;
 ;   Entry parameters: AR-X = argument
-; Modified registers: A, X, Y, U; AR-X, AR-Y, AR-S, RND_VAL
-;   Error conditions: CY and UH = 27H (error 39)
+; Modified registers: AR-X = random number; A, X, Y, U; AR-Y, AR-Z..AR-W, AR-S;
+;                     seed 7B01H-7B07H
+;   Error conditions: C = 1 and UH = 27H (error 39); else C = 0, UH = 0
 ;------------------------------------------------------------------------------
 BCMD_RND:
 	vmj 0x54                        ; F5DD  cd54
@@ -12146,17 +12849,18 @@ BCMD_RND:
 
 
 ;------------------------------------------------------------------------------
-; $F5EB - RAND_GEN: random number 0 < r < 1 into AR-X
-; Takes the seed RND_VAL, makes the next one (RAND_GEN_5) and scales it to 0.x.
+; $F5EB - RAND_GEN: random number 0.dddddddddd into AR-X
+; Takes the seed from 7B01H-7B07H, makes the next one (RAND_GEN_5) and scales it to 0.x.
+; RAND_GEN_1 does the same with the seed in AR-X.
 ;
-;   Entry parameters: none
-; Modified registers: A, X, Y, U; AR-X, AR-Y, RND_VAL
-;   Error conditions: NC
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: AR-X = random number; A, X, Y, U (UH = 0); AR-Y, seed 7B01H-7B07H
+;   Error conditions: None (C = 0)
 ;------------------------------------------------------------------------------
 RAND_GEN:
 	vmj 0x5E                        ; F5EB  cd5e         seed -> AR-X
 RAND_GEN_1:
-	vmj 0x5C                        ; F5ED  cd5c         next seed (also into RND_VAL)
+	vmj 0x5C                        ; F5ED  cd5c         (5C) next seed, also into 7B01H-7B07H
 	ori (ARX),0xFF                  ; F5EF  eb7a00ff     exponent := -1: 0.ddd
 	vej 0xE8                        ; F5F3  e8           normalize
 	rtn                             ; F5F4  9a
@@ -12175,7 +12879,7 @@ RAND_GEN_3:
 	vmj 0x7E                        ; F60F  cd7e         r * x
 	vmj 0x60                        ; F611  cd60         AR-X := INT(r * x)
 	vej 0xE8                        ; F613  e8
-	vmj 0x6A                        ; F614  cd6a
+	vmj 0x6A                        ; F614  cd6a         AR-Y := 1
 	vej 0xF0                        ; F616  f0           INT(r * x) + 1
 	rtn                             ; F617  9a
 RAND_GEN_4:
@@ -12186,12 +12890,12 @@ RAND_GEN_4:
 ;------------------------------------------------------------------------------
 ; $F61B - (5C) RAND_GEN_5: next random seed
 ; Seed := 23 * seed + 1 (one unit in the 12th digit); the digits above the mantissa
-; are dropped. The result goes to RND_VAL (7B01H-7B07H) and to AR-X, there with
-; digits 11 and 12 cleared (RAND_GEN_7).
+; are dropped. The result goes to 7B01H-7B07H and to AR-X, there with digits 11 and
+; 12 cleared (RAND_GEN_7).
 ;
-;   Entry parameters: AR-X = seed (mantissa)
-; Modified registers: A, X, Y, U; AR-Y
-;   Error conditions: none
+;   Entry parameters: AR-X = seed (sign byte 0, mantissa), XH = YH = 7AH
+; Modified registers: AR-X = new seed (exponent kept); A, X, Y, UL; AR-Y = old seed
+;   Error conditions: None (C undefined)
 ;------------------------------------------------------------------------------
 RAND_GEN_5:
 	vmj 0x82                        ; F61B  cd82         AR-Y := seed
@@ -12209,16 +12913,20 @@ RAND_GEN_6:
 	sde x                           ; F62A  43
 	lop ul,RAND_GEN_6               ; F62B  8805
 	ani (0x7A01),0x00               ; F62D  e97a0100     digits above the mantissa dropped
-	ldi yh,0x7B                     ; F631  587b
+	ldi yh,0x7B                     ; F631  587b         Y -> 7B01H, the stored seed
 	ldi yl,0x01                     ; F633  5a01
 	ldi xl,0x01                     ; F635  4a01
-	sjp XREG_2_YREG                 ; F637  bef733       new seed -> RND_VAL
-	ldi yh,0x7A                     ; F63A  587a
+	sjp XREG_2_YREG                 ; F637  bef733       new seed -> 7B01H-7B07H
+	ldi yh,0x7A                     ; F63A  587a         YH back to the AR
 
 
 
 ;------------------------------------------------------------------------------
-; $F63C - Sets the 11th and 12th digit (byte 7) of AR-X to 00
+; $F63C - Clears the 11th and 12th digit (byte 7) of AR-X
+;
+;   Entry parameters: AR-X
+; Modified registers: AR-X; C and UH are kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 RAND_GEN_7:
 	ani (0x7A07),0x00               ; F63C  e97a0700     digits 11 and 12 := 0
@@ -12228,26 +12936,27 @@ RAND_GEN_7:
 
 ;------------------------------------------------------------------------------
 ; $F641 - Basic command RANDOM
-; New random seed: the seed is mixed with a value from the clock.
-; PC-1600: the clock comes from the Z-80 (TIME_READ, TIMER IOCS 03H). Next statement.
+; New random seed: the seconds of the clock are added to the two highest digits of
+; the old seed, then one generator step. Continues with the next statement.
+; PC-1600: the clock comes from the Z-80 (TIME_READ, TIMER IOCS 03H).
 ;
 ;   Entry parameters: Y -> program text
-; Modified registers: A, X, U; AR-X, AR-Y, RND_VAL; Y kept
-;   Error conditions: none
+; Modified registers: A, X, U; AR-X, AR-Y, seed 7B01H-7B07H; Y kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 BCMD_RANDOM:
 	psh y                           ; F641  fd98         save the text pointer
 	vmj 0x54                        ; F643  cd54
-	sjp CLR_SM_ARX                  ; F645  bef753       AR-Y := 0 (CLR_SM_ARX clears AR-Y)
-	sjp TIME_READ_1                 ; F648  bee5b4       clock -> AR-X
-	lda (0x7A06)                    ; F64B  a57a06       2 clock digits
-	ani a,0x77                      ; F64E  b977         both digits made 0..7
-	ori a,0x20                      ; F650  bb20         force b5
+	sjp CLR_ARY                     ; F645  bef753       AR-Y := 0
+	sjp TIME_READ_1                 ; F648  bee5b4       clock -> AR-X (7A02H-7A06H)
+	lda (0x7A06)                    ; F64B  a57a06       seconds (BCD)
+	ani a,0x77                      ; F64E  b977         b3 of both digits cleared
+	ori a,0x20                      ; F650  bb20         at least 20
 	sta (0x7A12)                    ; F652  ae7a12       -> first mantissa byte of AR-Y
 	vmj 0x5E                        ; F655  cd5e         seed -> AR-X
-	vej 0xEE                        ; F657  ee           + clock value
-	vmj 0x5C                        ; F658  cd5c         next seed -> RND_VAL
-	pop y                           ; F65A  fd1a
+	vej 0xEE                        ; F657  ee           + the clock value
+	vmj 0x5C                        ; F658  cd5c         (5C) next seed -> 7B01H-7B07H
+	pop y                           ; F65A  fd1a         text pointer back
 	vej 0xE2                        ; F65C  e2           next statement
 
 
@@ -12255,6 +12964,10 @@ BCMD_RANDOM:
 ;------------------------------------------------------------------------------
 ; $F65D - ARX_2_BCD_ABS: normalize AR-X, keeping its sign
 ; Takes the sign from AR-X and continues in (52).
+;
+;   Entry parameters: AR-X = unnormalized result, byte 1 = sign only; XH = 7AH
+; Modified registers: as (52)
+;   Error conditions: as (52)
 ;------------------------------------------------------------------------------
 ARX_2_BCD_ABS:
 	vmj 0x6C                        ; F65D  cd6c         sign -> A, cleared
@@ -12264,6 +12977,11 @@ ARX_2_BCD_ABS:
 
 ;------------------------------------------------------------------------------
 ; $F661 - (E8) ARX_2_BCD_ABS_1: normalize AR-X as a positive number
+; Byte 1 is taken as overflow digits, so the sign must be cleared before.
+;
+;   Entry parameters: AR-X = unnormalized result, XH = 7AH
+; Modified registers: as (52)
+;   Error conditions: as (52)
 ;------------------------------------------------------------------------------
 ARX_2_BCD_ABS_1:
 	ldi a,0x00                      ; F661  b500         sign positive
@@ -12274,10 +12992,13 @@ ARX_2_BCD_ABS_1:
 ; $F663 - (52) ARX_2_BCD_ABS_2: normalize AR-X and give it the sign A
 ; Shifts overflow digits (byte 1) to the right, leading zeros to the left, adjusting the
 ; exponent. Exponent >= 100: error 37. Below -99, or mantissa 0: AR-X := 0.
+; *** The exponent is a signed byte: 7FH + 1 counts as negative and gives 0, see MULTIPLY.
+; ARX_2_BCD_ABS_8 (F698H) is the common exit with error 37, ARX2BCD2_9 (F6A5H) the one
+; without error (UH = 0, C = 0).
 ;
-;   Entry parameters: AR-X = unnormalized result, A = sign (00H / 80H)
-; Modified registers: A, X, UL; UH = error code
-;   Error conditions: CY and UH = 25H (error 37)
+;   Entry parameters: AR-X = unnormalized result, A = sign (00H / 80H), XH = 7AH
+; Modified registers: AR-X = normalized number; A, X, UL; UH = 0 or error code
+;   Error conditions: C = 1 and UH = 25H (error 37); else C = 0, UH = 0
 ;------------------------------------------------------------------------------
 ARX_2_BCD_ABS_2:
 	psh a                           ; F663  fdc8         sign
@@ -12324,7 +13045,7 @@ ARX_2_BCD_ABS_9:
 	bcr ARX_2_BCD_ABS_7             ; F6A0  9111         yes: in range
 ARX_2_BCD_ABS_10:
 	vej 0xEC                        ; F6A2  ec           underflow: AR-X := 0
-	pop a                           ; F6A3  fd8a
+	pop a                           ; F6A3  fd8a         drop the sign
 ARX2BCD2_9:
 	ldi uh,0x00                     ; F6A5  6800         no error
 	rec                             ; F6A7  f9
@@ -12337,14 +13058,14 @@ ARX2BCD2_9:
 ; As XFER_DEC_ARX2ARY, but AR-X keeps the integer part and 2 decimals, the digits after
 ; them go to AR-Y (DEG / DMS: degrees.minutes).
 ;
-;   Entry parameters: AR-X = number
-; Modified registers: A, X, Y, UL; AR-Y = the rest (exponent of AR-X)
-;   Error conditions: none
+;   Entry parameters: AR-X = number (sign cleared), XH = YH = 7AH
+; Modified registers: AR-X; AR-Y = the rest (exponent of AR-X); A, X, Y, UL; C = 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 RND_2DEC_PLACES:
-	sjp CLR_SM_ARX                  ; F6A9  bef753       AR-Y := 0 (CLR_SM_ARX clears AR-Y)
+	sjp CLR_ARY                     ; F6A9  bef753       AR-Y := 0
 	ldi xl,0x00                     ; F6AC  4a00
-	lda (x)                         ; F6AE  05
+	lda (x)                         ; F6AE  05           exponent
 	rec                             ; F6AF  f9
 	adi a,0x02                      ; F6B0  b302         + 2 places
 	bch XXFER_DEC_ARX2ARY_1         ; F6B2  8e06
@@ -12354,16 +13075,16 @@ RND_2DEC_PLACES:
 ;------------------------------------------------------------------------------
 ; $F6B4 - (60) XFER_DEC_ARX2ARY: split AR-X into integer part and fraction
 ; The fraction digits move to AR-Y at their position (not normalized, AR-Y gets the
-; exponent of AR-X); AR-X keeps the integer part. Exponent >= 11: no fraction.
+; exponent of AR-X); AR-X keeps the integer part. Exponent >= 11: no fraction, AR-Y = 0.
 ;
-;   Entry parameters: AR-X = number
-; Modified registers: A, X, Y, UL; AR-Y = fraction
-;   Error conditions: none
+;   Entry parameters: AR-X = number, XH = YH = 7AH
+; Modified registers: AR-X = integer part; AR-Y = fraction; A, X, Y, UL; C = 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_DEC_ARX2ARY:
-	sjp CLR_SM_ARX                  ; F6B4  bef753       AR-Y := 0 (CLR_SM_ARX clears AR-Y)
+	sjp CLR_ARY                     ; F6B4  bef753       AR-Y := 0
 	ldi xl,0x00                     ; F6B7  4a00
-	lda (x)                         ; F6B9  05
+	lda (x)                         ; F6B9  05           exponent
 XXFER_DEC_ARX2ARY_1:
 	bii a,0x80                      ; F6BA  bf80         negative?
 	bzr XXFER_DEC_ARX2ARY_6         ; F6BC  891d
@@ -12384,7 +13105,7 @@ XXFER_DEC_ARX2ARY_4:
 	inc xl                          ; F6CF  40
 	cpi xl,0x08                     ; F6D0  4e08         up to byte 7
 	bcr XXFER_DEC_ARX2ARY_3         ; F6D2  9109
-	lda (ARX)                       ; F6D4  a57a00
+	lda (ARX)                       ; F6D4  a57a00       same exponent for the fraction
 	sta (ARY)                       ; F6D7  ae7a10
 XXFER_DEC_ARX2ARY_5:
 	rtn                             ; F6DA  9a
@@ -12402,17 +13123,18 @@ XXFER_DEC_ARX2ARY_7:
 ;------------------------------------------------------------------------------
 ; $F6E6 - (7C) SIGN_TEST: signs of AR-X and AR-Y to the stack
 ; Pushes the sign of AR-Y, then the sign combination (sign X EOR sign Y) on top,
-; below the return address. Both signs are cleared for the arithmetic.
+; below the return address. Both signs are cleared for the arithmetic. The caller has
+; to take the two bytes off the stack.
 ;
 ;   Entry parameters: XH = YH = 7AH
-; Modified registers: A, U; X = 7A00H, Y = 7A10H
-;   Error conditions: none
+; Modified registers: A = sign combination, U = return address; X = 7A00H, Y = 7A10H
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SIGN_TEST:
 	pop u                           ; F6E6  fd2a         return address
 	ldi xl,0x01                     ; F6E8  4a01
 	ldi yl,0x11                     ; F6EA  5a11
-	lda (y)                         ; F6EC  15
+	lda (y)                         ; F6EC  15           sign of AR-Y
 	ani (y),0x00                    ; F6ED  5900         cleared
 	psh a                           ; F6EF  fdc8
 	eor (x)                         ; F6F1  0d           EOR sign of AR-X
@@ -12427,8 +13149,10 @@ SIGN_TEST:
 
 ;------------------------------------------------------------------------------
 ; $F6FB - (6C) LDA_SGN_ARX: A := sign of AR-X, sign cleared
+;
 ;   Entry parameters: XH = 7AH
-; Modified registers: A, X = 7A01H
+; Modified registers: A = byte 1 of AR-X (00H / 80H), X = 7A01H; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 LDA_SGN_ARX:
 	ldi xl,0x01                     ; F6FB  4a01
@@ -12440,6 +13164,10 @@ LDA_SGN_ARX:
 
 ;------------------------------------------------------------------------------
 ; $F701 - XFER_ARY_2_ARS: AR-S := AR-Y (8 bytes)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_ARY_2_ARS:
 	ldi xl,0x10                     ; F701  4a10
@@ -12450,6 +13178,10 @@ XFER_ARY_2_ARS:
 
 ;------------------------------------------------------------------------------
 ; $F707 - (80) XFER_ARX_2_ARS: AR-S := AR-X (8 bytes)
+;
+;   Entry parameters: None
+; Modified registers: X, Y, UL; XH = YH = 7AH; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_ARX_2_ARS:
 	vmj 0x54                        ; F707  cd54
@@ -12460,6 +13192,10 @@ XFER_ARX_2_ARS:
 
 ;------------------------------------------------------------------------------
 ; $F70D - (E6) XFER_ARX_2_ARY: AR-Y := AR-X (8 bytes)
+;
+;   Entry parameters: None
+; Modified registers: X, Y, UL; XH = YH = 7AH; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_ARX_2_ARY:
 	vmj 0x54                        ; F70D  cd54
@@ -12471,7 +13207,11 @@ XFER_ARX_2_ARY_1:
 
 
 ;------------------------------------------------------------------------------
-; $F715 - (68) XFER_ARS_2_ARY: AR-S -> AR-Y (8 bytes)
+; $F715 - (68) XFER_ARS_2_ARY: AR-Y := AR-S (8 bytes)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_ARS_2_ARY:
 	ldi xl,0x30                     ; F715  4a30
@@ -12481,7 +13221,11 @@ XFER_ARS_2_ARY:
 
 
 ;------------------------------------------------------------------------------
-; $F71B - XFER_SM_ARY2ARX: sign and mantissa from AR-Y to AR-X (exponent stays)
+; $F71B - XFER_SM_ARY2ARX: sign and mantissa of AR-Y to AR-X (exponent stays)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_SM_ARY2ARX:
 	ldi xl,0x11                     ; F71B  4a11
@@ -12490,7 +13234,11 @@ XFER_SM_ARY2ARX:
 
 
 ;------------------------------------------------------------------------------
-; $F71F - XFER_SM_ARZ2ARX: sign and mantissa from AR-Z to AR-X (exponent stays)
+; $F71F - XFER_SM_ARZ2ARX: sign and mantissa of AR-Z to AR-X (exponent stays)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_SM_ARZ2ARX:
 	ldi xl,0x09                     ; F71F  4a09
@@ -12501,7 +13249,11 @@ XFER_SM_ARZ2ARX_1:
 
 
 ;------------------------------------------------------------------------------
-; $F725 - XFER_SM_ARY2ARZ: sign and mantissa from AR-Y to AR-Z (old title said AR-Z to AR-X)
+; $F725 - XFER_SM_ARY2ARZ: sign and mantissa of AR-Y to AR-Z (exponent stays)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_SM_ARY2ARZ:
 	ldi xl,0x11                     ; F725  4a11
@@ -12510,7 +13262,11 @@ XFER_SM_ARY2ARZ:
 
 
 ;------------------------------------------------------------------------------
-; $F729 - (82) XFER_SM_ARX2ARY: sign and mantissa from AR-X to AR-Y (exponent stays)
+; $F729 - (82) XFER_SM_ARX2ARY: sign and mantissa of AR-X to AR-Y (exponent stays)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_SM_ARX2ARY:
 	ldi xl,0x01                     ; F729  4a01
@@ -12520,7 +13276,11 @@ XFER_SM_ARX2ARY:
 
 
 ;------------------------------------------------------------------------------
-; $F72F - (78) XFER_SM_ARX2ARZ: sign and mantissa from AR-X to AR-Z (exponent stays)
+; $F72F - (78) XFER_SM_ARX2ARZ: sign and mantissa of AR-X to AR-Z (exponent stays)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_SM_ARX2ARZ:
 	ldi xl,0x01                     ; F72F  4a01
@@ -12531,8 +13291,10 @@ XFER_SM_ARX2ARZ_1:
 
 ;------------------------------------------------------------------------------
 ; $F733 - XREG_2_YREG: copy 7 bytes from (X) to (Y)
+;
 ;   Entry parameters: X -> source, Y -> destination
-; Modified registers: A, X, Y, UL
+; Modified registers: X and Y behind the areas, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XREG_2_YREG:
 	ldi ul,0x06                     ; F733  6a06
@@ -12542,6 +13304,10 @@ XREG_2_YREG:
 
 ;------------------------------------------------------------------------------
 ; $F737 - XFER_ARS_2_ARX: AR-X := AR-S (8 bytes)
+;
+;   Entry parameters: None
+; Modified registers: X, Y, UL; XH = YH = 7AH; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_ARS_2_ARX:
 	vmj 0x54                        ; F737  cd54
@@ -12552,7 +13318,11 @@ XFER_ARS_2_ARX:
 
 ;------------------------------------------------------------------------------
 ; $F73D - (56) XFER_ARY_2_ARX: AR-X := AR-Y (8 bytes)
-; Shared tail: copies UL + 1 bytes from (X) to (Y).
+; Its tail (F743) is shared by all transfers: it copies UL + 1 bytes from (X) to (Y).
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_ARY_2_ARX:
 	ldi xl,0x10                     ; F73D  4a10
@@ -12569,55 +13339,65 @@ XFER_ARY_2_ARX_3:
 
 ;------------------------------------------------------------------------------
 ; $F747 - (70) CLR_SM_ARY: clear sign and mantissa of AR-Y
-; Entries that clear 7 bytes (sign and mantissa, the exponent stays):
-; AR-Y F747 (70), AR-Z F74B, AR-W F74F, AR-X F75F (76).
+; Like the entries for AR-Z, AR-W and AR-X (F75F) it clears 7 bytes; the exponent
+; stays.
 ;
 ;   Entry parameters: XH = 7AH
-; Modified registers: A, X, UL
-;   Error conditions: none
+; Modified registers: A = 0, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CLR_SM_ARY:
 	ldi xl,0x11                     ; F747  4a11
-	bch CLR_ARITHMETIC_REGS_3       ; F749  8e16
+	bch CLR_7_XREG                  ; F749  8e16
 
 
 
 ;------------------------------------------------------------------------------
 ; $F74B - CLR_SM_ARZ: clear sign and mantissa of AR-Z
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A = 0, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CLR_SM_ARZ:
 	ldi xl,0x09                     ; F74B  4a09
-	bch CLR_ARITHMETIC_REGS_3       ; F74D  8e12
+	bch CLR_7_XREG                  ; F74D  8e12
 
 
 
 ;------------------------------------------------------------------------------
 ; $F74F - CLR_SM_ARW: clear sign and mantissa of AR-W
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A = 0, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CLR_SM_ARW:
 	ldi xl,0x29                     ; F74F  4a29
-	bch CLR_ARITHMETIC_REGS_3       ; F751  8e0e
+	bch CLR_7_XREG                  ; F751  8e0e
 
 
 
 ;------------------------------------------------------------------------------
-; $F753 - CLR_SM_ARX: clears all of AR-Y (8 bytes from 7A10H), not AR-X
-; *** The name and A04's title are wrong: it clears AR-Y including its exponent
-; (pc1500 calls it CLR_ARY). A04 also marks this entry (76); vector 76 is F75F.
+; $F753 - CLR_ARY: AR-Y := 0 (all 8 bytes, also the exponent)
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A = 0, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-CLR_SM_ARX:
+CLR_ARY:
 	ldi xl,0x10                     ; F753  4a10
-	bch CLR_ARITHMETIC_REGS_1       ; F755  8e04
+	bch CLR_8_XREG                  ; F755  8e04
 
 
 
 ;------------------------------------------------------------------------------
 ; $F757 - (EC) CLR_ARITHMETIC_REGS: AR-X := 0 (all 8 bytes)
-; Also sets XH = 7AH, so it works without SET_HB_XYREGS.
+; Only AR-X, despite the name. Sets XH itself.
 ;
-;   Entry parameters: none
-; Modified registers: A, X, UL
-;   Error conditions: none
+;   Entry parameters: None
+; Modified registers: A = 0, X = 7A08H, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CLR_ARITHMETIC_REGS:
 	ldi xh,0x7A                     ; F757  487a
@@ -12627,34 +13407,47 @@ CLR_ARITHMETIC_REGS:
 
 ;------------------------------------------------------------------------------
 ; $F75B - Clears 8 bytes from (X)
+;
+;   Entry parameters: X -> area
+; Modified registers: A = 0, X behind the area, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-CLR_ARITHMETIC_REGS_1:
+CLR_8_XREG:
 	ldi ul,0x07                     ; F75B  6a07
 	bch CLR_N_XREG                  ; F75D  8e04
 
 
 
 ;------------------------------------------------------------------------------
-; $F75F - (76) Clears sign and mantissa of AR-X
+; $F75F - (76) CLR_SM_ARX: clear sign and mantissa of AR-X (exponent stays)
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A = 0, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-CLR_ARITHMETIC_REGS_2:
+CLR_SM_ARX:
 	ldi xl,0x01                     ; F75F  4a01
 
 
 
 ;------------------------------------------------------------------------------
 ; $F761 - Clears 7 bytes from (X)
+;
+;   Entry parameters: X -> area
+; Modified registers: A = 0, X behind the area, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-CLR_ARITHMETIC_REGS_3:
+CLR_7_XREG:
 	ldi ul,0x06                     ; F761  6a06
 
 
 
 ;------------------------------------------------------------------------------
 ; $F763 - (BA) CLR_N_XREG: clear UL + 1 bytes from (X)
+;
 ;   Entry parameters: X -> area, UL = count - 1
-; Modified registers: A, X, UL
-;   Error conditions: none
+; Modified registers: A = 0, X behind the area, UL = FFH; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 CLR_N_XREG:
 	ldi a,0x00                      ; F763  b500
@@ -12666,7 +13459,11 @@ CLR_N_XREG_1:
 
 
 ;------------------------------------------------------------------------------
-; $F769 - ARW_SHR_4BITS: AR-W one digit to the right (/10)
+; $F769 - ARW_SHR_4BITS: mantissa of AR-W one digit to the right (/10)
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARW_SHR_4BITS:
 	ldi xl,0x28                     ; F769  4a28
@@ -12675,7 +13472,11 @@ ARW_SHR_4BITS:
 
 
 ;------------------------------------------------------------------------------
-; $F76D - ARZ_SHR_4BITS: AR-Z one digit to the right (/10)
+; $F76D - ARZ_SHR_4BITS: mantissa of AR-Z one digit to the right (/10)
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARZ_SHR_4BITS:
 	ldi xl,0x08                     ; F76D  4a08
@@ -12684,7 +13485,11 @@ ARZ_SHR_4BITS:
 
 
 ;------------------------------------------------------------------------------
-; $F771 - ARY_SHR_4BITS: AR-Y one digit to the right (/10)
+; $F771 - ARY_SHR_4BITS: mantissa of AR-Y one digit to the right (/10)
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARY_SHR_4BITS:
 	ldi xl,0x10                     ; F771  4a10
@@ -12693,7 +13498,11 @@ ARY_SHR_4BITS:
 
 
 ;------------------------------------------------------------------------------
-; $F775 - (74) ARX_SHR_4BITS: AR-X one digit to the right (/10)
+; $F775 - (74) ARX_SHR_4BITS: mantissa of AR-X one digit to the right (/10)
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARX_SHR_4BITS:
 	ldi xl,0x00                     ; F775  4a00
@@ -12702,10 +13511,11 @@ ARX_SHR_4BITS:
 
 ;------------------------------------------------------------------------------
 ; $F777 - X_REG_SHR_4BITS: bytes 1..7 of the AR at X one digit to the right (/10)
-; The exponent byte stays; a 0 digit comes in at byte 1.
+; The exponent byte stays; a 0 digit comes in at byte 1 (b7-b4), the last digit is lost.
 ;
 ;   Entry parameters: X -> exponent byte of the AR
-; Modified registers: A, X, UL
+; Modified registers: A = old byte 7, X -> byte 7, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 X_REG_SHR_4BITS:
 	ldi ul,0x06                     ; F777  6a06
@@ -12715,22 +13525,40 @@ X_REG_SHR_4BITS_1:
 	drr (x)                         ; F77C  d3
 	lop ul,X_REG_SHR_4BITS_1        ; F77D  8804
 	rtn                             ; F77F  9a
-X_REG_SHR_4BITS_3:
-	ldi xl,0x0F                     ; F780  4a0f         unreferenced (A04): AR-Z / 100 (one byte)
+
+
+
+;------------------------------------------------------------------------------
+; $F780 - Mantissa of AR-Z two digits to the right (/100)
+; Bytes 1..6 move to 2..7, byte 1 := 0. Unreferenced: no caller in this ROM, the
+; CE-150 or the CE-158.
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A, X = 7A09H, UL; C kept
+;   Error conditions: None
+;------------------------------------------------------------------------------
+ARZ_SHR_8BITS:
+	ldi xl,0x0F                     ; F780  4a0f
 	ldi ul,0x05                     ; F782  6a05
-X_REG_SHR_4BITS_2:
+ARZ_SHR_8BITS_1:
 	dec x                           ; F784  46
-	lin x                           ; F785  45
-	sde x                           ; F786  43
-	lop ul,X_REG_SHR_4BITS_2        ; F787  8805
-	ani (x),0x00                    ; F789  4900
+	lin x                           ; F785  45           byte n-1, X back on byte n
+	sde x                           ; F786  43           byte n := byte n-1
+	lop ul,ARZ_SHR_8BITS_1          ; F787  8805
+	ani (x),0x00                    ; F789  4900         byte 1 := 0
 	rtn                             ; F78B  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $F78C - ARS_SHL_4BITS: AR-S bytes 2..6 one digit to the left (*10)
-; Also sets XH = 7AH. Only 5 bytes (7A32H-7A36H).
+; $F78C - ARS_SHL_4BITS: digits of AR-S (bytes 2..6) one place to the left
+; Only the 5 bytes 7A32H-7A36H. Used by the number output: the digit shifted out is
+; left in A b7-b4.
+;
+;   Entry parameters: None
+; Modified registers: A = old byte 2 (b7-b4 = the digit shifted out), X = 7A32H, UL;
+;                     C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARS_SHL_4BITS:
 	ldi xh,0x7A                     ; F78C  487a
@@ -12741,7 +13569,11 @@ ARS_SHL_4BITS:
 
 
 ;------------------------------------------------------------------------------
-; $F794 - ARW_SHL_4BITS: AR-W one digit to the left (*10)
+; $F794 - ARW_SHL_4BITS: mantissa of AR-W one digit to the left (*10)
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A = old byte 1, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARW_SHL_4BITS:
 	ldi xl,0x30                     ; F794  4a30
@@ -12750,7 +13582,11 @@ ARW_SHL_4BITS:
 
 
 ;------------------------------------------------------------------------------
-; $F798 - ARZ_SHL_4BITS: AR-Z one digit to the left (*10)
+; $F798 - ARZ_SHL_4BITS: mantissa of AR-Z one digit to the left (*10)
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A = old byte 1, X, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARZ_SHL_4BITS:
 	ldi xl,0x10                     ; F798  4a10
@@ -12759,14 +13595,16 @@ ARZ_SHL_4BITS:
 
 
 ;------------------------------------------------------------------------------
-; $F79C - (EA) ARX_SHL_4BITS: AR-X one digit to the left (*10)
-; Bytes 1..7 of the AR (X points behind its last byte); a 0 digit comes in at byte 7.
+; $F79C - (EA) ARX_SHL_4BITS: mantissa of AR-X one digit to the left (*10)
+; Bytes 1..7, right to left; a 0 digit comes in at byte 7, the first digit ends up in
+; byte 1 (overflow).
 ;
 ;   Entry parameters: XH = 7AH
-; Modified registers: A, X, UL
+; Modified registers: A = old byte 1, X = 7A01H, UL; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARX_SHL_4BITS:
-	ldi xl,0x08                     ; F79C  4a08
+	ldi xl,0x08                     ; F79C  4a08         X -> behind byte 7
 ARX_SHL_4BITS_1:
 	ldi ul,0x06                     ; F79E  6a06         bytes 7..1
 ARX_SHL_4BITS_2:
@@ -12781,7 +13619,11 @@ ARX_SHL_4BITS_3:
 
 ;------------------------------------------------------------------------------
 ; $F7A7 - (5E) RND2ARX: sign and mantissa of the random seed (RND_VAL+1) to AR-X
-; The SJP returns into SET_HB_XYREGS: XH = YH = 7AH again. Needs YH = 7AH.
+; The SJP returns into SET_HB_XYREGS, so XH = YH = 7AH at the end.
+;
+;   Entry parameters: YH = 7AH
+; Modified registers: X, Y, UL; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 RND2ARX:
 	ldi yl,0x01                     ; F7A7  5a01
@@ -12793,11 +13635,10 @@ RND2ARX:
 
 ;------------------------------------------------------------------------------
 ; $F7B0 - (54) SET_HB_XYREGS: XH = YH = 7AH, the page of the arithmetic registers
-; (A04's title says (5A); its Address field and the vector table say (54).)
 ;
-;   Entry parameters: none
-; Modified registers: XH, YH
-;   Error conditions: none
+;   Entry parameters: None
+; Modified registers: XH, YH; A and C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SET_HB_XYREGS:
 	ldi xh,0x7A                     ; F7B0  487a
@@ -12808,6 +13649,10 @@ SET_HB_XYREGS:
 
 ;------------------------------------------------------------------------------
 ; $F7B5 - (64) SWAP_ARX_ARS: swap AR-X and AR-S (8 bytes)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, U; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SWAP_ARX_ARS:
 	ldi yl,0x30                     ; F7B5  5a30
@@ -12817,6 +13662,10 @@ SWAP_ARX_ARS:
 
 ;------------------------------------------------------------------------------
 ; $F7B9 - (66) SWAP_ARX_ARY: swap AR-X and AR-Y (8 bytes)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, U; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SWAP_ARX_ARY:
 	ldi yl,0x10                     ; F7B9  5a10
@@ -12828,8 +13677,10 @@ SWAP_ARX_ARY_1:
 
 ;------------------------------------------------------------------------------
 ; $F7BF - SWAP_BYTES: swap UL + 1 bytes between (X) and (Y)
+;
 ;   Entry parameters: X, Y -> areas, UL = count - 1
-; Modified registers: A, X, Y, U
+; Modified registers: A, X, Y, U; C kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SWAP_BYTES:
 	lda (x)                         ; F7BF  05
@@ -12845,6 +13696,10 @@ SWAP_BYTES:
 
 ;------------------------------------------------------------------------------
 ; $F7C8 - ADD_ARU_ARX: mantissa of AR-X += mantissa of AR-U
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, UL; C = carry out of byte 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ADD_ARU_ARX:
 	ldi yl,0x1F                     ; F7C8  5a1f
@@ -12854,7 +13709,11 @@ ADD_ARU_ARX:
 
 ;------------------------------------------------------------------------------
 ; $F7CC - (EE) ADD_SM_ARX_ARX: mantissa of AR-X += mantissa of AR-Y
-; Bytes 1..7 (overflow byte and 12 digits), BCD.
+; Bytes 1..7 (overflow byte and 12 digits), BCD. The addend is AR-Y, despite the name.
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, UL; C = carry out of byte 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ADD_SM_ARX_ARX:
 	ldi yl,0x17                     ; F7CC  5a17
@@ -12863,13 +13722,16 @@ ADD_SM_ARX_ARX:
 
 ;------------------------------------------------------------------------------
 ; $F7CE - (72) ADD_SM_ARY_ARX: mantissa of AR-X += bytes 1..7 of the AR at Y
-;   Entry parameters: Y -> last byte (+7) of the AR to add, XH = 7AH
-; Modified registers: A, X, Y, UL; CY = carry out
+; ADD_SM_ARY_ARX_1 (F7D0) takes the target in X too (X -> its byte 7).
+;
+;   Entry parameters: Y -> byte 7 of the AR to add, XH = 7AH
+; Modified registers: A, X, Y, UL; C = carry out of byte 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ADD_SM_ARY_ARX:
 	ldi xl,0x07                     ; F7CE  4a07
 ADD_SM_ARY_ARX_1:
-	rec                             ; F7D0  f9           no carry in (entry _1: X given)
+	rec                             ; F7D0  f9           no carry in
 	ldi ul,0x06                     ; F7D1  6a06
 ADD_SM_ARY_ARX_2:
 	lde y                           ; F7D3  57
@@ -12882,75 +13744,95 @@ ADD_SM_ARY_ARX_2:
 
 ;------------------------------------------------------------------------------
 ; $F7D9 - ARX_MINUS_ARV: mantissa of AR-X -= mantissa of AR-V
-; Bytes 1..7, BCD. CY set = no borrow (AR-X was not smaller).
+; Bytes 1..7, BCD.
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, UL; C = 1 no borrow (AR-X was not smaller)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 ARX_MINUS_ARV:
 	ldi yl,0x27                     ; F7D9  5a27
-	bch ARX_MINUS_ARV_2             ; F7DB  8e02
+	bch ARX_MINUS_YREG              ; F7DB  8e02
 
 
 
 ;------------------------------------------------------------------------------
-; $F7DD - (7A) ARX_MINUS_ARV_1: mantissa of AR-X -= mantissa of AR-Y (old title said AR-V)
+; $F7DD - (7A) ARX_MINUS_ARY: mantissa of AR-X -= mantissa of AR-Y
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, UL; C = 1 no borrow (AR-X was not smaller)
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_1:
+ARX_MINUS_ARY:
 	ldi yl,0x17                     ; F7DD  5a17
 
 
 
 ;------------------------------------------------------------------------------
-; $F7DF - Mantissa of AR-X -= bytes 1..7 of the AR at Y (Y -> its byte 7)
+; $F7DF - Mantissa of AR-X -= bytes 1..7 of the AR at Y
+;
+;   Entry parameters: Y -> byte 7 of the AR to subtract, XH = 7AH
+; Modified registers: A, X, Y, UL; C = 1 no borrow
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_2:
+ARX_MINUS_YREG:
 	ldi xl,0x07                     ; F7DF  4a07
 
 
 
 ;------------------------------------------------------------------------------
-; $F7E1 - Bytes 1..7 of the AR at X -= those of the AR at Y (X, Y -> byte 7)
-; Modified registers: A, X, Y, UL; CY set = no borrow
+; $F7E1 - Bytes 1..7 of the AR at X -= those of the AR at Y (BCD)
+;
+;   Entry parameters: X, Y -> byte 7 of the two AR
+; Modified registers: A, X, Y, UL; C = 1 no borrow
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_3:
+XREG_MINUS_YREG:
 	sec                             ; F7E1  fb           no borrow in
 	ldi ul,0x06                     ; F7E2  6a06
-ARX_MINUS_ARV_4:
+XREG_MINUS_YREG_1:
 	lda (x)                         ; F7E4  05
 	dcs (y)                         ; F7E5  1c           BCD subtract
 	sde x                           ; F7E6  43
 	dec y                           ; F7E7  56
-	lop ul,ARX_MINUS_ARV_4          ; F7E8  8806
+	lop ul,XREG_MINUS_YREG_1        ; F7E8  8806
 	rtn                             ; F7EA  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $F7EB - ARX_MINUS_ARV_5: negate the mantissa of AR-X (0 - bytes 1..7)
+; $F7EB - Negates the mantissa of AR-X (0 - bytes 1..7)
 ; Ten's complement; used after a subtraction that borrowed.
+;
+;   Entry parameters: XH = 7AH
+; Modified registers: A, X, UL; C = 0 unless the mantissa was 0
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_5:
+NEG_SM_ARX:
 	ldi xl,0x07                     ; F7EB  4a07
 	sec                             ; F7ED  fb
 	ldi ul,0x06                     ; F7EE  6a06
-ARX_MINUS_ARV_6:
+NEG_SM_ARX_1:
 	ldi a,0x00                      ; F7F0  b500         0 - byte
 	dcs (x)                         ; F7F2  0c
 	sde x                           ; F7F3  43
-	lop ul,ARX_MINUS_ARV_6          ; F7F4  8806
+	lop ul,NEG_SM_ARX_1             ; F7F4  8806
 	rtn                             ; F7F6  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $F7F7 - ARX_MINUS_ARV_7: shift the AR at X right by A digits
-; An odd count shifts one digit first (X_REG_SHR_4BITS), the rest by A / 2 bytes
-; (ARX_MINUS_ARV_8).
+; $F7F7 - Shifts the mantissa of the AR at X right by A digits
+; An odd count shifts one digit first (X_REG_SHR_4BITS); the rest goes by A / 2 bytes
+; in XREG_SHR_BYTES, into which it runs.
 ;
-;   Entry parameters: A = digits, X -> byte 7 of the AR
-; Modified registers: A, X, Y, UL
+;   Entry parameters: A = digits (0-15), X -> byte 7 of the AR
+; Modified registers: A, X, Y, UL; C
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_7:
-	shr                             ; F7F7  d5           bytes, CY = odd
-	bcr ARX_MINUS_ARV_8             ; F7F8  810b
+XREG_SHR_DIGITS:
+	shr                             ; F7F7  d5           A = bytes, C = 1: odd
+	bcr XREG_SHR_BYTES              ; F7F8  810b
 	psh a                           ; F7FA  fdc8
 	lda xl                          ; F7FC  04           X -> exponent byte of this AR
 	ani a,0xF8                      ; F7FD  b9f8
@@ -12961,151 +13843,173 @@ ARX_MINUS_ARV_7:
 
 
 ;------------------------------------------------------------------------------
-; $F805 - Shift bytes 1-7 of an arithmetic register right by A bytes (2 digits each)
-; X points to byte 7 of the register (XL = n7H / nFH). The source runs at X - A; once it
-; reaches byte 0 of the register the remaining bytes are filled with 00H. A = 0: nothing.
-; The old title said "places": the count is in bytes. A >= 8 would read the register
-; below (the source only stops on a byte 0, YL & 7 = 0).
+; $F805 - Shifts bytes 1..7 of the AR at X right by A bytes (2 digits each)
+; The source runs at X - A; once it reaches byte 0 of the register the remaining bytes
+; are filled with 00H. A = 0: nothing. A >= 8 would copy bytes of the register below,
+; because only a byte 0 (YL b2-b0 = 0) stops the source.
 ;
-;   Entry parameters: A = byte count, X -> byte 7 of the register (XH = 7AH)
-; Modified registers: A, X, Y, UL
+;   Entry parameters: A = byte count (0-7), X -> byte 7 of the AR
+; Modified registers: A, X, Y, UL; C
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_8:
+XREG_SHR_BYTES:
 	bii a,0xFF                      ; F805  bfff         A = 0?
-	bzs ARX_MINUS_ARV_16            ; F807  8b32         yes: done
+	bzs ARY_MULT_2_4_8_4            ; F807  8b32         yes: done
 	stx y                           ; F809  fd5a         Y := X - A, the source
 	eai a,0xFF                      ; F80B  bdff
 	sec                             ; F80D  fb
 	adc yl                          ; F80E  12
 	sta yl                          ; F80F  1a
 	ldi ul,0x06                     ; F810  6a06
-ARX_MINUS_ARV_9:
+XREG_SHR_BYTES_1:
 	lda yl                          ; F812  14           source on byte 0 of the register?
 	ani a,0x07                      ; F813  b907
-	bzs ARX_MINUS_ARV_10            ; F815  8b01         yes: store 00H
+	bzs XREG_SHR_BYTES_2            ; F815  8b01         yes: store 00H
 	lde y                           ; F817  57
-ARX_MINUS_ARV_10:
+XREG_SHR_BYTES_2:
 	sde x                           ; F818  43           byte n := byte n - A
-	lop ul,ARX_MINUS_ARV_9          ; F819  8809
+	lop ul,XREG_SHR_BYTES_1         ; F819  8809
 	rtn                             ; F81B  9a
 
 
 
 ;------------------------------------------------------------------------------
-; $F81C - Doubled multiples of AR-Y: AR-U := 2 * AR-Y, AR-V := 4 * AR-Y (bytes 1-7, BCD)
-; ARX_MINUS_ARV_12 (F820H) does one more round: AR-W := 8 * AR-Y. Used by the
-; multiplication and division.
+; $F81C - Multiples of AR-Y: AR-U := 2 * AR-Y, AR-V := 4 * AR-Y (bytes 1..7, BCD)
+; For the division.
 ;
 ;   Entry parameters: XH = YH = 7AH, AR-Y
-; Modified registers: A, X, Y, U
+; Modified registers: A, X, Y, U; C = 0
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_11:
+ARY_MULT_2_4:
 	ldi uh,0x01                     ; F81C  6801         UH = 1: two rounds
-	bch ARX_MINUS_ARV_13            ; F81E  8e02
-ARX_MINUS_ARV_12:
+	bch ARY_MULT_2_4_8_1            ; F81E  8e02
+
+
+
+;------------------------------------------------------------------------------
+; $F820 - Multiples of AR-Y: as F81C, and AR-W := 8 * AR-Y
+; For the multiplication.
+;
+;   Entry parameters: XH = YH = 7AH, AR-Y
+; Modified registers: A, X, Y, U; C = 0
+;   Error conditions: None
+;------------------------------------------------------------------------------
+ARY_MULT_2_4_8:
 	ldi uh,0x02                     ; F820  6802         UH = 2: three rounds
-ARX_MINUS_ARV_13:
+ARY_MULT_2_4_8_1:
 	ldi xl,0x17                     ; F822  4a17         source AR-Y byte 7, target AR-U byte 7
 	ldi yl,0x1F                     ; F824  5a1f
-ARX_MINUS_ARV_14:
+ARY_MULT_2_4_8_2:
 	ldi ul,0x06                     ; F826  6a06
 	rec                             ; F828  f9
-ARX_MINUS_ARV_15:
+ARY_MULT_2_4_8_3:
 	lda (x)                         ; F829  05           target := source + source (decimal)
 	dca (x)                         ; F82A  8c
 	sde y                           ; F82B  53
 	dec x                           ; F82C  46
-	lop ul,ARX_MINUS_ARV_15         ; F82D  8806
+	lop ul,ARY_MULT_2_4_8_3         ; F82D  8806
 	dec uh                          ; F82F  fd62         another round?
-	bcr ARX_MINUS_ARV_16            ; F831  8108         no: done
+	bcr ARY_MULT_2_4_8_4            ; F831  8108         no: done
 	ldi a,0x0F                      ; F833  b50f         X, Y -> byte 7 of the next registers
 	adr x                           ; F835  fdca
 	adr y                           ; F837  fdda
-	bch ARX_MINUS_ARV_14            ; F839  9e15
-ARX_MINUS_ARV_16:
+	bch ARY_MULT_2_4_8_2            ; F839  9e15
+ARY_MULT_2_4_8_4:
 	rtn                             ; F83B  9a           common exit
 
 
 
 ;------------------------------------------------------------------------------
-; $F83C - AR-Y := AR-Y + AR-Z shifted right by (ARZ) - 1 digits (bytes 1-7)
+; $F83C - AR-Y := AR-Y + AR-Z shifted right by (ARZ) - 1 digits (bytes 1..7)
 ; (ARZ), byte 0 of AR-Z, holds the shift count + 1; 0 = nothing is added.
-; ARX_MINUS_ARV_18 (F847H) adds without the shift.
 ;
 ;   Entry parameters: XH = YH = 7AH, AR-Y, AR-Z, (ARZ) = digits + 1
-; Modified registers: A, X, Y, UL; AR-Z shifted
+; Modified registers: A, X, Y, UL; C; AR-Z shifted
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_17:
+ARY_PLUS_ARZ_SHR:
 	lda (ARZ)                       ; F83C  a57a08       (ARZ) = shift count + 1
-	bzs ARX_MINUS_ARV_16            ; F83F  9b06         0: add nothing
+	bzs ARY_MULT_2_4_8_4            ; F83F  9b06         0: add nothing
 	dec a                           ; F841  df
 	ldi xl,0x0F                     ; F842  4a0f
-	sjp ARX_MINUS_ARV_7             ; F844  bef7f7       AR-Z shifted right by A digits
+	sjp XREG_SHR_DIGITS             ; F844  bef7f7       AR-Z shifted right by A digits
 
 
 
 ;------------------------------------------------------------------------------
-; $F847 - AR-Y := AR-Y + AR-Z (bytes 1-7, decimal)
+; $F847 - AR-Y := AR-Y + AR-Z (bytes 1..7, BCD)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, UL; C = carry out of byte 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_18:
+ARY_PLUS_ARZ:
 	ldi xl,0x17                     ; F847  4a17         target AR-Y byte 7
-	ldi yl,0x0F                     ; F849  5a0f
+	ldi yl,0x0F                     ; F849  5a0f         addend AR-Z byte 7
 	bch ADD_SM_ARY_ARX_1            ; F84B  9e7d
 
 
 
 ;------------------------------------------------------------------------------
-; $F84D - As ARX_MINUS_ARV_17, but (ARZ) - 1 counts whole bytes (2 digits each)
+; $F84D - As F83C, but (ARZ) - 1 counts whole bytes (2 digits each)
+;
+;   Entry parameters: XH = YH = 7AH, AR-Y, AR-Z, (ARZ) = bytes + 1
+; Modified registers: A, X, Y, UL; C; AR-Z shifted
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_19:
+ARY_PLUS_ARZ_SHRB:
 	lda (ARZ)                       ; F84D  a57a08       (ARZ) = byte count + 1
-	bzs ARX_MINUS_ARV_16            ; F850  9b17         0: add nothing
+	bzs ARY_MULT_2_4_8_4            ; F850  9b17         0: add nothing
 	dec a                           ; F852  df
 	ldi xl,0x0F                     ; F853  4a0f
-	sjp ARX_MINUS_ARV_8             ; F855  bef805       AR-Z shifted right by A bytes
-	bch ARX_MINUS_ARV_18            ; F858  9e13         then AR-Y += AR-Z
+	sjp XREG_SHR_BYTES              ; F855  bef805       AR-Z shifted right by A bytes
+	bch ARY_PLUS_ARZ                ; F858  9e13         then AR-Y += AR-Z
 
 
 
 ;------------------------------------------------------------------------------
-; $F85A - Conversion factor of the angle mode -> AR-Y (degrees per unit)
-; Angle mode = SYMB1 b2-b0 (DEGREE 3, RADIAN 4, GRAD 6). DEGREE: no factor, C = 0.
-; RADIAN: AR-Y := 57.2957795131 (FC98H), GRAD: AR-Y := 0.9 (FBE9H); then C = 1.
-; The old title spoke of the display; it is the angle unit (the RAD / G symbols).
+; $F85A - AR-Y := degrees per unit of the angle mode
+; The mode is read from the annunciators b2-b0 of 764FH (DEGREE 3, RADIAN 4, GRAD 6).
+; DEGREE: no factor; RADIAN: 57.2957795131 (FC98H); GRAD: 0.9 (FBE9H).
+; F868H copies any 8-byte constant of page FCH, XL -> it.
 ;
 ;   Entry parameters: XH = YH = 7AH
-; Modified registers: A, X, Y, UL
-;   Error conditions: C = 0 DEGREE (AR-Y unchanged), C = 1 AR-Y = factor
+; Modified registers: C = 0 DEGREE (AR-Y unchanged), C = 1 AR-Y = factor; A, X, Y,
+;                     UL; XH = 7AH
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_20:
+ANGLE_FACTOR_2_ARY:
 	lda (SYMB1)                     ; F85A  a5764f       SYMB1 b2: RADIAN or GRAD?
-	bii a,0x04                      ; F85D  bf04
+	bii a,0x04                      ; F85D  bf04         "RAD" (b2) on: RADIAN or GRAD?
 	rec                             ; F85F  f9
-	bzs ARX_MINUS_ARV_16            ; F860  9b27         no (DEGREE): return with C = 0
-	bii a,0x02                      ; F862  bf02         b1 too: GRAD?
-	bzr ARX_MINUS_ARV_27            ; F864  8919         yes: 0.9
+	bzs ARY_MULT_2_4_8_4            ; F860  9b27         no (DEGREE): return with C = 0
+	bii a,0x02                      ; F862  bf02         "G" (b1) too: GRAD?
+	bzr ANGLE_FACTOR_2_ARY_5        ; F864  8919         yes: 0.9
 	ldi xl,0x98                     ; F866  4a98         RADIAN: 57.2957795131 at FC98H
-ARX_MINUS_ARV_21:
+ANGLE_FACTOR_2_ARY_1:
 	ldi ul,0x07                     ; F868  6a07
 	ldi xh,0xFC                     ; F86A  48fc
-ARX_MINUS_ARV_22:
+ANGLE_FACTOR_2_ARY_2:
 	ldi yl,0x10                     ; F86C  5a10
-ARX_MINUS_ARV_23:
+ANGLE_FACTOR_2_ARY_3:
 	tin                             ; F86E  f5
-	lop ul,ARX_MINUS_ARV_23         ; F86F  8803
+	lop ul,ANGLE_FACTOR_2_ARY_3     ; F86F  8803
 	ldi xh,0x7A                     ; F871  487a
 	sec                             ; F873  fb           C = 1: AR-Y holds a constant
-ARX_MINUS_ARV_24:
+ANGLE_FACTOR_2_ARY_4:
 	rtn                             ; F874  9a           common exit
 
 
 
 ;------------------------------------------------------------------------------
 ; $F875 - AR-Y := PI (3.14159265359, 8 bytes at FBF8H)
+;
 ;   Entry parameters: YH = 7AH
-; Modified registers: A, X, Y, UL; C = 1
+; Modified registers: X, Y, UL; XH = 7AH, C = 1; A kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_25:
+PI_2_ARY:
 	ldi xl,0xF8                     ; F875  4af8         FBF8H
 	ldi ul,0x07                     ; F877  6a07
 	bch XFER_1_2_ARY_2              ; F879  8e1d
@@ -13114,13 +14018,15 @@ ARX_MINUS_ARV_25:
 
 ;------------------------------------------------------------------------------
 ; $F87B - AR-Y := 0.434294481903 = log10(e) (8 bytes at FC60H)
+;
 ;   Entry parameters: YH = 7AH
-; Modified registers: A, X, Y, UL; C = 1
+; Modified registers: X, Y, UL; XH = 7AH, C = 1; A kept
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_26:
+LOGE_2_ARY:
 	ldi xl,0x60                     ; F87B  4a60         FC60H
-	bch ARX_MINUS_ARV_21            ; F87D  9e17
-ARX_MINUS_ARV_27:
+	bch ANGLE_FACTOR_2_ARY_1        ; F87D  9e17
+ANGLE_FACTOR_2_ARY_5:
 	ldi a,0xE9                      ; F87F  b5e9         GRAD: 0.9 (FBE9H)
 	bch XFER_1_2_ARY_1              ; F881  8e0e
 
@@ -13128,8 +14034,12 @@ ARX_MINUS_ARV_27:
 
 ;------------------------------------------------------------------------------
 ; $F883 - AR-Y := 90 (short constant at FBEFH)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, UL; XH = 7AH, C = 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_28:
+C90_2_ARY:
 	ldi a,0xEF                      ; F883  b5ef
 	bch XFER_1_2_ARY_1              ; F885  8e0a
 
@@ -13137,15 +14047,23 @@ ARX_MINUS_ARV_28:
 
 ;------------------------------------------------------------------------------
 ; $F887 - AR-Y := 180 (short constant at FBF2H)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, UL; XH = 7AH, C = 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
-ARX_MINUS_ARV_29:
+C180_2_ARY:
 	ldi a,0xF2                      ; F887  b5f2
 	bch XFER_1_2_ARY_1              ; F889  8e06
 
 
 
 ;------------------------------------------------------------------------------
-; $F88B - (62) AR-Y := 0.6 (short constant at FBF5H: FF 00 60 ...)
+; $F88B - (62) XFER_06_2_ARY: AR-Y := 0.6 (short constant at FBF5H)
+;
+;   Entry parameters: XH = YH = 7AH
+; Modified registers: A, X, Y, UL; XH = 7AH, C = 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_06_2_ARY:
 	ldi a,0xF5                      ; F88B  b5f5
@@ -13154,38 +14072,40 @@ XFER_06_2_ARY:
 
 
 ;------------------------------------------------------------------------------
-; $F88F - (6A) AR-Y := 1 (short constant at FBECH)
-; XFER_1_2_ARY_1 (F891H) takes the low byte of a 3-byte constant FBxxH in A: AR-Y is
-; cleared, then gets its exponent, sign and first two digits from there.
+; $F88F - (6A) XFER_1_2_ARY: AR-Y := 1 (short constant at FBECH)
+; F891H takes the low byte of a 3-byte constant FBxxH in A: the mantissa of AR-Y is
+; cleared, then exponent, sign and the first two digits are copied.
 ;
-;   Entry parameters: XH = YH = 7AH (CLR_SM_ARY)
+;   Entry parameters: XH = YH = 7AH
 ; Modified registers: A, X, Y, UL; XH = 7AH, C = 1
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 XFER_1_2_ARY:
 	ldi a,0xEC                      ; F88F  b5ec         FBECH: 1
 XFER_1_2_ARY_1:
 	sta yl                          ; F891  1a           keep the constant's address
-	vmj 0x70                        ; F892  cd70         (70) clear AR-Y bytes 1-7
+	vmj 0x70                        ; F892  cd70         (70) AR-Y: sign and mantissa := 0
 	lda yl                          ; F894  14
 	sta xl                          ; F895  0a
-	ldi ul,0x02                     ; F896  6a02
+	ldi ul,0x02                     ; F896  6a02         3 bytes
 XFER_1_2_ARY_2:
 	ldi xh,0xFB                     ; F898  48fb         X -> FBxxH
-	bch ARX_MINUS_ARV_22            ; F89A  9e30
+	bch ANGLE_FACTOR_2_ARY_2        ; F89A  9e30
 
 
 
 ;------------------------------------------------------------------------------
 ; $F89C - AR-X := AR-X to the power of AR-Y
 ; Computed as 10 ^ (y * LOG x). A negative x needs an integer y: the sign of the
-; result comes from the last integer digit of y (odd: negative). 0 ^ y = 0 for y > 0.
-; x ^ 0 = 1. Errors (UH = 27H, error 39, C = 1): 0 ^ 0, 0 ^ negative y, a negative x
-; with a non-integer y, and any error of LOG, MULTIPLY or EXPONENT.
+; result comes from the last integer digit of y (odd: negative). 0 ^ y = 0 for y > 0;
+; x ^ 0 = 1.
 ; PC-1600: also called by the Z-80 through CALLH (OPPOWER, bank 3 $5D4C).
 ;
 ;   Entry parameters: AR-X = x, AR-Y = y
-; Modified registers: all; AR-Y, AR-S
-;   Error conditions: C = 1, UH = 27H (error 39); else C = 0, UH = 0
+; Modified registers: AR-X = result; all registers, AR-Y, AR-Z, AR-U, AR-V, AR-W,
+;                     AR-S; C = 0 and UH = 0
+;   Error conditions: C = 1 and UH = 27H (error 39): 0 ^ 0, 0 ^ negative y, negative
+;                     x with a non-integer y, any error in LOG, * or EXP
 ;------------------------------------------------------------------------------
 ARX_POW_ARY:
 	vmj 0x54                        ; F89C  cd54
@@ -13282,61 +14202,76 @@ ARX_POW_ARY_9:
 
 
 ;------------------------------------------------------------------------------
-; $F92B - Round AR-X to 10 digits
-; A BCD number is rounded at its 11th digit (byte 7 >= 50H: +1 at the 10th digit,
-; normalised by (52)); byte 7 is then cleared. An integer (7A04H = B2H) or a string
-; (above B2H) stays as it is (C = 0). Called by GET_VAR_INDEX before (D0) turns AR-X
-; into an integer, and at the end of an expression (D85CH).
-; *** The old title "convert AR-X from integer to BCD" does not match the code.
+; $F92B - Rounds AR-X to 10 digits
+; A BCD number is rounded at its 11th digit (byte 7 >= 50H: + 1 at the 10th digit,
+; normalized by (52)); byte 7 is then cleared. An integer (7A04H = B2H) or a string
+; (D0H) stays as it is. Called for an array index, before it is made an integer, and
+; at the end of an expression.
 ;
 ;   Entry parameters: AR-X
-; Modified registers: A, X, UL; UH from (52) when rounded up
-;   Error conditions: C = 1 overflow (from (52)); else C = 0
+; Modified registers: AR-X; A, X, UL; UH from (52), only when rounded up; else C = 0
+;   Error conditions: C = 1, UH = 25H (error 37): overflow
 ;------------------------------------------------------------------------------
-ARX_INT_2_BCD:
+ARX_RND_10DIG:
 	ldi a,0xA0                      ; F92B  b5a0         7A04H above A0H (integer / string)?
 	cpa (0x7A04)                    ; F92D  a77a04
-	bcr ARX_MINUS_ARV_24            ; F930  91be         yes: unchanged, C = 0
+	bcr ANGLE_FACTOR_2_ARY_4        ; F930  91be         yes: unchanged, C = 0
 	ldi xh,0x7A                     ; F932  487a
 	lda (0x7A07)                    ; F934  a57a07
 	rec                             ; F937  f9
 	adi a,0xB0                      ; F938  b3b0         C = 1: byte 7 >= 50H, round up
-	bcr ARX_INT_2_BCD_2             ; F93A  8112         no: only clear byte 7
+	bcr ARX_RND_10DIG_2             ; F93A  8112         no: only clear byte 7
 	vmj 0x6C                        ; F93C  cd6c         (6C) sign -> A, cleared
 	psh a                           ; F93E  fdc8
 	ldi xl,0x06                     ; F940  4a06         bytes 7A06H..7A01H + carry
 	ldi ul,0x05                     ; F942  6a05
-ARX_INT_2_BCD_1:
+ARX_RND_10DIG_1:
 	ldi a,0x00                      ; F944  b500
 	dca (x)                         ; F946  8c
 	sde x                           ; F947  43
-	lop ul,ARX_INT_2_BCD_1          ; F948  8806
+	lop ul,ARX_RND_10DIG_1          ; F948  8806
 	pop a                           ; F94A  fd8a
 	vmj 0x52                        ; F94C  cd52         (52) normalise, sign back, C = overflow
-ARX_INT_2_BCD_2:
+ARX_RND_10DIG_2:
 	jmp RAND_GEN_7                  ; F94E  baf63c       byte 7 := 00H
+
+; Not used: six bytes E4H
+; Filler up to F957H; no code and no table refers to it. Executed, it would give
+; error 1 (E4).
 	.db 0xE4, 0xE4, 0xE4, 0xE4, 0xE4, 0xE4 ; F951               unused (VEJ (E4) filler, as A04)
 
 
 
 ;------------------------------------------------------------------------------
-; $F957 - Tokenizer
-; Turns the line in the input buffer into its tokenized form, in place: keywords
-; become their 2-byte tokens (first match in the keyword tables, abbreviation with
-; '.'), spaces outside strings are dropped, insert codes (27H) everywhere except after
-; REM; other text in "..." and after REM is copied unchanged.
+; $F957 - Tokenizer: turns the line in the input buffer into its tokenized form
+; In place: keywords become their 2-byte tokens (first match in the keyword tables,
+; abbreviation with '.'), spaces outside strings and insert codes (27H) are dropped.
+; Text in "..." keeps its spaces, the rest of a line after REM is copied unchanged.
 ; The rest of page 7BH is filled with 0DH.
-; Error 28 when a string holds a token byte (E0H or above).
-; PC-1600: no caller in this ROM (the Z-80 tokenizes); A04 called it from INPUT.
+; PC-1600: no caller in this ROM (the Z-80 tokenizes); the CE-158 calls it
+; (CLOADa, INPUT #-8). A04 also used it for an edited line.
 ;
-;   Entry parameters: INBUFPTR_L = low byte of the line in page 7BH (the old header
-;                     said Y-Reg: Y is loaded from INBUFPTR_L); UH = 0 (F959: UH = 1
-;                     starts inside a string)
-; Modified registers: all; X -> the closing 0DH, Y = start of the line, UH = 1CH
-;   Error conditions: C = 1, Z = 1 (error 28, UH = 1CH); else C = 0, Z = 0
+;   Entry parameters: INBUFPTR_L = low byte of the start of the line in page 7BH,
+;                     the line ends with 0DH
+; Modified registers: X -> the closing 0DH, Y -> start of the line; A, U (UH = 1CH);
+;                     C = 0, Z = 0
+;   Error conditions: C = 1, Z = 1, UH = 1CH (error 28): a string holds a token
+;                     byte (E0H or above)
 ;------------------------------------------------------------------------------
 TOK_INBUF:
 	ldi uh,0x00                     ; F957  6800         not in a string
+
+
+
+;------------------------------------------------------------------------------
+; $F959 - Tokenizer (string flag already in UH)
+; As F957 with UH = 0; UH = 1 treats the line as the inside of a string up to the
+; first '"'.
+;
+;   Entry parameters: UH = 0 / 1; else as F957
+; Modified registers: as F957
+;   Error conditions: as F957
+;------------------------------------------------------------------------------
 TOK_INBUF_1:
 	lda (INBUFPTR_L)                ; F959  a5788b
 	sta yl                          ; F95C  1a
@@ -13365,46 +14300,45 @@ TOK_INBUF_4:
 
 
 ;------------------------------------------------------------------------------
-; $F97B - Read a value from the input line (A04: INPUT)
-; Tokenizes the input buffer (TOK_INBUF_1) and evaluates it for the current variable:
-; numeric (CURVARTYPE b7 set): as an expression (DE); string: the line becomes a
-; string (0C) and is not tokenized (it starts as inside a string). The value must end
-; the line or the statement, else error 1. The DEC UL at the end turns the C of (C8)
-; (0 at the end of the line, 1 at ':') into C = 1, Z = 0.
-; PC-1600: no caller in this ROM.
+; $F97B - Reads a value from the input line
+; Tokenizes the input buffer and evaluates it for the current variable. Numeric
+; (CURVARTYPE b7): as an expression; string: the line becomes a string as it stands
+; (tokenized as the inside of a string). The value must end the line or the statement.
+; PC-1600: not called any more (A04: INPUT, and AREAD of a DEF key).
 ;
 ;   Entry parameters: INBUFPTR_L -> the line, CURVARTYPE
-; Modified registers: all; AR-X = the value
-;   Error conditions: C = 0 and UH = error code (1, 28, the expression's);
-;                     C = 1, Z = 1 empty line; C = 1, Z = 0 value in AR-X
+; Modified registers: C = 1, Z = 0: AR-X = the value; C = 1, Z = 1: empty line
+;                     (A = XL = its address); all registers
+;   Error conditions: C = 0, UH = error code: 1 (text left), 28 (token in a string)
+;                     or that of the expression
 ;------------------------------------------------------------------------------
-TOK_INBUF_5:
-	ldi uh,0x00                     ; F97B  6800         numeric variable (CURVARTYPE b7)?
-	bii (CURVARTYPE),0x80           ; F97D  ed788580
-	bzr TOK_INBUF_6                 ; F981  8902
+EVAL_INBUF:
+	ldi uh,0x00                     ; F97B  6800         numeric: outside a string
+	bii (CURVARTYPE),0x80           ; F97D  ed788580     numeric variable?
+	bzr EVAL_INBUF_1                ; F981  8902
 	ldi uh,0x01                     ; F983  6801         string: the whole line as inside "..."
-TOK_INBUF_6:
+EVAL_INBUF_1:
 	sjp TOK_INBUF_1                 ; F985  bef959       tokenize
-	bzs TOK_INBUF_11                ; F988  8b15         token inside a string: error 28
+	bzs EVAL_INBUF_6                ; F988  8b15         token inside a string: error 28
 	cpa xl                          ; F98A  06           start >= end: empty line?
-	bcs TOK_INBUF_8                 ; F98B  830b         yes: return with C = 1, Z = 1
+	bcs EVAL_INBUF_3                ; F98B  830b         yes: return with C = 1, Z = 1
 	lda (CURVARTYPE)                ; F98D  a57885       CURVARTYPE b7 -> C
 	rol                             ; F990  db
-	bcs TOK_INBUF_9                 ; F991  8306         numeric: evaluate
+	bcs EVAL_INBUF_4                ; F991  8306         numeric: evaluate
 	vmj 0x0C                        ; F993  cd0c         (0C) string: the line -> CSI in AR-X
-TOK_INBUF_7:
+EVAL_INBUF_2:
 	vej 0xC8                        ; F995  c8           (C8) at the end of the statement?
-	.db TOK_INBUF_10-$-1            ; F996  06
+	.db EVAL_INBUF_5-$-1            ; F996  06
 	dec ul                          ; F997  62           C = 1, Z = 0 (UL = 0DH or ':')
-TOK_INBUF_8:
+EVAL_INBUF_3:
 	rtn                             ; F998  9a
-TOK_INBUF_9:
+EVAL_INBUF_4:
 	vej 0xDE                        ; F999  de           (DE) evaluate the expression -> AR-X
-	.db TOK_INBUF_11-$-1            ; F99A  04
-	bch TOK_INBUF_7                 ; F99B  9e08         then the end check
-TOK_INBUF_10:
+	.db EVAL_INBUF_6-$-1            ; F99A  04
+	bch EVAL_INBUF_2                ; F99B  9e08         then the end check
+EVAL_INBUF_5:
 	ldi uh,0x01                     ; F99D  6801         more text: error 1
-TOK_INBUF_11:
+EVAL_INBUF_6:
 	rec                             ; F99F  f9           error: C = 0, UH = error code
 	rtn                             ; F9A0  9a
 TOK_INBUF_12:
@@ -13419,14 +14353,14 @@ TOK_INBUF_13:
 	cpi a,0x41                      ; F9AF  b741         below 'A'?
 	bcr TOK_INBUF_4                 ; F9B1  913b         yes: store it
 	cpi a,0x5B                      ; F9B3  b75b         'A'-'Z'?
-	bcr TOK_INBUF_5_1               ; F9B5  8109         yes: search the keyword
+	bcr EVAL_INBUF_7                ; F9B5  8109         yes: search the keyword
 	cpi a,0xE0                      ; F9B7  b7e0         '['..DFH?
 	bcr TOK_INBUF_4                 ; F9B9  9143         yes: store it
 	sta uh                          ; F9BB  28           token already: UH, UL := its 2 bytes
 	lin y                           ; F9BC  55
 	sta ul                          ; F9BD  2a
 	bch TOK_INBUF_21                ; F9BE  8e49
-TOK_INBUF_5_1:
+EVAL_INBUF_7:
 	psh x                           ; F9C0  fd88         keep the output pointer
 	sta uh                          ; F9C2  28           UH := the first letter
 	ldi ul,0x60                     ; F9C3  6a60         first table: 60H = C000H
@@ -13435,7 +14369,7 @@ TOK_INBUF_5_1:
 
 
 ;------------------------------------------------------------------------------
-; $F9C7 - Search the keyword tables for the word at Y (first letter in UH)
+; $F9C7 - Searches the keyword tables for the word at Y (first letter in UH)
 ; Tables are tried in this order: C000H, then B800H..8000H in 2K steps with PV = 0,
 ; then the same with PV = 1 (DEC_OPN, (3C)). UL holds the table code (page / 2,
 ; b7 = PV). A letter's list starts at the pointer at table + 1EH + 2 * (letter & 1FH)
@@ -13449,6 +14383,7 @@ TOK_INBUF_5_1:
 ;
 ;   Entry parameters: UH = letter, UL = 60H, XH = C0H, Y after the letter, the output
 ;                     pointer on the stack
+; Modified registers: continues in the main loop of the tokenizer
 ;------------------------------------------------------------------------------
 TOK_INBUF_14:
 	lda (PU_PV)                     ; F9C7  a579d0       PU_PV to restore afterwards
@@ -13588,12 +14523,13 @@ DEC_OPN_1:
 
 
 ;------------------------------------------------------------------------------
-; $FA65 - Set PV and PU_PV b0 from C
-; Interrupts are off during the switch and enabled again at the end (also if they
-; were off before ***?). Always returns C = 0: the INC A of the PV = 1 path clears it.
+; $FA65 - Sets PV and PU_PV b0 from C
+; Interrupts are off during the switch and on afterwards, also if they were off before.
+; With C = 1 the INC A clears C, so C = 0 at the end in both cases.
 ;
 ;   Entry parameters: C = new PV, A = PU_PV (the other bits are kept)
 ; Modified registers: A = new PU_PV, C = 0
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 SET_PV:
 	ani a,0xFE                      ; FA65  b9fe         b0 := C
@@ -13610,15 +14546,15 @@ SET_PV_1:
 
 
 ;------------------------------------------------------------------------------
-; $FA74 - (3C) Is there a token table for the table code in A?
-; A = table code (page / 2, b7 = PV). PV is switched to b7 and XX00H is checked for
-; 55H, the ROM marker. Found: PV stays, X -> XX55H, A = PU_PV before (for (1E)).
-; Not found: PV back (PV_BANK). SET_PV always ends with C = 0, so C is reliable in
-; both cases (the old title "If not, C = 0" was right).
+; $FA74 - (3C) Is there a keyword table for the table code in A?
+; PV is switched to b7 of the code and XX00H is checked for 55H, the ROM marker.
+; Found: PV stays. Not found: PV back (PV_BANK). SET_PV always ends with C = 0, so C
+; is reliable in both cases.
 ;
-;   Entry parameters: A = table code
-; Modified registers: A, X
-;   Error conditions: found: Z = 1, C = 1; not found: Z = 0, C = 0, A = EFH
+;   Entry parameters: A = table code (page / 2, b7 = PV)
+; Modified registers: found: Z = 1, C = 1, X = XX55H, A = PU_PV before (for (1E));
+;                     not found: Z = 0, C = 0, A = EFH, X
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TOKEN_CHECK:
 	shl                             ; FA74  d9           C := PV bit, A = page
@@ -13626,8 +14562,11 @@ TOKEN_CHECK:
 
 
 ;------------------------------------------------------------------------------
-; $FA75 - Is there a token table at page A (C = PV)?
-; As (3C) with the page in A and the PV bit in C.
+; $FA75 - Is there a keyword table at page A (C = PV)?
+;
+;   Entry parameters: A = page (high byte of the address), C = PV
+; Modified registers: as FA74
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 TOKEN_CHECK_1:
 	sta xh                          ; FA75  08           XH := page
@@ -13645,21 +14584,22 @@ TOKEN_CHECK_1:
 
 
 ;------------------------------------------------------------------------------
-; $FA89 - (1C) Look up the token in U-Reg and act on it according to D1
+; $FA89 - (1C) Looks up the token in U-Reg and acts on it according to D1
 ; Token high byte: E0H-E7H the table at 8000H + 800H * n (PV 0), E8H-EFH the same
-; with PV 1, F0H the table of the OPN device first, then all others (C000H, B800H ...
-; PV 0, B800H ... PV 1), F1H the table at C000H, F2H or above: not found.
-; D1 = 00H: execute the statement (mode checks, PV_BANK_6; it is jumped to, PU_PV
-; stays on the stack); 01H: call the function (argument checks, PV_BANK_3); 02H: copy
-; the keyword name to (Y); 04H: X -> the keyword's head byte, A = name length. For
-; D1 <> 00H PV is restored before the return.
+; with PV 1, F0H the table of the OPN device first, then all others (C000H, B800H ..
+; 8000H PV 0, B800H .. 8000H PV 1), F1H the table at C000H, F2H or above: not found.
+; D1 = 00H: execute the statement (mode checks, PV_BANK_6; it is jumped to and the
+; saved PU_PV stays on the stack); 01H: call the function (argument checks,
+; PV_BANK_3); 02H: copy the keyword name to (Y); 04H: X -> the keyword's head byte,
+; A = name length. For D1 <> 00H PV is restored before the return.
 ; PC-1600: A := OPN, at least 40H (P_OPN, patch at $FA97); A04 cleared OPN b1-0.
 ; *** With OPN < 40H an F0xxH token is searched at 8000H (PV 0) and then only in the
 ; PV 1 tables: C000H and B800H-8800H (PV 0) are skipped.
 ;
 ;       Inline bytes: D1 = action
-;   Entry parameters: U-Reg = token
-; Modified registers: all
+;   Entry parameters: U-Reg = token; D1 = 02H: Y -> destination
+; Modified registers: D1 = 02H: A = EFH, Y behind the name; 04H: A = length, U kept;
+;                     all others
 ;   Error conditions: not found: A = 0 (Z = 1), UH = 1BH (error 27)
 ;------------------------------------------------------------------------------
 TOK_PROCESS:
@@ -13712,7 +14652,7 @@ TOK_PROCESS_7:
 	cpi uh,0xF0                     ; FAC7  6cf0         F0xxH?
 	bzr TOK_PROCESS_10              ; FAC9  8917         no: not found
 	cpa (OPN)                       ; FACB  a779d1       OPN's table just searched?
-	bzr TOK_PROCESS_8               ; FACE  8904         no: next one
+	bzr TOK_PROCESS_8               ; FACE  8904         no: go on from the code just searched
 	ldi a,0x60                      ; FAD0  b560         yes: go on with C000H
 	bch TOK_PROCESS_9               ; FAD2  8e05
 TOK_PROCESS_8:
@@ -13788,11 +14728,12 @@ TOK_PROCESS_20:
 
 
 ;------------------------------------------------------------------------------
-; $FB2A - (1E) Set PV from b0 of A (restore the bank saved from PU_PV)
+; $FB2A - (1E) PV_BANK: set PV from b0 of A (restore the bank saved from PU_PV)
 ; PV_BANK_1 (FB2DH) takes C as the PV bit and returns A unchanged.
 ;
 ;   Entry parameters: A = PU_PV to restore (b0 = PV)
 ; Modified registers: A = EFH, Z = 0 (PV_BANK_1: A kept, Z from A); C = 0
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 PV_BANK:
 	ror                             ; FB2A  d1           C := b0
@@ -13807,19 +14748,18 @@ PV_BANK_1:
 
 
 ;------------------------------------------------------------------------------
-; $FB38 - Call the routine at (X), then restore PV from the PU_PV in A
+; $FB38 - Calls the routine at (X), then restores PV from the PU_PV in A
 ; X -> routine address (2 bytes) and the flags byte behind it (the next entry's head:
 ; b6 = call without checks, else a function with one argument, b5 = numeric, else
-; string). The routine returns through FB28H, which restores PV; the error exits
-; return there too. Function checks: NUMARGS <> 1: UH = 12H (error 18); wrong type:
-; UH = 11H (error 17); return without the call. A numeric function whose address has
-; b15 set gets an integer AR-X converted to BCD first (D2); with b15 clear it is
-; called at address + 8000H with AR-X as it is. TRACE calls the trace vector at XX1DH
-; through here.
+; string). The routine returns to FB28H, which restores PV; the error exits return
+; there too. A numeric function whose address has b15 set gets an integer AR-X
+; converted to BCD first (D2); with b15 clear it is called at address + 8000H with
+; AR-X as it is. TRACE calls the trace vector at XX1DH through here.
 ;
 ;   Entry parameters: X -> routine address, A = PU_PV to restore (PV_BANK_3: on stack)
-; Modified registers: all
-;   Error conditions: UH = 12H (error 18) or 11H (error 17), routine not called
+; Modified registers: all; UH from the routine; A = EFH and C = 0 from PV_BANK
+;   Error conditions: routine not called: UH = 12H (error 18) number of arguments
+;                     not 1, UH = 11H (error 17) wrong type
 ;------------------------------------------------------------------------------
 PV_BANK_2:
 	psh a                           ; FB38  fdc8
@@ -13871,10 +14811,16 @@ PV_BANK_5:
 
 
 ;------------------------------------------------------------------------------
-; $FB7A - Execute a statement: X := routine address, U -> the flags byte behind it
-; (b6 b5: 00 = direct mode only, the routine starts with a mode mask byte tested
-; against SYMB1 (zero: error 26); 01 = program only; 1x = both). The wrong mode
-; gives error 1.
+; $FB7A - Executes a statement: X := routine address, U -> the flags byte behind it
+; Flags b6 b5: 00 = typed only, the routine starts with a mode mask byte that is tested
+; against the mode annunciators (764FH); 01 = in a program only; 1x = both. The
+; routine is jumped to with X -> its code.
+;
+;   Entry parameters: X -> routine address in the keyword table; PU_PV before on the
+;                     stack
+; Modified registers: A, X, U
+;   Error conditions: through (E0): error 1 wrong context (typed / program), error 26
+;                     wrong mode
 ;------------------------------------------------------------------------------
 PV_BANK_6:
 	stx u                           ; FB7A  fd6a         U -> the routine address
@@ -13889,7 +14835,7 @@ PV_BANK_6:
 	bzr PV_BANK_9                   ; FB87  890c         yes: check them
 	ldi uh,0x1A                     ; FB89  681a         error 26
 	lin x                           ; FB8B  45           mode mask byte, X -> the code
-	and (SYMB1)                     ; FB8C  a9764f       allowed in the current mode (SYMB1)?
+	and (SYMB1)                     ; FB8C  a9764f       allowed in the current mode (764FH)?
 	bzs PV_BANK_10                  ; FB8F  8b0b         no: error 26
 PV_BANK_7:
 	stx p                           ; FB91  fd5e         run the statement
@@ -13906,7 +14852,7 @@ PV_BANK_10:
 
 
 ;------------------------------------------------------------------------------
-; $FB9D - (3E) Call the TRACE routines
+; $FB9D - (3E) Calls the TRACE routines
 ; TRACE_PARAM := A. TRACE_ON = 0 is off, else a table code (page / 2, b7 = PV, as for
 ; (3C)); a ROM's trace routine is its vector at XX1DH, called through PV_BANK_2
 ; (60H: this ROM, C01DH -> TRCROUTINE). On, A < 2: only TRACE_ON's ROM. On, A >= 2:
@@ -13915,7 +14861,7 @@ PV_BANK_10:
 ; of table 58H; A < 2 nothing.
 ; PC-1600: also called by the Z-80 through CALLH (RSLT150 01A2H, bank 3 $5E8D).
 ;
-;   Entry parameters: A = trace parameter
+;   Entry parameters: A = trace parameter (0 / 1 line, 2 / 4 typed formula)
 ; Modified registers: all
 ;   Error conditions: A = UH of the last trace routine called (0: none)
 ;------------------------------------------------------------------------------
@@ -13952,11 +14898,14 @@ TRACE_5:
 
 
 ;------------------------------------------------------------------------------
-; $FBCB - Copy the string buffer to the output buffer (C = 0) or back (C = 1)
-; 80 bytes, STR_BUF 7B10H <-> OUT_BUF 7B60H. PC-1600: no caller in this ROM.
+; $FBCB - Copies the string buffer to the output buffer (C = 0) or back (C = 1)
+; 80 bytes, 7B10H-7B5FH <-> 7B60H-7BAFH.
+; PC-1600: not called any more (A04: the DEF key saved the strings of the shown value
+; this way while it searched the label).
 ;
 ;   Entry parameters: C = direction
-; Modified registers: A, X, UL; Y kept; C = 0
+; Modified registers: X, UL; A and Y kept; C = 0
+;   Error conditions: None
 ;------------------------------------------------------------------------------
 STRXFR:
 	psh y                           ; FBCB  fd98         kept, popped by ARX_FRM_BSTK_3
@@ -13970,50 +14919,60 @@ STRXFR:
 STRXFR_1:
 	ldi ul,0x4F                     ; FBDB  6a4f         80 bytes, then pop y, C = 0
 	jmp ARX_FRM_BSTK_3              ; FBDD  badc28
+
+; Not used: nine bytes E4H
+; Filler up to the constants at FBE9H; no code and no table refers to it. Executed,
+; it would give error 1 (E4).
 	.db 0xE4, 0xE4, 0xE4, 0xE4, 0xE4, 0xE4, 0xE4, 0xE4 ; FBE0               unused (VEJ (E4) filler, as A04)
 	.db 0xE4                        ; FBE8  e4           unused (VEJ (E4) filler, as A04)
 
 
 
 ;------------------------------------------------------------------------------
-; $FBE9 - Auxiliary constants for the arithmetic routines
-; FBE9H-FBF7H: 3-byte constants (exponent, sign, first two digits) for XFER_1_2_ARY_1;
-; from FBF8H: 8-byte numbers: PI, the LOG table (log10 2, log10 1.1, log10 1.01 ...),
-; log10(e) (FC60H), the ARCTAN table in degrees (atan 1, atan 0.1 ... from FC68H) and
-; 180 / PI (FC98H).
+; $FBE9 - Constants of the arithmetic routines
+; FBE9H-FBF7H: 3-byte constants (exponent, sign, first two digits) for XFER_1_2_ARY_1.
+; From FBF8H 8-byte numbers: PI and, in page FCH, the table c(i) of LOG and the
+; trigonometric functions (address FC00H + 8 * i). The calculation uses only the digits
+; of c(i); their place follows from k:
+; c(0)-c(11) LOG(1 + 10^-k), k = i; c(12) LOG e; c(13)-c(18) ATN(10^-k) in degrees,
+; k = i - 13; c(19) 180 / PI. From the last entry on the factor is constant: for small t
+; LOG(1 + t) = t * LOG e and ATN t = t * 180 / PI.
 ;------------------------------------------------------------------------------
 AUX_CONST:
-	.db 0xFF, 0x00, 0x90            ; FBE9  ff0090       0.9
+	.db 0xFF, 0x00, 0x90            ; FBE9  ff0090       0.9, degrees per GRAD
 	.db 0x00, 0x00, 0x10            ; FBEC  000010       1
 	.db 0x01, 0x00, 0x90            ; FBEF  010090       90
 	.db 0x02, 0x00, 0x18            ; FBF2  020018       180
-	.db 0xFF, 0x00, 0x60            ; FBF5  ff0060       0.6
-	.db 0x00, 0x00, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59 ; FBF8               PI= 3.14159265359
-	.db 0x00, 0x00, 0x30, 0x10, 0x29, 0x99, 0x56, 0x64 ; FC00
-	.db 0x00, 0x00, 0x41, 0x39, 0x26, 0x85, 0x15, 0x82 ; FC08
-	.db 0x00, 0x00, 0x43, 0x21, 0x37, 0x37, 0x82, 0x64 ; FC10
-	.db 0x00, 0x00, 0x43, 0x40, 0x77, 0x47, 0x93, 0x19 ; FC18
-	.db 0x00, 0x00, 0x43, 0x42, 0x72, 0x76, 0x86, 0x27 ; FC20
-	.db 0x00, 0x00, 0x43, 0x42, 0x92, 0x31, 0x04, 0x45 ; FC28
-	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x26, 0x47, 0x56 ; FC30
-	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x46, 0x01, 0x89 ; FC38
-	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x47, 0x97, 0x32 ; FC40
-	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x48, 0x16, 0x86 ; FC48
-	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x48, 0x18, 0x82 ; FC50
-	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x48, 0x19, 0x01 ; FC58
-	.db 0xFF, 0x00, 0x43, 0x42, 0x94, 0x48, 0x19, 0x03 ; FC60
-	.db 0x00, 0x00, 0x45, 0x00, 0x00, 0x00, 0x00, 0x00 ; FC68
-	.db 0x00, 0x00, 0x57, 0x10, 0x59, 0x31, 0x37, 0x50 ; FC70
-	.db 0x00, 0x00, 0x57, 0x29, 0x38, 0x69, 0x76, 0x83 ; FC78
-	.db 0x00, 0x00, 0x57, 0x29, 0x57, 0x60, 0x41, 0x45 ; FC80
-	.db 0x00, 0x00, 0x57, 0x29, 0x57, 0x79, 0x32, 0x21 ; FC88
-	.db 0x00, 0x00, 0x57, 0x29, 0x57, 0x79, 0x51, 0x11 ; FC90
+	.db 0xFF, 0x00, 0x60            ; FBF5  ff0060       0.6, for DEG and DMS
+	.db 0x00, 0x00, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59 ; FBF8               PI = 3.14159265359
+	.db 0x00, 0x00, 0x30, 0x10, 0x29, 0x99, 0x56, 0x64 ; FC00               LOG 2 = 0.30102999566
+	.db 0x00, 0x00, 0x41, 0x39, 0x26, 0x85, 0x15, 0x82 ; FC08               LOG 1.1
+	.db 0x00, 0x00, 0x43, 0x21, 0x37, 0x37, 0x82, 0x64 ; FC10               LOG 1.01
+	.db 0x00, 0x00, 0x43, 0x40, 0x77, 0x47, 0x93, 0x19 ; FC18               LOG 1.001
+	.db 0x00, 0x00, 0x43, 0x42, 0x72, 0x76, 0x86, 0x27 ; FC20               LOG 1.0001
+	.db 0x00, 0x00, 0x43, 0x42, 0x92, 0x31, 0x04, 0x45 ; FC28               LOG 1.00001
+	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x26, 0x47, 0x56 ; FC30               LOG 1.000001
+	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x46, 0x01, 0x89 ; FC38               LOG 1.0000001
+	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x47, 0x97, 0x32 ; FC40               LOG 1.00000001
+	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x48, 0x16, 0x86 ; FC48               LOG 1.000000001
+	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x48, 0x18, 0x82 ; FC50               LOG 1.0000000001
+	.db 0x00, 0x00, 0x43, 0x42, 0x94, 0x48, 0x19, 0x01 ; FC58               LOG 1.00000000001
+	.db 0xFF, 0x00, 0x43, 0x42, 0x94, 0x48, 0x19, 0x03 ; FC60               LOG e = 0.434294481903
+	.db 0x00, 0x00, 0x45, 0x00, 0x00, 0x00, 0x00, 0x00 ; FC68               ATN 1 = 45 degrees
+	.db 0x00, 0x00, 0x57, 0x10, 0x59, 0x31, 0x37, 0x50 ; FC70               ATN 0.1
+	.db 0x00, 0x00, 0x57, 0x29, 0x38, 0x69, 0x76, 0x83 ; FC78               ATN 0.01
+	.db 0x00, 0x00, 0x57, 0x29, 0x57, 0x60, 0x41, 0x45 ; FC80               ATN 0.001
+	.db 0x00, 0x00, 0x57, 0x29, 0x57, 0x79, 0x32, 0x21 ; FC88               ATN 0.0001
+	.db 0x00, 0x00, 0x57, 0x29, 0x57, 0x79, 0x51, 0x11 ; FC90               ATN 0.00001
 	.db 0x01, 0x00, 0x57, 0x29, 0x57, 0x79, 0x51, 0x31 ; FC98
 
 
 
 ;------------------------------------------------------------------------------
-; $FCA0 - Character set table
+; $FCA0 - Character set: 5 columns per character, codes 20H to 7FH
+; One byte per column from left to right, b0 = top row, b6 = bottom row; the cursor block
+; also sets b7. Address = FC00H + 5 * code (CHAR_2_ADDR, which shows codes below 20H as a
+; space). The CE-158 uses the table too.
 ;------------------------------------------------------------------------------
 CHARSET:
 	.db 0x00, 0x00, 0x00, 0x00, 0x00 ; FCA0               Space
@@ -14023,32 +14982,32 @@ CHARSET:
 	.db 0x24, 0x2A, 0x7F, 0x2A, 0x12 ; FCB4               $
 	.db 0x23, 0x13, 0x08, 0x64, 0x62 ; FCB9               %
 	.db 0x36, 0x49, 0x55, 0x22, 0x50 ; FCBE               &
-	.db 0x63, 0x41, 0x41, 0x41, 0x63 ; FCC3               Insert
+	.db 0x63, 0x41, 0x41, 0x41, 0x63 ; FCC3               Insert mark (code 27H)
 	.db 0x00, 0x1C, 0x22, 0x41, 0x00 ; FCC8               (
 	.db 0x00, 0x41, 0x22, 0x1C, 0x00 ; FCCD               )
 	.db 0x14, 0x08, 0x3E, 0x08, 0x14 ; FCD2               *
 	.db 0x08, 0x08, 0x3E, 0x08, 0x08 ; FCD7               +
-	.db 0x00, 0x58, 0x38, 0x00, 0x00 ; FCDC               '
+	.db 0x00, 0x58, 0x38, 0x00, 0x00 ; FCDC               ,
 	.db 0x08, 0x08, 0x08, 0x08, 0x08 ; FCE1
 	.db 0x00, 0x60, 0x60, 0x00, 0x00 ; FCE6               .
 	.db 0x20, 0x10, 0x08, 0x04, 0x02 ; FCEB               /
-	.db 0x3E, 0x51, 0x49, 0x45, 0x3E ; FCF0
-	.db 0x00, 0x42, 0x7F, 0x40, 0x00 ; FCF5
-	.db 0x42, 0x61, 0x51, 0x49, 0x46 ; FCFA
-	.db 0x41, 0x49, 0x4D, 0x4B, 0x31 ; FCFF
-	.db 0x18, 0x14, 0x12, 0x7F, 0x10 ; FD04
-	.db 0x27, 0x45, 0x45, 0x45, 0x39 ; FD09
-	.db 0x3C, 0x4A, 0x49, 0x49, 0x30 ; FD0E
-	.db 0x01, 0x01, 0x79, 0x05, 0x03 ; FD13
-	.db 0x36, 0x49, 0x49, 0x49, 0x36 ; FD18
-	.db 0x06, 0x49, 0x49, 0x29, 0x1E ; FD1D
+	.db 0x3E, 0x51, 0x49, 0x45, 0x3E ; FCF0               0
+	.db 0x00, 0x42, 0x7F, 0x40, 0x00 ; FCF5               1
+	.db 0x42, 0x61, 0x51, 0x49, 0x46 ; FCFA               2
+	.db 0x41, 0x49, 0x4D, 0x4B, 0x31 ; FCFF               3
+	.db 0x18, 0x14, 0x12, 0x7F, 0x10 ; FD04               4
+	.db 0x27, 0x45, 0x45, 0x45, 0x39 ; FD09               5
+	.db 0x3C, 0x4A, 0x49, 0x49, 0x30 ; FD0E               6
+	.db 0x01, 0x01, 0x79, 0x05, 0x03 ; FD13               7
+	.db 0x36, 0x49, 0x49, 0x49, 0x36 ; FD18               8
+	.db 0x06, 0x49, 0x49, 0x29, 0x1E ; FD1D               9
 	.db 0x00, 0x36, 0x36, 0x00, 0x00 ; FD22               :
-	.db 0x00, 0x5B, 0x3B, 0x00, 0x00 ; FD27
-	.db 0x08, 0x14, 0x22, 0x41, 0x00 ; FD2C
+	.db 0x00, 0x5B, 0x3B, 0x00, 0x00 ; FD27               ;
+	.db 0x08, 0x14, 0x22, 0x41, 0x00 ; FD2C               <
 	.db 0x14, 0x14, 0x14, 0x14, 0x14 ; FD31               =
-	.db 0x00, 0x41, 0x22, 0x14, 0x08 ; FD36
+	.db 0x00, 0x41, 0x22, 0x14, 0x08 ; FD36               >
 	.db 0x02, 0x01, 0x51, 0x09, 0x06 ; FD3B               ?
-	.db 0x32, 0x49, 0x79, 0x41, 0x3E ; FD40
+	.db 0x32, 0x49, 0x79, 0x41, 0x3E ; FD40               @
 	.db 0x7C, 0x12, 0x11, 0x12, 0x7C ; FD45               A
 	.db 0x41, 0x7F, 0x49, 0x49, 0x36 ; FD4A               B
 	.db 0x3E, 0x41, 0x41, 0x41, 0x22 ; FD4F               C
@@ -14075,18 +15034,18 @@ CHARSET:
 	.db 0x63, 0x14, 0x08, 0x14, 0x63 ; FDB8               X
 	.db 0x03, 0x04, 0x78, 0x04, 0x03 ; FDBD               Y
 	.db 0x61, 0x51, 0x49, 0x45, 0x43 ; FDC2               Z
-	.db 0x10, 0x20, 0x7F, 0x01, 0x01 ; FDC7
-	.db 0x15, 0x16, 0x7C, 0x16, 0x15 ; FDCC
-	.db 0x41, 0x3F, 0x01, 0x3F, 0x41 ; FDD1
-	.db 0x18, 0x04, 0x02, 0x04, 0x18 ; FDD6
-	.db 0x40, 0x40, 0x40, 0x40, 0x40 ; FDDB
-	.db 0x00, 0x00, 0x00, 0x00, 0x00 ; FDE0
-	.db 0x38, 0x44, 0x44, 0x3C, 0x40 ; FDE5
-	.db 0x7F, 0x48, 0x44, 0x44, 0x38 ; FDEA
-	.db 0x38, 0x44, 0x44, 0x44, 0x20 ; FDEF
-	.db 0x38, 0x44, 0x44, 0x48, 0x7F ; FDF4
-	.db 0x38, 0x54, 0x54, 0x54, 0x18 ; FDF9
-	.db 0x00, 0x08, 0x7E, 0x09, 0x02 ; FDFE
+	.db 0x10, 0x20, 0x7F, 0x01, 0x01 ; FDC7               Square root (code 5BH)
+	.db 0x15, 0x16, 0x7C, 0x16, 0x15 ; FDCC               Yen (code 5CH)
+	.db 0x41, 0x3F, 0x01, 0x3F, 0x41 ; FDD1               PI (code 5DH)
+	.db 0x18, 0x04, 0x02, 0x04, 0x18 ; FDD6               ^
+	.db 0x40, 0x40, 0x40, 0x40, 0x40 ; FDDB               _
+	.db 0x00, 0x00, 0x00, 0x00, 0x00 ; FDE0               blank (code 60H)
+	.db 0x38, 0x44, 0x44, 0x3C, 0x40 ; FDE5               a
+	.db 0x7F, 0x48, 0x44, 0x44, 0x38 ; FDEA               b
+	.db 0x38, 0x44, 0x44, 0x44, 0x20 ; FDEF               c
+	.db 0x38, 0x44, 0x44, 0x48, 0x7F ; FDF4               d
+	.db 0x38, 0x54, 0x54, 0x54, 0x18 ; FDF9               e
+	.db 0x00, 0x08, 0x7E, 0x09, 0x02 ; FDFE               f
 	.db 0x08, 0x54, 0x54, 0x3C, 0x00 ; FE03               g
 	.db 0x7F, 0x04, 0x04, 0x78, 0x00 ; FE08               h
 	.db 0x00, 0x00, 0x7D, 0x00, 0x00 ; FE0D               i
@@ -14107,50 +15066,59 @@ CHARSET:
 	.db 0x44, 0x24, 0x7C, 0x48, 0x44 ; FE58               x
 	.db 0x0C, 0x50, 0x50, 0x3C, 0x00 ; FE5D               y
 	.db 0x44, 0x64, 0x54, 0x4C, 0x44 ; FE62               z
-	.db 0x00, 0x08, 0x77, 0x41, 0x00 ; FE67
-	.db 0x00, 0x00, 0x77, 0x00, 0x00 ; FE6C
-	.db 0x00, 0x41, 0x77, 0x08, 0x00 ; FE71
-	.db 0x08, 0x04, 0x08, 0x10, 0x08 ; FE76
-	.db 0xFF, 0xFF, 0xFF, 0xFF, 0xFF ; FE7B               Cursor block
+	.db 0x00, 0x08, 0x77, 0x41, 0x00 ; FE67               {
+	.db 0x00, 0x00, 0x77, 0x00, 0x00 ; FE6C               |
+	.db 0x00, 0x41, 0x77, 0x08, 0x00 ; FE71               }
+	.db 0x08, 0x04, 0x08, 0x10, 0x08 ; FE76               ~
+	.db 0xFF, 0xFF, 0xFF, 0xFF, 0xFF ; FE7B               Cursor block (code 7FH)
 
 
 
 ;------------------------------------------------------------------------------
 ; $FE80 - Keyboard layout (basic function)
+; One byte per key at FE00H + key number (KEY_2_ASCII), key number = 80H + 8 * strobe
+; line + (7 - input bit): a row per strobe line (LH5810 port A b0-b7), from input bit 7
+; to bit 0. The codes below 20H are control keys; KEY_DECODE handles SHIFT (01H), SML
+; (02H) and DEF (1BH) itself.
 ;------------------------------------------------------------------------------
 KB_LAYOUT_NORM:
-	.db 0x0B, 0x4E, 0x59, 0x01, 0x48, 0x38, 0x35, 0x32 ; FE80
-	.db 0x09, 0x58, 0x57, 0x11, 0x53, 0x0F, 0x2D, 0x2E ; FE88
-	.db 0x30, 0x4D, 0x55, 0x15, 0x4A, 0x37, 0x34, 0x31 ; FE90
-	.db 0x0D, 0x28, 0x49, 0x16, 0x4B, 0x4F, 0x4C, 0x29 ; FE98
-	.db 0x19, 0x43, 0x45, 0x12, 0x44, 0x2F, 0x2A, 0x2B ; FEA0
-	.db 0x20, 0x56, 0x52, 0x13, 0x46, 0x50, 0x08, 0x3D ; FEA8
-	.db 0x02, 0x5A, 0x51, 0x1B, 0x41, 0x18, 0x1F, 0x0C ; FEB0
-	.db 0x0A, 0x42, 0x54, 0x14, 0x47, 0x39, 0x36, 0x33 ; FEB8
+	.db 0x0B, 0x4E, 0x59, 0x01, 0x48, 0x38, 0x35, 0x32 ; FE80               PA0: up, N, Y, SHIFT, H, 8, 5, 2
+	.db 0x09, 0x58, 0x57, 0x11, 0x53, 0x0F, 0x2D, 0x2E ; FE88               PA1: reserve level, X, W, F1, S, OFF, -, .
+	.db 0x30, 0x4D, 0x55, 0x15, 0x4A, 0x37, 0x34, 0x31 ; FE90               PA2: 0, M, U, F5, J, 7, 4, 1
+	.db 0x0D, 0x28, 0x49, 0x16, 0x4B, 0x4F, 0x4C, 0x29 ; FE98               PA3: ENTER, (, I, F6, K, O, L, )
+	.db 0x19, 0x43, 0x45, 0x12, 0x44, 0x2F, 0x2A, 0x2B ; FEA0               PA4: RCL, C, E, F2, D, /, *, +
+	.db 0x20, 0x56, 0x52, 0x13, 0x46, 0x50, 0x08, 0x3D ; FEA8               PA5: SPACE, V, R, F3, F, P, left, =
+	.db 0x02, 0x5A, 0x51, 0x1B, 0x41, 0x18, 0x1F, 0x0C ; FEB0               PA6: SML, Z, Q, DEF, A, CL, MODE, right
+	.db 0x0A, 0x42, 0x54, 0x14, 0x47, 0x39, 0x36, 0x33 ; FEB8               PA7: down, B, T, F4, G, 9, 6, 3
 
 
 
 ;------------------------------------------------------------------------------
 ; $FEC0 - Keyboard layout (shift function)
+; Same order as FE80H, 40H further on. The lower-case letters in it are not used:
+; KEY_DECODE turns letters into lower case by adding 20H.
 ;------------------------------------------------------------------------------
 KB_LAYOUT_SH:
-	.db 0x5B, 0x6E, 0x79, 0x01, 0x68, 0x38, 0x35, 0x32 ; FEC0
-	.db 0x09, 0x78, 0x77, 0x21, 0x73, 0x0F, 0x2C, 0x2E ; FEC8
-	.db 0x30, 0x6D, 0x75, 0x25, 0x6A, 0x37, 0x34, 0x31 ; FED0
-	.db 0x0D, 0x3C, 0x69, 0x26, 0x6B, 0x6F, 0x6C, 0x3E ; FED8
-	.db 0x19, 0x63, 0x65, 0x22, 0x64, 0x3F, 0x3A, 0x3B ; FEE0
-	.db 0x5E, 0x76, 0x72, 0x23, 0x66, 0x70, 0x1D, 0x40 ; FEE8
-	.db 0x02, 0x7A, 0x71, 0x1B, 0x61, 0x1A, 0x1E, 0x1C ; FEF0
-	.db 0x5D, 0x62, 0x74, 0x24, 0x67, 0x39, 0x36, 0x33 ; FEF8
+	.db 0x5B, 0x6E, 0x79, 0x01, 0x68, 0x38, 0x35, 0x32 ; FEC0               PA0: square root, n, y, SHIFT, h, 8, 5, 2
+	.db 0x09, 0x78, 0x77, 0x21, 0x73, 0x0F, 0x2C, 0x2E ; FEC8               reserve level, x, w, !, s, OFF, comma, .
+	.db 0x30, 0x6D, 0x75, 0x25, 0x6A, 0x37, 0x34, 0x31 ; FED0               PA2: 0, m, u, %, j, 7, 4, 1
+	.db 0x0D, 0x3C, 0x69, 0x26, 0x6B, 0x6F, 0x6C, 0x3E ; FED8               PA3: ENTER, <, i, &, k, o, l, >
+	.db 0x19, 0x63, 0x65, 0x22, 0x64, 0x3F, 0x3A, 0x3B ; FEE0               PA4: RCL, c, e, ", d, ?, :, ;
+	.db 0x5E, 0x76, 0x72, 0x23, 0x66, 0x70, 0x1D, 0x40 ; FEE8               PA5: ^, v, r, #, f, p, DEL, @
+	.db 0x02, 0x7A, 0x71, 0x1B, 0x61, 0x1A, 0x1E, 0x1C ; FEF0               PA6: SML, z, q, DEF, a, CA, 1EH (MODE), INS
+	.db 0x5D, 0x62, 0x74, 0x24, 0x67, 0x39, 0x36, 0x33 ; FEF8               PA7: PI, b, t, $, g, 9, 6, 3
 
 
 
 ;------------------------------------------------------------------------------
 ; $FF00 - Vector table
-; 124 call slots: FF00H-FFBFH the targets of VMJ ($00)-($BE) (96), FFC0H-FFF7H the
-; targets of VEJ (C0)-(F6) (28); then FFF8H MI, FFFAH timer, FFFCH NMI, FFFEH reset.
-; VMJ ($A4), ($A8), ($AA), ($AE)-($B8) point into the CE-150 ROM (SBRA4 ...);
-; ($5A), ($9A), ($9C) lead to the stub VEC_REMOVED (functions removed on the PC-1600).
+; 124 call slots: FF00H-FFBFH the targets of VMJ (00)-(BE) (96), FFC0H-FFF7H the targets
+; of VEJ (C0)-(F6) (28); then the CPU vectors: FFF8H maskable interrupt, FFFAH timer
+; interrupt, FFFCH NMI, FFFEH reset.
+; VMJ (A4), (A8), (AA) and (AE)-(B8) point into the jump table of the CE-150 ROM (B888H
+; to B8A0H); without a CE-150 there is nothing to call.
+; VMJ ($5A), ($9A), ($9C) lead to the stub VEC_REMOVED (functions removed on the
+; PC-1600).
 ;------------------------------------------------------------------------------
 CALL_VECTORS:
 	.dw CHAR_IN_RANGE               ; FF00  dcb7         VMJ ($00)
@@ -14173,9 +15141,9 @@ CALL_VECTORS:
 	.dw IS_STRING                   ; FF22  df63         VMJ ($22)
 	.dw CREATE_CSI_4                ; FF24  deaf         VMJ ($24)
 	.dw IS_ARX_BCD                  ; FF26  db87         VMJ ($26)
-	.dw IS_VAR_1DIM                 ; FF28  dbb1         VMJ ($28)
+	.dw CHK_ONE_ARG                 ; FF28  dbb1         VMJ ($28)
 	.dw SYSMSG                      ; FF2A  d03e         VMJ ($2A)
-	.dw FUNC_2_ARX                  ; FF2C  c49b         VMJ ($2C)
+	.dw EVAL_INDEX_LIST             ; FF2C  c49b         VMJ ($2C)
 	.dw CALC_EXPR                   ; FF2E  d6c0         VMJ ($2E)
 	.dw ARX_FRM_BSTK                ; FF30  dc16         VMJ ($30)
 	.dw PSH_BSTK                    ; FF32  d071         VMJ ($32)
@@ -14192,7 +15160,7 @@ CALL_VECTORS:
 	.dw RTN_2_MAIN_4                ; FF48  dcf9         VMJ ($48)
 	.dw RTN_2_DA                    ; FF4A  dcfd         VMJ ($4A)
 	.dw RTN_2_MAIN                  ; FF4C  dce9         VMJ ($4C)
-	.dw RTN_2_MAINY                 ; FF4E  dced         VMJ ($4E)
+	.dw RTN_2_MAIN_Y                ; FF4E  dced         VMJ ($4E)
 	.dw MULT_16x16                  ; FF50  da71         VMJ ($50)
 	.dw ARX_2_BCD_ABS_2             ; FF52  f663         VMJ ($52)
 	.dw SET_HB_XYREGS               ; FF54  f7b0         VMJ ($54)
@@ -14212,9 +15180,9 @@ CALL_VECTORS:
 	.dw CLR_SM_ARY                  ; FF70  f747         VMJ ($70)
 	.dw ADD_SM_ARY_ARX              ; FF72  f7ce         VMJ ($72)
 	.dw ARX_SHR_4BITS               ; FF74  f775         VMJ ($74)
-	.dw CLR_ARITHMETIC_REGS_2       ; FF76  f75f         VMJ ($76)
+	.dw CLR_SM_ARX                  ; FF76  f75f         VMJ ($76)
 	.dw XFER_SM_ARX2ARZ             ; FF78  f72f         VMJ ($78)
-	.dw ARX_MINUS_ARV_1             ; FF7A  f7dd         VMJ ($7A)
+	.dw ARX_MINUS_ARY               ; FF7A  f7dd         VMJ ($7A)
 	.dw SIGN_TEST                   ; FF7C  f6e6         VMJ ($7C)
 	.dw MULTIPLY                    ; FF7E  f01a         VMJ ($7E)
 	.dw XFER_ARX_2_ARS              ; FF80  f707         VMJ ($80)
@@ -14235,17 +15203,17 @@ CALL_VECTORS:
 	.dw STR_COMP                    ; FF9E  e4a1         VMJ ($9E)
 	.dw PVBANK                      ; FFA0  e633         VMJ ($A0)
 	.dw BEEP_ON_OFF                 ; FFA2  e655         VMJ ($A2)
-	.dw SBRA4                       ; FFA4  b888         VMJ ($A4)
+	.dw SBRA4                       ; FFA4  b888         VMJ ($A4), CE-150: LOADONECHR
 	.dw CHK_BRK                     ; FFA6  e451         VMJ ($A6)
-	.dw SBRA8                       ; FFA8  b88b         VMJ ($A8)
-	.dw SBRAA                       ; FFAA  b88e         VMJ ($AA)
+	.dw SBRA8                       ; FFA8  b88b         VMJ ($A8), CE-150: SAVE_CHKSUM
+	.dw SBRAA                       ; FFAA  b88e         VMJ ($AA), CE-150: FILETRSF
 	.dw TIME_DELAY                  ; FFAC  dc67         VMJ ($AC)
-	.dw SBRAE                       ; FFAE  b891         VMJ ($AE)
-	.dw SBRB0                       ; FFB0  b894         VMJ ($B0)
-	.dw SBRB2                       ; FFB2  b897         VMJ ($B2)
-	.dw SBRB4                       ; FFB4  b89a         VMJ ($B4)
-	.dw SBRB6                       ; FFB6  b89d         VMJ ($B6)
-	.dw SBRB8                       ; FFB8  b8a0         VMJ ($B8)
+	.dw SBRAE                       ; FFAE  b891         VMJ ($AE), CE-150: CHKSUM_CMP_AE
+	.dw SBRB0                       ; FFB0  b894         VMJ ($B0), CE-150: HEADERIO
+	.dw SBRB2                       ; FFB2  b897         VMJ ($B2), CE-150: U_IS_FFFF
+	.dw SBRB4                       ; FFB4  b89a         VMJ ($B4), CE-150: TERMCMTIO
+	.dw SBRB6                       ; FFB6  b89d         VMJ ($B6), CE-150: HDR_PREP
+	.dw SBRB8                       ; FFB8  b8a0         VMJ ($B8), CE-150: TAPE_SYNTAX
 	.dw CLR_N_XREG                  ; FFBA  f763         VMJ ($BA)
 	.dw TOK_TABL_SRCH_3             ; FFBC  e4b7         VMJ ($BC)
 	.dw TOK_TABL_SRCH               ; FFBE  e4a8         VMJ ($BE)
@@ -14260,7 +15228,7 @@ CALL_VECTORS:
 	.dw ARX_2_INT                   ; FFD0  d5f9         VEJ (D0)
 	.dw CONV_ARX_IF_INT             ; FFD2  dd1a         VEJ (D2)
 	.dw PROC_STAT_2_MEM             ; FFD4  dee3         VEJ (D4)
-	.dw PRG_PNT_FRM_BSTK_1          ; FFD6  ded1         VEJ (D6)
+	.dw PRG_PNT_FRM_MEM             ; FFD6  ded1         VEJ (D6)
 	.dw CHECK_CALC_MODE             ; FFD8  df3b         VEJ (D8)
 	.dw SAVEVARPTR                  ; FFDA  c00e         VEJ (DA)
 	.dw CSI_ARX_2_XREG              ; FFDC  debc         VEJ (DC)
